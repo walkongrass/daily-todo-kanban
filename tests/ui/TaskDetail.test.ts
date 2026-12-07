@@ -1,0 +1,238 @@
+import { fireEvent, render } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
+import { setMessages } from "@/i18n";
+import type { LogEntry } from "@/model/logs";
+import type { Priority, Task, TaskStatus } from "@/model/tasks";
+import TaskDetail from "@/ui/TaskDetail.svelte";
+
+setMessages({
+    taskDetail: "任务详情",
+    close: "关闭",
+    title: "标题",
+    startDate: "开始日期",
+    endDate: "结束日期（可选）",
+    status: "状态",
+    priority: "优先级",
+    columnTodo: "未开始",
+    columnDoing: "进行中",
+    columnDone: "已完成",
+    columnCancelled: "已取消",
+    priority0: "P0 高",
+    priority1: "P1 中",
+    priority2: "P2 低",
+    logs: "进展",
+    noLogs: "暂无进展",
+    loading: "加载中…",
+    logPlaceholder: "写点什么…",
+    logDisabled: "任务已完成或已取消，不能添加进展",
+    addLog: "添加进展",
+    openSource: "打开源日记",
+    detach: "解除任务管理",
+    delete: "删除任务"
+});
+
+interface DetailProps {
+    task: Task;
+    logs: LogEntry[];
+    logsLoading: boolean;
+    onClose: () => void;
+    onSaveTitle: (title: string) => void;
+    onChangeStatus: (status: TaskStatus) => void;
+    onChangeDates: (start: string, end: string) => void;
+    onChangePriority: (priority: Priority) => void;
+    onAddLog: (text: string) => void;
+    onOpenSource: () => void;
+    onDetach: () => void;
+    onDelete: () => void;
+}
+
+function task(overrides: Partial<Task> = {}): Task {
+    return {
+        id: "t1",
+        title: "写周报",
+        start: "2026-12-05",
+        end: "2026-12-08",
+        status: "doing",
+        priority: "1",
+        created: "2026-12-05 10:00",
+        docId: "doc-1",
+        docDate: "2026-12-05",
+        logCount: 2,
+        marker: " ",
+        ...overrides
+    };
+}
+
+function logEntries(): LogEntry[] {
+    return [
+        { id: "l1", content: "调研竞品", created: "2026-12-05 11:00" },
+        { id: "l2", content: "整理提纲", created: "2026-12-06 09:30" }
+    ];
+}
+
+function baseProps(overrides: Partial<DetailProps> = {}): DetailProps {
+    return {
+        task: task(),
+        logs: logEntries(),
+        logsLoading: false,
+        onClose: vi.fn(),
+        onSaveTitle: vi.fn(),
+        onChangeStatus: vi.fn(),
+        onChangeDates: vi.fn(),
+        onChangePriority: vi.fn(),
+        onAddLog: vi.fn(),
+        onOpenSource: vi.fn(),
+        onDetach: vi.fn(),
+        onDelete: vi.fn(),
+        ...overrides
+    };
+}
+
+describe("TaskDetail", () => {
+    it("renders title, dates, status, priority and the progress timeline", () => {
+        const { getByTestId, getAllByTestId, getByText } = render(TaskDetail, {
+            props: baseProps()
+        });
+
+        expect((getByTestId("detail-title-input") as HTMLInputElement).value).toBe("写周报");
+        expect((getByTestId("detail-start") as HTMLInputElement).value).toBe("2026-12-05");
+        expect((getByTestId("detail-end") as HTMLInputElement).value).toBe("2026-12-08");
+        expect((getByTestId("detail-status") as HTMLSelectElement).value).toBe("doing");
+        expect((getByTestId("detail-priority") as HTMLSelectElement).value).toBe("1");
+
+        expect(getAllByTestId("log-entry")).toHaveLength(2);
+        expect(getByText("调研竞品")).toBeTruthy();
+        expect(getByText("整理提纲")).toBeTruthy();
+    });
+
+    it("saves a non-empty title on Enter", async () => {
+        const onSaveTitle = vi.fn();
+        const { getByTestId } = render(TaskDetail, { props: baseProps({ onSaveTitle }) });
+        const input = getByTestId("detail-title-input");
+
+        await fireEvent.input(input, { target: { value: "新标题" } });
+        await fireEvent.keyDown(input, { key: "Enter" });
+
+        expect(onSaveTitle).toHaveBeenCalledWith("新标题");
+    });
+
+    it("saves a non-empty title on blur", async () => {
+        const onSaveTitle = vi.fn();
+        const { getByTestId } = render(TaskDetail, { props: baseProps({ onSaveTitle }) });
+        const input = getByTestId("detail-title-input");
+
+        await fireEvent.input(input, { target: { value: "新标题" } });
+        await fireEvent.blur(input);
+
+        expect(onSaveTitle).toHaveBeenCalledWith("新标题");
+    });
+
+    it("does not save an empty or whitespace-only title", async () => {
+        const onSaveTitle = vi.fn();
+        const { getByTestId } = render(TaskDetail, { props: baseProps({ onSaveTitle }) });
+        const input = getByTestId("detail-title-input");
+
+        await fireEvent.input(input, { target: { value: "   " } });
+        await fireEvent.keyDown(input, { key: "Enter" });
+        await fireEvent.blur(input);
+
+        expect(onSaveTitle).not.toHaveBeenCalled();
+    });
+
+    it("adds a progress entry from non-empty text and clears the input", async () => {
+        const onAddLog = vi.fn();
+        const { getByTestId } = render(TaskDetail, { props: baseProps({ onAddLog }) });
+        const input = getByTestId("log-input");
+
+        await fireEvent.input(input, { target: { value: "新的进展" } });
+        await fireEvent.click(getByTestId("add-log-button"));
+
+        expect(onAddLog).toHaveBeenCalledWith("新的进展");
+        expect((input as HTMLTextAreaElement).value).toBe("");
+    });
+
+    it("does not add progress from empty text", async () => {
+        const onAddLog = vi.fn();
+        const { getByTestId } = render(TaskDetail, { props: baseProps({ onAddLog }) });
+
+        await fireEvent.click(getByTestId("add-log-button"));
+
+        expect(onAddLog).not.toHaveBeenCalled();
+    });
+
+    it.each(["done", "cancelled"] as const)(
+        "disables progress input when the task is %s",
+        (status) => {
+            const { getByTestId, getByText } = render(TaskDetail, {
+                props: baseProps({ task: task({ status }) })
+            });
+
+            expect((getByTestId("log-input") as HTMLTextAreaElement).disabled).toBe(true);
+            expect((getByTestId("add-log-button") as HTMLButtonElement).disabled).toBe(true);
+            expect(getByText("任务已完成或已取消，不能添加进展")).toBeTruthy();
+        }
+    );
+
+    it("keeps the progress input enabled while the task is in progress", () => {
+        const { getByTestId, queryByText } = render(TaskDetail, {
+            props: baseProps({ task: task({ status: "doing" }) })
+        });
+
+        expect((getByTestId("log-input") as HTMLTextAreaElement).disabled).toBe(false);
+        expect((getByTestId("add-log-button") as HTMLButtonElement).disabled).toBe(false);
+        expect(queryByText("任务已完成或已取消，不能添加进展")).toBeNull();
+    });
+
+    it("shows a loading state while logs are loading", () => {
+        const { queryAllByTestId, getByText } = render(TaskDetail, {
+            props: baseProps({ logsLoading: true })
+        });
+
+        expect(getByText("加载中…")).toBeTruthy();
+        expect(queryAllByTestId("log-entry")).toHaveLength(0);
+    });
+
+    it("calls the action callbacks without confirming", async () => {
+        const onOpenSource = vi.fn();
+        const onDetach = vi.fn();
+        const onDelete = vi.fn();
+        const onClose = vi.fn();
+        const { getByTestId, getByLabelText } = render(TaskDetail, {
+            props: baseProps({ onOpenSource, onDetach, onDelete, onClose })
+        });
+
+        await fireEvent.click(getByTestId("open-source-button"));
+        await fireEvent.click(getByTestId("detach-button"));
+        await fireEvent.click(getByTestId("delete-button"));
+        await fireEvent.click(getByLabelText("关闭"));
+
+        expect(onOpenSource).toHaveBeenCalledTimes(1);
+        expect(onDetach).toHaveBeenCalledTimes(1);
+        expect(onDelete).toHaveBeenCalledTimes(1);
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("emits status, priority and date changes", async () => {
+        const onChangeStatus = vi.fn();
+        const onChangePriority = vi.fn();
+        const onChangeDates = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ onChangeStatus, onChangePriority, onChangeDates })
+        });
+
+        await fireEvent.change(getByTestId("detail-status"), { target: { value: "done" } });
+        expect(onChangeStatus).toHaveBeenCalledWith("done");
+
+        await fireEvent.change(getByTestId("detail-priority"), { target: { value: "0" } });
+        expect(onChangePriority).toHaveBeenCalledWith("0");
+
+        await fireEvent.change(getByTestId("detail-start"), {
+            target: { value: "2026-12-06" }
+        });
+        expect(onChangeDates).toHaveBeenCalledWith("2026-12-06", "2026-12-08");
+
+        // The end date may be cleared; the container validates/moves it.
+        await fireEvent.change(getByTestId("detail-end"), { target: { value: "" } });
+        expect(onChangeDates).toHaveBeenCalledWith("2026-12-06", "");
+    });
+});
