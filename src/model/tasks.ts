@@ -1,7 +1,8 @@
-import type { BlockRow } from "@/api";
+import { batchSetBlockAttrs, sql, type BlockRow } from "@/api";
 import {
     compareDates,
     coversDate,
+    dailyNoteAttrToDate,
     isDateStr,
     isOverdueRange,
     weekRange,
@@ -229,4 +230,117 @@ export function filterStripTasks(
                 (includeDone || task.status === "todo" || task.status === "doing")
         )
     );
+}
+
+interface TaskIdRow {
+    id: string;
+}
+
+interface AttrRow {
+    block_id: string;
+    name: string;
+    value: string;
+}
+
+interface LogCountRow {
+    task_id: string;
+    count: number;
+}
+
+function quoteSql(value: string): string {
+    return `'${value.replace(/'/g, "''")}'`;
+}
+
+function quoteSqlList(values: string[]): string {
+    return values.map(quoteSql).join(",");
+}
+
+/**
+ * Loads every managed task in `notebook`: blocks carrying `custom-todo=1`.
+ *
+ * Validation is done in memory because SQL reads cannot see recent writes
+ * immediately (index lag). Blocks that are not task list items, or whose root
+ * document is not a daily note, are not tasks and are never touched; the
+ * remaining blocks are normalized (repairing stale attributes), and all
+ * repairs are persisted with one batch call.
+ */
+export async function loadTasks(notebook: string): Promise<Task[]> {
+    const taskRows = await sql<TaskIdRow>(
+        `SELECT a.block_id AS id FROM attributes a JOIN blocks b ON b.id = a.block_id ` +
+            `WHERE a.name = 'custom-todo' AND a.value = '1' AND b.box = ${quoteSql(notebook)};`
+    );
+    const taskIds = taskRows.map((row) => row.id);
+    if (taskIds.length === 0) {
+        return [];
+    }
+
+    const blocks = await sql<BlockRow>(
+        `SELECT id, parent_id, root_id, box, path, type, content, markdown, created ` +
+            `FROM blocks WHERE id IN (${quoteSqlList(taskIds)});`
+    );
+
+    const taskIdSet = new Set(taskIds);
+    const rootIds = [...new Set(blocks.map((block) => block.root_id))];
+    const attrRows = await sql<AttrRow>(
+        `SELECT block_id, name, value FROM attributes ` +
+            `WHERE block_id IN (${quoteSqlList([...taskIds, ...rootIds])}) ` +
+            `AND (name LIKE 'custom-todo%' OR name LIKE 'custom-dailynote-%');`
+    );
+
+    const taskAttrs = new Map<string, Record<string, string>>();
+    const docDates = new Map<string, DateStr>();
+    for (const row of attrRows) {
+        if (taskIdSet.has(row.block_id) && row.name.startsWith("custom-todo")) {
+            const attrs = taskAttrs.get(row.block_id) ?? {};
+            attrs[row.name] = row.value;
+            taskAttrs.set(row.block_id, attrs);
+        } else if (row.name.startsWith("custom-dailynote-")) {
+            const docDate = dailyNoteAttrToDate(row.name, row.value);
+            if (docDate !== null && !docDates.has(row.block_id)) {
+                docDates.set(row.block_id, docDate);
+            }
+        }
+    }
+
+    const logRows = await sql<LogCountRow>(
+        `SELECT b.parent_id AS task_id, COUNT(*) AS count FROM blocks b ` +
+            `WHERE b.parent_id IN (${quoteSqlList(taskIds)}) ` +
+            `AND b.id IN (SELECT block_id FROM attributes WHERE name = 'custom-todo-log' AND value = '1') ` +
+            `GROUP BY b.parent_id;`
+    );
+    const logCounts = new Map(logRows.map((row) => [row.task_id, Number(row.count)]));
+
+    const tasks: Task[] = [];
+    const writes: { id: string; attrs: Record<string, string | null> }[] = [];
+    for (const block of blocks) {
+        if (block.type !== "i") {
+            console.warn(
+                `[daily-todo] skipping block ${block.id}: not a task list item (type=${block.type})`
+            );
+            continue;
+        }
+        const docDate = docDates.get(block.root_id);
+        if (docDate === undefined) {
+            continue;
+        }
+        const normalized = normalizeTask({
+            block,
+            attrs: taskAttrs.get(block.id) ?? {},
+            docDate,
+            logCount: logCounts.get(block.id) ?? 0
+        });
+        if (normalized === null) {
+            continue;
+        }
+        tasks.push(normalized.task);
+        if (Object.keys(normalized.attrWrites).length > 0) {
+            writes.push({ id: block.id, attrs: normalized.attrWrites });
+        }
+    }
+
+    if (writes.length > 0) {
+        await batchSetBlockAttrs(writes);
+    }
+
+    return sortTasks(tasks);
 }
