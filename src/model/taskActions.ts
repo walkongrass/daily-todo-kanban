@@ -57,39 +57,95 @@ function sanitizeTitle(title: string): string {
 }
 
 /**
- * Block-level Markdown markers that would split a description line into a
- * separate list/quote/heading/code/table block (or an ordered list item)
- * instead of keeping it inside the single description paragraph.
+ * True when `line` starts (or, for underline/break rows, consists of) a
+ * block-level Markdown construct that the kernel would turn into a block
+ * other than the description paragraph. `line` must already be trimmed.
  *
- * Leading indentation is tolerated in the check because the kernel renders up
- * to three leading spaces as block syntax as well. Ordered markers require
- * whitespace after `1.`/`1)` so ordinary text like "1.5 hours" is not
- * rejected.
+ * List markers and ATX headings require whitespace or end-of-line after the
+ * marker, so inline punctuation such as "-5 degrees", "+1 degree",
+ * "#hashtag" and "*bold*" stays ordinary text. Blockquotes, fences, tables,
+ * thematic breaks, setext underlines, HTML blocks and math blocks are
+ * block-level regardless and are always rejected: the kernel would split the
+ * description, leaving all but the first block untagged (invisible to the
+ * loader and cascade-deletable on a later rebuild).
  */
-const BLOCK_MARKDOWN_LINE_RE = /^\s*(?:[-+*>#]|```|~~~|\||\d+[.)](?:\s|$))/;
+function isBlockMarkdownLine(line: string): boolean {
+    // List item, ordered list item or ATX heading (`- item`, `1. item`,
+    // `# heading`). Markers require whitespace/EOL so "-5", "1.5" and
+    // "#tag" stay ordinary text.
+    if (/^(?:[-+*](?:\s|$)|\d+[.)](?:\s|$)|#{1,6}(?:\s|$))/.test(line)) {
+        return true;
+    }
+    // Blockquote: `>quote` is a blockquote too.
+    if (line.startsWith(">")) {
+        return true;
+    }
+    // Fenced code block.
+    if (line.startsWith("```") || line.startsWith("~~~")) {
+        return true;
+    }
+    // Table row.
+    if (line.startsWith("|")) {
+        return true;
+    }
+    // Thematic break: three or more of the same marker, spaces allowed.
+    if (/^(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/.test(line)) {
+        return true;
+    }
+    // Setext heading underline (`===`, `---`, and longer runs).
+    if (/^(?:=+|-+)$/.test(line)) {
+        return true;
+    }
+    // GFM table delimiter row, with or without outer pipes.
+    if (isTableDelimiterRow(line)) {
+        return true;
+    }
+    // HTML block: comment, declaration, processing instruction or tag.
+    if (/^<[A-Za-z/!?]/.test(line)) {
+        return true;
+    }
+    // SiYuan math block.
+    if (line.startsWith("$$")) {
+        return true;
+    }
+    return false;
+}
+
+/**
+ * True for a GFM table delimiter row such as `| --- | :---: |`, `--- | ---`
+ * or `:-- | --:`. A row without any pipe is only a table delimiter when it
+ * carries an alignment colon; hyphen-only lines are already handled as
+ * thematic breaks/setext underlines.
+ */
+function isTableDelimiterRow(line: string): boolean {
+    const cells = line.replace(/^\|/, "").replace(/\|$/, "").split("|");
+    if (cells.length < 2) {
+        return line.includes(":") && /^:?-+:?$/.test(line);
+    }
+    return cells.every((cell) => /^\s*:?-+:?\s*$/.test(cell));
+}
 
 /**
  * Normalizes a user-entered description into text that the kernel keeps in a
  * single paragraph block.
  *
- * CRLF becomes LF, surrounding whitespace is removed, blank lines are dropped
- * (consecutive blank lines therefore collapse and every remaining line is
- * joined with one `\n`), and each line loses trailing whitespace. A line that
- * starts with block-level Markdown is rejected: the kernel would turn it into
- * a separate block, which the loader could not read back as one description.
- * An empty result means "no description".
+ * CRLF (and lone CR) becomes LF, every line is trimmed (so indentation cannot
+ * create a code block), blank lines are dropped (consecutive blank lines
+ * therefore collapse and every remaining line is joined with one `\n`). A
+ * line that starts a block-level Markdown construct is rejected: the kernel
+ * would turn it into a separate block, which the loader could not read back
+ * as one description. An empty result means "no description".
  */
 function sanitizeDescription(text: string): string {
     const lines = text
-        .replace(/\r\n/g, "\n")
-        .trim()
+        .replace(/\r\n?/g, "\n")
         .split("\n")
-        .map((line) => line.trimEnd())
-        .filter((line) => line.trim() !== "");
+        .map((line) => line.trim())
+        .filter((line) => line !== "");
     for (const line of lines) {
-        if (BLOCK_MARKDOWN_LINE_RE.test(line)) {
+        if (isBlockMarkdownLine(line)) {
             throw new TaskValidationError(
-                `Task description cannot start a line with block-level Markdown: "${line.trim()}"`
+                `Task description cannot start a line with block-level Markdown: "${line}"`
             );
         }
     }

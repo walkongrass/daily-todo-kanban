@@ -264,7 +264,7 @@ describe("createTask", () => {
             "nb",
             {
                 ...BASE_INPUT,
-                description: "  Line one  \r\n\r\nLine two\t \n\nLine three   "
+                description: "  Line one  \r\n\r\n \tLine two\t \rLine three   "
             },
             NOW
         );
@@ -274,6 +274,23 @@ describe("createTask", () => {
         );
         expect(task.description).toBe("Line one\nLine two\nLine three");
     });
+
+    it.each(["-5 degrees", "+1 degree", "#hashtag", "*bold*"])(
+        "accepts inline punctuation text as a description (%j)",
+        async (description) => {
+            fakeKernel(
+                createTaskRoutes({
+                    onAppend: (body) =>
+                        body.parentID === "d1" ? appendOk("l1") : appendOk("desc1")
+                })
+            );
+
+            const task = await createTask("nb", { ...BASE_INPUT, description }, NOW);
+
+            expect(callsTo("/api/block/appendBlock")[1].body.data).toBe(description);
+            expect(task.description).toBe(description);
+        }
+    );
 
     it.each(["", "   ", "\n \n"])(
         "does not append a description paragraph for a blank description (%j)",
@@ -302,7 +319,14 @@ describe("createTask", () => {
         "| a | b |",
         "1. ordered",
         "1) ordered",
-        "Safe first line\n  - indented bullet"
+        "Safe first line\n  - indented bullet",
+        "___",
+        "===",
+        ":-- | --:",
+        "<div>x</div>",
+        "<!-- comment -->",
+        "<!DOCTYPE html>",
+        "$$"
     ])(
         "rejects block-level markdown in the description before creating the task (%j)",
         async (description) => {
@@ -489,7 +513,7 @@ describe("saveTaskDescription", () => {
         expect(callsTo("/api/block/deleteBlock")).toHaveLength(0);
     });
 
-    it("normalizes CRLF, trailing whitespace and blank lines before writing", async () => {
+    it("normalizes CRLF (and lone CR), per-line whitespace and blank lines", async () => {
         fakeKernel({
             "/api/block/getChildBlocks": () => ok([{ id: "title1", type: "p" }]),
             "/api/attr/getBlockAttrs": () => ok({}),
@@ -502,11 +526,30 @@ describe("saveTaskDescription", () => {
 
         const updated = await saveTaskDescription(
             TASK,
-            "  Line one  \r\n\r\nLine two\t \n\nLine three   "
+            "  Line one  \r\n\r\n \tLine two\t \rLine three   "
         );
 
         expect(updated.description).toBe("Line one\nLine two\nLine three");
     });
+
+    it.each(["-5 degrees", "+1 degree", "#hashtag", "*bold*"])(
+        "accepts inline punctuation text when saving (%j)",
+        async (description) => {
+            fakeKernel({
+                "/api/block/getChildBlocks": () => ok([{ id: "title1", type: "p" }]),
+                "/api/attr/getBlockAttrs": () => ok({}),
+                "/api/block/appendBlock": (body) => {
+                    expect(body.data).toBe(description);
+                    return appendOk("desc1");
+                },
+                "/api/attr/setBlockAttrs": () => ok(null)
+            });
+
+            const updated = await saveTaskDescription(TASK, description);
+
+            expect(updated.description).toBe(description);
+        }
+    );
 
     it.each([
         "- bullet",
@@ -519,7 +562,14 @@ describe("saveTaskDescription", () => {
         "| a | b |",
         "1. ordered",
         "1) ordered",
-        "Safe first line\n  - indented bullet"
+        "Safe first line\n  - indented bullet",
+        "___",
+        "===",
+        ":-- | --:",
+        "<div>x</div>",
+        "<!-- comment -->",
+        "<!DOCTYPE html>",
+        "$$"
     ])(
         "rejects block-level markdown in a description line without writing (%j)",
         async (text) => {
