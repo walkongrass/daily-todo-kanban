@@ -1254,7 +1254,7 @@ git commit -m "feat: move task blocks between daily notes preserving ids" -m "Co
   - `setTaskPriority(task: Task, priority: Priority): Promise<Task>`
   - `deleteTask(taskId: string): Promise<void>`
   - `detachTask(taskId: string): Promise<void>`
-  - `adoptTask(input: { blockId: string; docDate: DateStr; marker: " " | "x"; priority: Priority; now?: Date }): Promise<void>`
+  - `adoptTask(input: { blockId: string; docDate: DateStr; marker: " " | "x"; priority: Priority; now?: Date }): Promise<boolean>`（true = 新接管；false = 已是受管 `"1"`，未写任何属性）
   - `adoptUnmanagedInDoc(docId: string, docDate: DateStr, priority: Priority): Promise<number>`（自动接管用；返回接管数量）
   - `class TaskValidationError extends Error`（定义在 `src/model/errors.ts`，Task 10 复用）
 
@@ -1271,8 +1271,8 @@ git commit -m "feat: move task blocks between daily notes preserving ids" -m "Co
 - `setTaskDates` 改 start：`ensureDailyNote(newStart)` → `moveTaskBlock` → `setBlockAttrs(newTaskId, start/end)`；返回新 task。
 - `setTaskPriority`：`setBlockAttrs` priority，返回更新后的 Task。
 - `deleteTask` → `deleteBlock`；`detachTask` → `setBlockAttrs(t1, {"custom-todo":"0"})`。
-- `adoptTask` → `setBlockAttrs` 包含 start=docDate、status 由 marker 推导、priority。
-- `adoptUnmanagedInDoc`：fake SQL 返回两个列表项（一个带 task marker、一个普通列表项）；只对带 marker 的调用 `setBlockAttrs`，返回 `1`；已有 `custom-todo` 属性的块不会被查询到/不会重复接管。
+- `adoptTask` → `setBlockAttrs` 包含 start=docDate、status 由 marker 推导、priority，返回 `true`；`getBlockAttrs` 返回 `custom-todo="1"` 时不写任何属性、返回 `false`；返回 `custom-todo="0"` 时重新接管（显式命令语义）。
+- `adoptUnmanagedInDoc`：fake SQL 返回两个列表项（一个带 task marker、一个普通列表项）；只对带 marker 的调用 `setBlockAttrs`，返回 `1`；已有 `custom-todo` 属性的块不会被查询到；SQL 行仍返回但即时 `getBlockAttrs` 显示 `"1"` 时跳过且不计入。
 - status/marker 对账测试：`setTaskStatus` 幂等（相同状态不重复写 marker）可选。
 
 - [ ] **Step 2: 运行并确认失败**
@@ -1292,7 +1292,7 @@ Expected: FAIL。
   - `end !== "" && end < start` → 抛。
   - `start === task.start` → `setBlockAttrs(task.id, {"custom-todo-end": end || null})`，返回 `{...task, end}`。
   - 否则 `targetDocId = await ensureDailyNote(notebook, start)`；`result = await moveTaskBlock(task, targetDocId, start)`；`setBlockAttrs(result.taskId, {"custom-todo-start": start, "custom-todo-end": end || null})`；返回 `{...task, id: result.taskId, start, end, docId: targetDocId, docDate: start}`。
-- `adoptTask`：先 `getBlockAttrs(blockId)`；若 `custom-todo` 已存在（`"1"` 或 `"0"`），**不覆盖 status/priority/created，直接跳过**（防止显式命令或索引延迟期间的自动接管重置已有元数据）。否则写 `custom-todo:"1"`、start、status（marker x→done，否则 todo）、priority、created。
+- `adoptTask`：先 `getBlockAttrs(blockId)`；若 `custom-todo === "1"`，**不写任何属性，返回 `false`**（防止显式命令或索引延迟期间的自动接管重置已有元数据）。否则（无属性或 `"0"`）写 `custom-todo:"1"`、start、status（marker x→done，否则 todo）、priority、created，返回 `true`。`"0"` 是用户解除管理后的块，显式命令重新接管是明确意图。
 - `adoptUnmanagedInDoc`：
   - SQL 取该文档里所有列表项及其 markdown：
     ```sql

@@ -346,8 +346,8 @@ v1 支持的子集：
 - 命令"将当前块转为任务"（`addCommand`）：
   - 作用于当前光标/选区所在的任务列表项；必须是 task list item（带复选框）。
   - 默认属性：`custom-todo="1"`、start = 所在日记日期、status 由 marker 推导（x→done，否则 todo）、priority = 设置里的默认优先级（P2）、created=now。
-  - 接管前先 `getBlockAttrs(blockId)` 读取即时属性；若 `custom-todo` 已存在（`"1"` 或 `"0"`），**不覆盖 status/priority/created**（已受管块直接跳过；显式命令可提示"已是任务"）。这同时防止属性索引延迟期间自动接管重复处理刚接管的块。
-  - 对已有 `custom-todo="0"`（已解除管理）的块，显式执行本命令会重新设为 `"1"`（用户明确意图）。
+  - 接管前先 `getBlockAttrs(blockId)` 读取即时属性；若 `custom-todo === "1"`（已受管），**不写任何属性，直接跳过**（显式命令可提示"已是任务"）。这同时防止属性索引延迟期间自动接管重复处理刚接管的块。
+  - 对已有 `custom-todo="0"`（已解除管理）的块，显式执行本命令会重新设为 `"1"`（用户明确意图），并重新写入 start/status/priority/created；自动接管查询排除任何 `custom-todo` 属性，因此不会自动重新接管。
   - 多个选中块时可批量处理（v1 可只处理第一个）。
 - 设置 `autoAdoptDailyNoteTasks`（默认 false）：打开日记时，把该文档里 **不存在 `custom-todo` 属性**、但带 task marker 的列表项自动接管（start = 日记日期）。便于"直接写日记"的用户，但可能误伤清单，默认关闭；已有属性（包括 `"0"`）一律不覆盖。
 - **解除管理**（保留块）：详情抽屉提供"解除任务管理（保留块）"，二次确认后设置 `custom-todo="0"`，其余属性保留。解除后看板不再加载该任务；文档里的块仍是普通任务列表项，可继续勾选。需要恢复时重新执行"转为任务"。
@@ -482,7 +482,7 @@ README.zh-CN.md
 | SQL 索引延迟 1.5–3s | 写后立即刷新读到旧数据 | 写后用返回值乐观更新；约 3.5s 后 SQL 对账；立即读取用 `getChildBlocks`/`getBlockAttrs` |
 | `/api/query/sql` 对无 LIMIT 的 SELECT 默认截断为搜索条数上限（64） | 十几个任务后属性/日志查询被截断，状态/优先级被"修复"重置，任务消失，重建可能级联删日志 | 所有无界 SELECT 显式 `LIMIT 1000000`（或分页）；测试断言 LIMIT；重建日志用即时 API |
 | 回车保存标题遇到输入法组合态 | 保存半截中文标题，blur 不再保存 | `isComposing`/keyCode 229 时忽略 Enter |
-| 接管已受管块 | doing/cancelled 被重置为 todo、P0/P1 被重置 | 接管前 `getBlockAttrs`；已存在 `custom-todo` 则跳过不覆盖 |
+| 接管已受管块 | doing/cancelled 被重置为 todo、P0/P1 被重置 | 接管前 `getBlockAttrs`；`custom-todo === "1"` 则跳过不覆盖；自动接管查询排除任何 `custom-todo` |
 | 勾选 marker 落库为大写 `[X]` | 状态对账误判 | 解析大小写不敏感（任何非空格 marker 视为已勾选） |
 | `createDocWithMd` 非幂等 | 同一天两篇日记 | 非今天先 `getIDsByHPath` 查重；按 hpath SQL 查文档加 `type='d'`；`createDailyNote` 后补写属性 |
 
