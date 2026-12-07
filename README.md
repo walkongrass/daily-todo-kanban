@@ -1,40 +1,69 @@
 # Daily Todo Kanban
 
+**Version 0.1.0** · Requires SiYuan 3.8.3 or later (desktop, including the browser desktop UI)
+
 A SiYuan plugin that gathers the task checkboxes scattered across your daily
 notes into one kanban board. Tasks stay in your documents as native
 `- [ ]` list items, so they remain searchable, exportable and readable even
 without the plugin.
 
-Requires SiYuan 3.8.3 or later (desktop, including the browser desktop UI).
+## Screenshots
+
+### Four-column task board
+
+![Four-column task board](images/kanban-board.png)
+
+All tasks from your daily notes are grouped into **To do / In progress /
+Done / Cancelled**. Cards show priority, a description excerpt, a progress
+bar, date range and entry count; drag a card to another column to change
+its status.
+
+### Task details
+
+![Task details](images/task-detail.png)
+
+Click a card to open the details: the description sits directly under the
+title and saves automatically on blur. Set start/end dates, status, priority
+and 0–100 progress; read or add updates; open the source daily note; detach
+the task from management; or delete it.
+
+### Native tasks and the cross-day strip
+
+![Native tasks and cross-day strip](images/daily-note-strip.png)
+
+Tasks remain native task list items in the daily note, with readable child
+paragraphs for the description and updates. Tasks spanning the current day
+appear in a virtual cross-day strip above the editor; nothing extra is
+written into other documents.
+
+### New task dialog
+
+![New task dialog](images/create-task.png)
+
+Enter a title, an optional multi-line description, start/end dates and a
+priority. The task is appended to the daily note of its start date.
 
 ## Features
 
-- Kanban tab with four columns (To do / In progress / Done / Cancelled); drag
-  cards between columns to change status.
+- A kanban tab with four columns; drag cards between columns to change status.
 - Tasks live in the daily note of their start date as native task list items.
-- Start/end dates, priority (P0/P1/P2) and timestamped progress entries kept
-  in block attributes and child blocks.
-- Optional description and a manual 0–100 progress value per task; inline
-  Markdown in the description is rendered (a line starting with block-level
-  Markdown is rejected), cards show a progress bar, the detail drawer a
-  slider, and the cross-day strip the percentage.
-- A virtual cross-day strip above the editor in daily notes lists tasks that
-  span the current day; nothing extra is written into the document.
+- Start/end dates, priority (P0/P1/P2) and timestamped updates.
+- Optional multi-line description, manual 0–100 progress and progress bars.
+- A virtual cross-day strip above daily notes, listing tasks that span the day.
 - Adopt existing checkbox list items with a command, or automatically.
 - Filters for today / this week / overdue, by priority, and title search.
-- Chinese and English UI.
+- Chinese and English UI; tasks remain readable when the plugin is disabled.
 
 ## Install and enable
 
-Copy the contents of `package.zip` into
-`<workspace>/data/plugins/siyuan-plugin-daily-todo/`, then enable
-**Daily Todo Kanban** in Settings → Marketplace → Plugins and reload.
+Search for **Daily Todo Kanban** in **Settings → Marketplace → Plugins**,
+install it, enable it and reload the app. Follow **First-time setup** below
+to choose the daily-note notebook.
 
-Local (non-marketplace) plugins may require enabling marketplace trust in
-Settings first.
-
-For development, `pnpm dev` plus `pnpm run make-link` links `dev/` into the
-workspace instead.
+If you use a local package, extract its contents into
+`<workspace>/data/plugins/siyuan-plugin-daily-todo/` and enable it in the
+marketplace plugin list. Local (non-marketplace) plugins may require enabling
+marketplace trust in Settings first.
 
 ## First-time setup
 
@@ -56,27 +85,28 @@ daily-note save path configured; otherwise choose it manually.
 ## Usage
 
 - Open the board from the top bar icon or the **Open task kanban** command.
-- **New task**: title, optional multi-line description, start date (default
-  today), optional end date and priority. The task is appended to the daily
-  note of the start date.
+- **New task**: title, optional description, start date (default today),
+  optional end date and priority. The task is appended to the daily note of
+  the start date.
 - **Drag** a card to another column to change status. Dropping on Done checks
   the checkbox; other columns uncheck it.
-- **Click** a card to edit title, description, dates, status, priority and
-  progress, add progress updates, open the source daily note, detach the task
-  from management, or delete it.
-- **Description and progress**: edit the description in the detail drawer's
-  text area and click **Save description** (Enter inserts a newline); saving
-  an empty value removes it. Drag the 0–100 slider to set progress.
-  Completion is binary: Done sets progress to 100 and disables the slider,
-  and moving a task back to To do resets progress to 0. In progress and
-  Cancelled tasks keep the manual value.
+- **Click** a card to open the details; **double-click** a card to open its
+  source daily note and focus the task.
+- **Double-click blank space in the To do column** (below the cards or on an
+  empty column) to open the new-task dialog.
+- **Description and progress**: the description box sits directly under the
+  title and saves automatically when it loses focus; the **Save description**
+  button is also available. A failed save keeps the draft for another try;
+  saving an empty value removes the description. Drag the 0–100 slider to set
+  progress. Completion is binary: Done sets progress to 100 and disables the
+  slider, and moving a task back to To do resets progress to 0. In progress
+  and Cancelled tasks keep the manual value.
 - **Early start/completion**: dragging a task whose start date is in the
   future straight to In progress first moves it to today's daily note and
   sets its start date to today (an end date before today is raised to
   today). Dragging it to Done does the same, sets progress to 100, and sets
   the end date to today — the actual completion date — overwriting any
-  planned end date. The planned end date can be set again in the detail
-  drawer.
+  planned end date. The planned end date can be set again in the details.
 - **Adopt a checkbox**: place the cursor in a task list item in a daily note
   and run **Convert current block to task**. Detaching keeps the block and
   sets `custom-todo="0"`; run the command again to re-adopt it.
@@ -85,6 +115,8 @@ daily-note save path configured; otherwise choose it manually.
   references are preserved; if the plugin has to fall back to rebuilding the
   task, the block ID may change and references are transferred to the new
   block.
+- **Filters**: the top bar filters by today / this week / overdue, priority
+  and title search. Filters only affect the board display, not the data.
 
 ## How data is stored
 
@@ -93,7 +125,7 @@ daily-note save path configured; otherwise choose it manually.
   created, progress).
 - The manual progress value is the `custom-todo-progress` block attribute,
   an integer from 0 to 100; a done task always stores 100.
-- Progress entries are paragraph child blocks under the task, marked with
+- Updates are paragraph child blocks under the task, marked with
   `custom-todo-log=1` and prefixed with a timestamp.
 - An optional description is a paragraph child block marked
   `custom-todo-desc=1`. It is kept in a single paragraph: blank lines are
@@ -104,19 +136,8 @@ daily-note save path configured; otherwise choose it manually.
   description and is not shown in the kanban.
 - Other daily notes are not modified: the cross-day strip is plugin UI only.
 
-If the plugin is disabled or removed, tasks and progress remain ordinary,
+If the plugin is disabled or removed, tasks and updates remain ordinary,
 readable document content.
-
-## Development
-
-```bash
-pnpm install
-pnpm dev           # watch build into dev/
-pnpm run make-link # symlink dev/ into the SiYuan plugins directory
-pnpm check         # type-check
-pnpm test          # run tests
-pnpm build         # production build into dist/ and package.zip
-```
 
 ## Limits (v1)
 
@@ -127,10 +148,10 @@ pnpm build         # production build into dist/ and package.zip
   instead of creating a document.
 - Tasks must be task list items inside a daily note of the configured
   notebook; moving a block elsewhere removes it from the board.
-- Task titles and progress entries are single-line markdown: line breaks are
-  folded into spaces and blank values are rejected. Edit complex or
-  multi-line content directly in the document.
+- Task titles and updates are single-line markdown: line breaks are folded
+  into spaces and blank values are rejected. Edit complex or multi-line
+  content directly in the document.
 - The description is a single managed paragraph: blank lines are folded,
-  block-level Markdown line starts are rejected, and untagged child blocks are
-  not part of it. Rich or multi-block content must be edited directly in the
-  document.
+  block-level Markdown line starts are rejected, inline Markdown is rendered,
+  and untagged child blocks are not part of it. Rich or multi-block content
+  must be edited directly in the document.

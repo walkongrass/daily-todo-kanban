@@ -18,6 +18,7 @@ export default defineConfig({
                 { src: "icon.png", dest: "./" },
                 { src: "preview.png", dest: "./" },
                 { src: "README*.md", dest: "./" },
+                { src: "images", dest: "./" },
                 { src: "i18n", dest: "./" }
             ]
         })

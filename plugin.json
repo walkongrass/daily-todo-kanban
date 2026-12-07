@@ -10,8 +10,8 @@
   "disabledInPublish": true,
   "displayName": { "default": "Daily Todo Kanban", "zh-CN": "日记任务看板" },
   "description": {
-    "default": "Manage tasks stored in daily notes with a kanban board.",
-    "zh-CN": "用看板统一管理分散在各天日记里的任务。"
+    "default": "A daily-note-native task board with four columns, a cross-day strip, descriptions, progress bars, priorities and drag-and-drop status changes.",
+    "zh-CN": "把各天日记里的原生任务汇总到四列看板，支持跨日任务条、任务描述、进度条、优先级与拖拽改状态。"
   },
   "readme": { "default": "README.md", "zh-CN": "README.zh-CN.md" },
   "icon": "icon.png",

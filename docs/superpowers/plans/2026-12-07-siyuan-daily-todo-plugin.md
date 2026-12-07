@@ -2360,3 +2360,44 @@ Expected: PASS，0 错误。
 git add src/ui/KanbanBoard.svelte src/ui/KanbanTab.svelte tests/ui/KanbanBoard.test.ts tests/ui/KanbanTab.test.ts
 git commit -m "feat: double-click card opens source and todo blank creates" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
 ```
+
+---
+
+### Task 26: 插件市场说明、截图与版本信息（用户反馈）
+
+**Files:**
+- Modify: `README.md`, `README.zh-CN.md`, `plugin.json`, `vite.config.ts`, `preview.png`
+- Add: `images/kanban-board.png`, `images/task-detail.png`, `images/daily-note-strip.png`, `images/create-task.png`
+
+**Interfaces:**
+- Consumes: 最终插件 UI（`504aa5a` 及之前）。
+- Produces: 集市 README 含完整界面截图与图注、使用说明、版本号（0.1.0）；不包含编译/开发命令；截图随 `package.zip` 一起分发。
+
+- [x] **Step 1: 采集真实界面截图**
+
+在隔离的测试工作区用 Playwright 打开插件，使用演示笔记本与示例任务（不触碰用户数据），截取：四列看板、任务详情、日记内原生任务 + 跨日条、新建任务弹窗。截图只保留插件 UI 内容；演示笔记本与设置随后恢复/移除。
+
+- [x] **Step 2: 更新 README 与元数据**
+
+- 中英文 README：顶部加版本号与最低思源版本；新增“界面预览 / Screenshots”四张图及逐图说明；使用说明加入双击卡片打开源日记、双击未开始列空白新建、描述失焦自动保存；删除开发/编译命令与 `pnpm dev` 提示；安装说明以集市为主。
+- `plugin.json`：扩写中英文 description；版本保持 `0.1.0`。
+- `preview.png`：替换为四列看板截图（1024 宽）。
+- `vite.config.ts`：静态复制 `images/` 到包根，保证 README 相对图片在 `package.zip` 中可用。
+
+- [x] **Step 3: 构建并验证包内容**
+
+Run:
+```bash
+PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm check
+PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test
+PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm build
+unzip -l package.zip
+```
+Expected: `package.zip` 含 `images/*.png`、`preview.png`、两份 README；README 中的 4 个图片引用均能在包内找到；无编译/开发字样；测试与检查保持通过。README 文案与插件实际行为一致。
+
+- [x] **Step 4: 提交**
+
+```bash
+git add README.md README.zh-CN.md plugin.json vite.config.ts preview.png images
+git commit -m "docs: complete marketplace screenshots, usage and version info" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
+```
