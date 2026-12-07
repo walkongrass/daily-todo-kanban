@@ -9,6 +9,8 @@ without the plugin.
 
 ## Screenshots
 
+The screenshots show the Chinese UI; the plugin also ships an English interface.
+
 ### Four-column task board
 
 ![Four-column task board](images/kanban-board.png)
@@ -33,8 +35,10 @@ the task from management; or delete it.
 
 Tasks remain native task list items in the daily note, with readable child
 paragraphs for the description and updates. Tasks spanning the current day
-appear in a virtual cross-day strip above the editor; nothing extra is
-written into other documents.
+appear in a virtual cross-day strip above the editor; the strip itself does
+not copy content into other notes. Its checkbox updates the task in its own
+daily note (and may move the task to today's note when completed early);
+click the title or ↗ to open the source note.
 
 ### New task dialog
 
@@ -94,6 +98,11 @@ daily-note save path configured; otherwise choose it manually.
   source daily note and focus the task.
 - **Double-click blank space in the To do column** (below the cards or on an
   empty column) to open the new-task dialog.
+- **Cross-day strip**: the strip above a daily note lists tasks from other
+  notes that cover the day. Toggle its checkbox to complete/reopen a task,
+  click the title or ↗ to open the source note, and use the arrow at the left
+  to collapse/expand it. Toggling writes to the task's own daily note and may
+  trigger the early-completion date correction.
 - **Description and progress**: the description box sits directly under the
   title and saves automatically when it loses focus; the **Save description**
   button is also available. A failed save keeps the draft for another try;
@@ -134,7 +143,9 @@ daily-note save path configured; otherwise choose it manually.
   Markdown is rendered normally. Content added directly under the task as
   separate blocks without `custom-todo-desc=1` is outside the managed
   description and is not shown in the kanban.
-- Other daily notes are not modified: the cross-day strip is plugin UI only.
+- The cross-day strip is rendered by the plugin and copies no task content
+  into other notes; toggling its checkbox updates the task in its own daily
+  note (and may move the task when completed early).
 
 If the plugin is disabled or removed, tasks and updates remain ordinary,
 readable document content.
