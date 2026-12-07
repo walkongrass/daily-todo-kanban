@@ -2259,3 +2259,53 @@ git commit -m "feat: show progress in the cross-day strip and document new featu
 ```
 
 手工验收（在 6807 测试工作区）：在原有 17 条之外执行设计 §16.3 的 18–20 条；重点检查描述保存后刷新仍可见、进度条/对账、未来任务提前拖动的日期与任务 ID 处理。
+
+---
+
+### Task 24: 描述框紧贴标题与失焦自动保存（验收反馈）
+
+**Files:**
+- Modify: `src/ui/TaskDetail.svelte`, `src/ui/KanbanTab.svelte`, `src/index.scss`
+- Test: `tests/ui/TaskDetail.test.ts`, `tests/ui/KanbanTab.test.ts`
+
+**Interfaces:**
+- Consumes: `saveTaskDescription`（Task 21）、现有描述 props（Task 22）。
+- Produces:
+  - 标题与描述包在同一个 `.task-detail-title-group` 中，组内间距小于普通字段间距；描述文本域紧接标题输入框。
+  - `onSaveDescription(text)` 可返回 `Promise<boolean> | boolean | void`；容器在成功时返回 `true`，失败（含校验错误）返回 `false`。
+  - 描述文本域失焦调用保存；保存中防止并发重复保存；只有保存成功后才推进 `savedDescription`，失败保留草稿，允许再次失焦/点击保存重试。
+
+- [ ] **Step 1: 写失败测试**
+
+`tests/ui/TaskDetail.test.ts`：
+- 标题输入框之后、日期字段之前存在描述文本域（同一标题组内 DOM 顺序断言）。
+- 修改描述后触发 `blur` → `onSaveDescription` 收到 trim 后文本，且无需点击保存按钮。
+- 描述未变化时 blur 不调用回调。
+- 回调返回 `Promise.resolve(false)` 时再次 blur 会再次调用（失败不推进已保存值）；返回 `true` 后再次 blur 不重复调用。
+- 保存按钮仍可用；保存进行中重复触发只调用一次。
+
+`tests/ui/KanbanTab.test.ts`：`saveTaskDescription` reject 时容器回调返回 `false` 并显示错误（若现有 mock 结构便于断言）。
+
+- [ ] **Step 2: 运行并确认失败**
+
+Run: `PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test tests/ui/TaskDetail.test.ts tests/ui/KanbanTab.test.ts`
+Expected: FAIL。
+
+- [ ] **Step 3: 实现**
+
+- TaskDetail：header 之后包裹 `<div class="task-detail-title-group">`，内含标题 label 与描述 field；textarea 加 `onblur={saveDescription}`；`saveDescription` 改为 async，`savingDescription` 防重入，`const result = await onSaveDescription(next); if (result !== false) savedDescription = next;`；更新注释。
+- KanbanTab：`handleSaveDescription` 返回 `Promise<boolean>`；成功 `return true`，catch 显示 `updateDescriptionFailed` 后 `return false`。
+- index.scss：`.task-detail-title-group { display:flex; flex-direction:column; gap:4px; }`，描述 field 不再占用普通字段的 12px 间距。
+- 不改变描述存储格式、校验规则或任务数据。
+
+- [ ] **Step 4: 运行并确认通过**
+
+Run: `PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test tests/ui/TaskDetail.test.ts tests/ui/KanbanTab.test.ts && PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm check`
+Expected: PASS，0 错误。
+
+- [ ] **Step 5: 提交**
+
+```bash
+git add src/ui/TaskDetail.svelte src/ui/KanbanTab.svelte src/index.scss tests/ui/TaskDetail.test.ts tests/ui/KanbanTab.test.ts
+git commit -m "fix: keep description next to title and autosave on blur" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
+```
