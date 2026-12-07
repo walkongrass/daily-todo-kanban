@@ -2401,3 +2401,36 @@ Expected: `package.zip` 含 `images/*.png`、`preview.png`、两份 README；REA
 git add README.md README.zh-CN.md plugin.json vite.config.ts preview.png images
 git commit -m "docs: complete marketplace screenshots, usage and version info" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
 ```
+
+---
+
+### Task 27: 单击看板空白处关闭详情（用户反馈）
+
+**Files:**
+- Modify: `src/ui/KanbanBoard.svelte`, `src/ui/KanbanTab.svelte`
+- Test: `tests/ui/KanbanBoard.test.ts`, `tests/ui/KanbanTab.test.ts`
+
+**Interfaces:**
+- Consumes: 详情抽屉的 `closeDetail`（KanbanTab）、现有看板点击/双击委托。
+- Produces: KanbanBoard 新增 prop `onCloseDetail(): void`；点击看板空白区域（不在 `.task-card`、`.kanban-topbar` 内）时清除待打开的详情定时器并调用 `onCloseDetail`；KanbanTab 传入 `closeDetail`。
+
+- [ ] **Step 1: 写失败测试**
+
+- KanbanBoard：卡片点击后点击列内容区空白 → `onCloseDetail` 调用一次，且推进 250ms 后 `onOpenDetail` 不调用（待打开定时器被取消）。
+- KanbanBoard：点击卡片或顶栏搜索框 → `onCloseDetail` 不调用。
+- KanbanTab：打开详情后点击列空白 → 详情输入框消失。
+
+- [ ] **Step 2: 实现**
+
+- `.kanban-board` 根节点加 `onclick`；若目标不在 `.task-card, .kanban-topbar` 内，`clearClickTimer()` 后调用 `onCloseDetail()`。
+- KanbanTab 给 KanbanBoard 传 `onCloseDetail={closeDetail}`。
+- 不改双击、拖拽、筛选或任务数据逻辑。
+
+- [ ] **Step 3: 验证并提交**
+
+```bash
+PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test tests/ui/KanbanBoard.test.ts tests/ui/KanbanTab.test.ts
+PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm check
+git add src/ui/KanbanBoard.svelte src/ui/KanbanTab.svelte tests/ui/KanbanBoard.test.ts tests/ui/KanbanTab.test.ts
+git commit -m "feat: close task detail when clicking blank board space" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
+```

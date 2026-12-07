@@ -40,6 +40,7 @@ interface BoardProps {
     onFilterChange: (patch: Partial<TaskFilter>) => void;
     onCreate: () => void;
     onOpenDetail: (taskId: string) => void;
+    onCloseDetail: () => void;
     onOpenSource: (taskId: string) => void;
     onStatusChange: (taskId: string, status: TaskStatus) => void;
     onRefresh: () => void;
@@ -80,6 +81,7 @@ function baseProps(tasks: Task[]): BoardProps {
         onFilterChange: vi.fn(),
         onCreate: vi.fn(),
         onOpenDetail: vi.fn(),
+        onCloseDetail: vi.fn(),
         onOpenSource: vi.fn(),
         onStatusChange: vi.fn(),
         onRefresh: vi.fn(),
@@ -147,6 +149,39 @@ describe("KanbanBoard", () => {
         expect(onOpenDetail).not.toHaveBeenCalled();
         vi.advanceTimersByTime(OPEN_DELAY_MS);
         expect(onOpenDetail).toHaveBeenCalledWith("t1");
+    });
+
+    it("closes the detail on a blank board click and cancels a pending card open", async () => {
+        const onOpenDetail = vi.fn();
+        const onCloseDetail = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "todo", "写周报")]),
+                onOpenDetail,
+                onCloseDetail
+            }
+        });
+        await fireEvent.click(getByTestId("task-t1"));
+        const body = getByTestId("column-todo").querySelector(
+            ".kanban-column-body"
+        ) as HTMLElement;
+        await fireEvent.click(body);
+        vi.advanceTimersByTime(OPEN_DELAY_MS);
+        expect(onCloseDetail).toHaveBeenCalledTimes(1);
+        expect(onOpenDetail).not.toHaveBeenCalled();
+    });
+
+    it("does not close the detail when clicking a card or the top bar", async () => {
+        const onCloseDetail = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "todo", "写周报")]),
+                onCloseDetail
+            }
+        });
+        await fireEvent.click(getByTestId("task-t1"));
+        await fireEvent.click(getByTestId("filter-search"));
+        expect(onCloseDetail).not.toHaveBeenCalled();
     });
 
     it("opens the source note on double-click instead of the detail", async () => {

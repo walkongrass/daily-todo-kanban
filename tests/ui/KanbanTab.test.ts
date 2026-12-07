@@ -161,6 +161,21 @@ describe("KanbanTab", () => {
         expect(queryByTestId("detail-description-input")).toBeNull();
     });
 
+    it("closes the detail drawer when blank board space is clicked", async () => {
+        const base = task();
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() =>
+            expect(getByTestId("detail-description-input")).toBeTruthy()
+        );
+
+        await fireEvent.click(getByTestId("column-todo"));
+        await waitFor(() => expect(queryByTestId("detail-description-input")).toBeNull());
+    });
+
     it("creates a task with a description, applies it and schedules reconciliation", async () => {
         const created = task({ id: "created", description: "第一行\n第二行" });
         vi.mocked(createTask).mockResolvedValue(created);

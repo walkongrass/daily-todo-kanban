@@ -14,6 +14,7 @@
         onFilterChange,
         onCreate,
         onOpenDetail,
+        onCloseDetail,
         onOpenSource,
         onStatusChange,
         onRefresh,
@@ -27,6 +28,7 @@
         onFilterChange(patch: Partial<TaskFilter>): void;
         onCreate(): void;
         onOpenDetail(taskId: string): void;
+        onCloseDetail(): void;
         onOpenSource(taskId: string): void;
         onStatusChange(taskId: string, status: TaskStatus): void;
         onRefresh(): void;
@@ -95,6 +97,20 @@
             clickTimer = null;
             onOpenDetail(taskId);
         }, CLICK_DELAY_MS);
+    }
+
+    // Clicking blank board space closes the detail drawer. Cards and the top
+    // bar keep their own behavior; clearing the pending card-click timer
+    // prevents a detail from opening right after the blank click.
+    function handleBoardClick(event: MouseEvent): void {
+        if (!(event.target instanceof Element)) {
+            return;
+        }
+        if (event.target.closest(".task-card, .kanban-topbar")) {
+            return;
+        }
+        clearClickTimer();
+        onCloseDetail();
     }
 
     function handleColumnDblClick(event: MouseEvent, status: TaskStatus): void {
@@ -172,7 +188,8 @@
     }
 </script>
 
-<div class="kanban-board">
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_element_interactions -->
+<div class="kanban-board" onclick={handleBoardClick}>
     <header class="kanban-topbar">
         <h1 class="kanban-title">{t("topBarTitle")}</h1>
         <div class="kanban-filters">

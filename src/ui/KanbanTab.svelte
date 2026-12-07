@@ -420,6 +420,7 @@
     onFilterChange={handleFilterChange}
     onCreate={handleCreate}
     onOpenDetail={handleOpenDetail}
+    onCloseDetail={closeDetail}
     onOpenSource={openSource}
     onStatusChange={handleStatusChange}
     onRefresh={handleRefresh}
