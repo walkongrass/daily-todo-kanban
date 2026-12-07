@@ -1860,7 +1860,7 @@ git commit -m "feat: add virtual cross-day task strip" -m "Co-Authored-By: Claud
    - 若 `settings.autoAdoptDailyNoteTasks`：调用 `adoptUnmanagedInDoc(docId, info.date, settings.defaultPriority)`；接管数 > 0 时 `refreshTasks(notebook)`。
    - 若 `settings.showCrossDayStrip` 为 false → `removeStrip(docId)` 并返回。
    - 先 `removeStrip(docId)`，再调用 `injectStrip({ protyle, info, includeDone: settings.includeDoneInStrip, collapsed: collapseMap.get(docId) ?? false, onToggleCollapse, onToggleDone, onOpenTask })`；折叠状态用插件实例上的 `Map<docId, boolean>` 保存：`onToggleCollapse` 翻转 Map 中的值（Strip 组件本地切换显示）。
-     - `onToggleDone` → 从 `get(taskState).tasks` 找 task，`setTaskStatus(task, done ? "done" : "todo")` → `refreshTasks`。
+     - `onToggleDone` → 从 `get(taskState).tasks` 找 task，`setTaskStatus(task, done ? "done" : "todo")` → `applyTask(updated)` → `scheduleRefresh(notebook, 3500)`；不要立即 `refreshTasks`（SQL 索引延迟会用旧状态覆盖乐观更新）。
      - `onOpenTask` → `openTab({app, doc:{id: taskId, action:["cb-get-focus"]}})`。
    - 同时触发 `scheduleRefresh(notebook)`：StripHost 订阅 store，数据回来后自动更新任务条（事件连发时由防抖吸收）。
 3. `openKanban()`：`openTab({ app: this.app, custom: { id: this.name + TAB_TYPE, icon: "iconTodo", title: t("kanbanTitle") } })`。
