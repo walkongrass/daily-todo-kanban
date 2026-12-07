@@ -215,11 +215,16 @@
         }
     }
 
-    async function handleSaveDescription(text: string): Promise<void> {
+    /**
+     * Persists the description and reports whether it was stored. The drawer
+     * only advances its saved value on success, keeping a failed draft so the
+     * next blur or button click retries it.
+     */
+    async function handleSaveDescription(text: string): Promise<boolean> {
         const task = selectedTask;
         const notebook = settings.dailyNoteNotebook;
         if (!task || !notebook) {
-            return;
+            return false;
         }
         try {
             // Validation errors (block-level Markdown) are reported here; the
@@ -227,12 +232,14 @@
             const updated = await saveTaskDescription(task, text);
             applyTask(updated, notebook);
             scheduleRefresh(notebook, 3500);
+            return true;
         } catch (err) {
             showMessage(
                 `${t("updateDescriptionFailed", "更新任务描述失败")}: ${String(err)}`,
                 5000,
                 "error"
             );
+            return false;
         }
     }
 
@@ -416,7 +423,7 @@
             {logsLoading}
             onClose={closeDetail}
             onSaveTitle={(title) => void handleSaveTitle(title)}
-            onSaveDescription={(text) => void handleSaveDescription(text)}
+            onSaveDescription={handleSaveDescription}
             onChangeStatus={handleDetailStatusChange}
             onChangeDates={(start, end) => void handleChangeDates(start, end)}
             onChangePriority={(priority) => void handleChangePriority(priority)}

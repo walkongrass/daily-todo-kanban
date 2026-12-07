@@ -278,6 +278,13 @@
     text-align: right;
 }
 
+/* Title and description share a tight group directly under the header */
+.task-detail-title-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
 /* Detail drawer progress row */
 .task-detail-progress {
     display: flex;

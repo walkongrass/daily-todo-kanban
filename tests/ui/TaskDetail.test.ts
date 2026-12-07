@@ -1,4 +1,4 @@
-import { fireEvent, render } from "@testing-library/svelte";
+import { act, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import { setMessages } from "@/i18n";
 import type { LogEntry } from "@/model/logs";
@@ -41,7 +41,7 @@ interface DetailProps {
     logsLoading: boolean;
     onClose: () => void;
     onSaveTitle: (title: string) => void;
-    onSaveDescription: (text: string) => void;
+    onSaveDescription: (text: string) => Promise<boolean> | boolean | void;
     onChangeStatus: (status: TaskStatus) => void;
     onChangeDates: (start: string, end: string) => void;
     onChangePriority: (priority: Priority) => void;
@@ -76,6 +76,10 @@ function logEntries(): LogEntry[] {
         { id: "l1", content: "调研竞品", created: "2026-12-05 11:00" },
         { id: "l2", content: "整理提纲", created: "2026-12-06 09:30" }
     ];
+}
+
+function flushPromises(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 function baseProps(overrides: Partial<DetailProps> = {}): DetailProps {
@@ -281,6 +285,126 @@ describe("TaskDetail", () => {
         expect((getByTestId("detail-progress") as HTMLInputElement).value).toBe("45");
         expect(getByTestId("detail-progress-value").textContent).toContain("45%");
         expect(getByTestId("detail-progress").getAttribute("aria-label")).toBe("进度");
+    });
+
+    it("places the description directly under the title and before the dates", () => {
+        const { getByTestId } = render(TaskDetail, { props: baseProps() });
+        const title = getByTestId("detail-title-input");
+        const description = getByTestId("detail-description-input");
+        const start = getByTestId("detail-start");
+
+        // The title and description share a tight group; the dates stay out.
+        const group = title.closest(".task-detail-title-group");
+        expect(group).not.toBeNull();
+        expect(group?.children).toHaveLength(2);
+        expect(group?.children[0]?.contains(title)).toBe(true);
+        expect(group?.children[1]?.contains(description)).toBe(true);
+        expect(group?.contains(start)).toBe(false);
+
+        // Header -> title group -> the row holding the dates.
+        const panel = title.closest(".task-detail");
+        expect(panel?.querySelector(".task-detail-header")?.nextElementSibling).toBe(group);
+        expect(group?.nextElementSibling?.contains(start)).toBe(true);
+
+        // Title input, then the description textarea, then the start date.
+        expect(
+            title.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+        expect(
+            description.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+    });
+
+    it("autosaves a trimmed description on blur", async () => {
+        const onSaveDescription = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ onSaveDescription })
+        });
+        const input = getByTestId("detail-description-input") as HTMLTextAreaElement;
+
+        await fireEvent.input(input, { target: { value: "  新的描述  " } });
+        await fireEvent.blur(input);
+
+        expect(onSaveDescription).toHaveBeenCalledWith("新的描述");
+        expect(input.value).toBe("新的描述");
+    });
+
+    it("does not autosave an unchanged description on blur", async () => {
+        const onSaveDescription = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ description: "现有描述" }),
+                onSaveDescription
+            })
+        });
+
+        await fireEvent.blur(getByTestId("detail-description-input"));
+
+        expect(onSaveDescription).not.toHaveBeenCalled();
+    });
+
+    it("retries a description whose save reported failure", async () => {
+        const onSaveDescription = vi.fn().mockResolvedValue(false);
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ onSaveDescription })
+        });
+        const input = getByTestId("detail-description-input");
+
+        await fireEvent.input(input, { target: { value: "新的描述" } });
+        await fireEvent.blur(input);
+        await waitFor(() => expect(onSaveDescription).toHaveBeenCalledTimes(1));
+
+        // The failed save did not advance the saved value, so a second blur
+        // submits the same draft again.
+        await flushPromises();
+        await fireEvent.blur(input);
+        await waitFor(() => expect(onSaveDescription).toHaveBeenCalledTimes(2));
+        expect(onSaveDescription).toHaveBeenLastCalledWith("新的描述");
+    });
+
+    it("does not resave a description after a successful blur save", async () => {
+        const onSaveDescription = vi.fn().mockResolvedValue(true);
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ onSaveDescription })
+        });
+        const input = getByTestId("detail-description-input");
+
+        await fireEvent.input(input, { target: { value: "新的描述" } });
+        await fireEvent.blur(input);
+        await waitFor(() => expect(onSaveDescription).toHaveBeenCalledTimes(1));
+
+        await flushPromises();
+        await fireEvent.blur(input);
+        expect(onSaveDescription).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not save the description twice while a save is in flight", async () => {
+        let resolveSave: (saved: boolean) => void = () => {};
+        const onSaveDescription = vi.fn(
+            (_text: string) =>
+                new Promise<boolean>((resolve) => {
+                    resolveSave = resolve;
+                })
+        );
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ onSaveDescription })
+        });
+        const input = getByTestId("detail-description-input");
+
+        await fireEvent.input(input, { target: { value: "新的描述" } });
+        await fireEvent.blur(input);
+        await fireEvent.blur(input);
+
+        expect(onSaveDescription).toHaveBeenCalledTimes(1);
+        expect(onSaveDescription).toHaveBeenCalledWith("新的描述");
+
+        await act(async () => {
+            resolveSave(true);
+            await flushPromises();
+        });
+
+        await fireEvent.blur(input);
+        expect(onSaveDescription).toHaveBeenCalledTimes(1);
     });
 
     it("saves a trimmed description from the save button, not from Enter", async () => {

@@ -25,7 +25,7 @@
         logsLoading: boolean;
         onClose(): void;
         onSaveTitle(title: string): void;
-        onSaveDescription(text: string): void;
+        onSaveDescription(text: string): Promise<boolean> | boolean | void;
         onChangeStatus(status: TaskStatus): void;
         onChangeDates(start: string, end: string): void;
         onChangePriority(priority: Priority): void;
@@ -54,6 +54,7 @@
     // to detect external updates without clobbering an unsaved draft.
     let savedTitle = untrack(() => task.title);
     let savedDescription = untrack(() => task.description);
+    let savingDescription = $state(false);
     let shownTaskId = untrack(() => task.id);
 
     $effect(() => {
@@ -102,17 +103,30 @@
         onSaveTitle(next);
     }
 
-    // The description is multi-line, so it is only persisted by the explicit
-    // save button; Enter must insert a newline. An empty (trimmed) value clears
-    // the description.
-    function saveDescription(): void {
+    // The description is multi-line, so Enter inserts a newline; it is saved
+    // on blur and by the explicit save button. An empty (trimmed) value clears
+    // the description. `savedDescription` only advances when the container does
+    // not report failure, so a failed save keeps the draft for a retry, and
+    // the in-flight guard prevents duplicate saves when blur and the button
+    // race each other.
+    async function saveDescription(): Promise<void> {
+        if (savingDescription) {
+            return;
+        }
         const next = description.trim();
         if (next === savedDescription) {
             return;
         }
-        description = next;
-        savedDescription = next;
-        onSaveDescription(next);
+        savingDescription = true;
+        try {
+            description = next;
+            const result = await onSaveDescription(next);
+            if (result !== false) {
+                savedDescription = next;
+            }
+        } finally {
+            savingDescription = false;
+        }
     }
 
     function handleProgressChange(event: Event): void {
@@ -178,35 +192,38 @@
         </button>
     </header>
 
-    <label class="task-detail-field">
-        <span>{t("title")}</span>
-        <input
-            class="task-detail-input"
-            data-testid="detail-title-input"
-            type="text"
-            bind:value={title}
-            onkeydown={handleTitleKeydown}
-            onblur={saveTitle}
-        />
-    </label>
+    <div class="task-detail-title-group">
+        <label class="task-detail-field">
+            <span>{t("title")}</span>
+            <input
+                class="task-detail-input"
+                data-testid="detail-title-input"
+                type="text"
+                bind:value={title}
+                onkeydown={handleTitleKeydown}
+                onblur={saveTitle}
+            />
+        </label>
 
-    <div class="task-detail-field">
-        <span>{t("description")}</span>
-        <textarea
-            class="task-detail-description-input"
-            data-testid="detail-description-input"
-            rows="3"
-            placeholder={t("descriptionPlaceholder")}
-            bind:value={description}
-        ></textarea>
-        <button
-            class="task-detail-button"
-            data-testid="save-description-button"
-            type="button"
-            onclick={saveDescription}
-        >
-            {t("saveDescription")}
-        </button>
+        <div class="task-detail-field">
+            <span>{t("description")}</span>
+            <textarea
+                class="task-detail-description-input"
+                data-testid="detail-description-input"
+                rows="3"
+                placeholder={t("descriptionPlaceholder")}
+                bind:value={description}
+                onblur={saveDescription}
+            ></textarea>
+            <button
+                class="task-detail-button"
+                data-testid="save-description-button"
+                type="button"
+                onclick={saveDescription}
+            >
+                {t("saveDescription")}
+            </button>
+        </div>
     </div>
 
     <div class="task-detail-row">

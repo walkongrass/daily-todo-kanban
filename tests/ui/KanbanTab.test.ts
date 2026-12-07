@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { todayStr } from "@/model/dates";
 import type { LogEntry } from "@/model/logs";
 import type { Task } from "@/model/tasks";
+import { showMessage } from "siyuan";
 import type { App } from "siyuan";
 
 // The kernel-facing modules are mocked; the container wiring (store updates,
@@ -92,7 +93,8 @@ setMessages({
     logDisabled: "任务已完成或已取消，不能添加进展",
     openSource: "打开源日记",
     detach: "解除任务管理",
-    delete: "删除任务"
+    delete: "删除任务",
+    updateDescriptionFailed: "更新任务描述失败"
 });
 
 const APP = {} as unknown as App;
@@ -124,6 +126,10 @@ function renderTab() {
     return render(KanbanTab, {
         props: { app: APP, onOpenSettings: vi.fn() }
     });
+}
+
+function flushPromises(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 beforeEach(() => {
@@ -204,6 +210,44 @@ describe("KanbanTab", () => {
         );
         expect(get(taskState).tasks[0].progress).toBe(60);
         expect(scheduleRefresh).toHaveBeenCalledWith("nb", 3500);
+    });
+
+    it("reports a failed description save and keeps the draft for a retry", async () => {
+        const base = task();
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+        vi.mocked(saveTaskDescription).mockRejectedValue(new Error("invalid markdown"));
+
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-description-input")).toBeTruthy());
+
+        const input = getByTestId("detail-description-input") as HTMLTextAreaElement;
+        await fireEvent.input(input, { target: { value: "新的描述" } });
+        await fireEvent.blur(input);
+
+        // The container returns false and surfaces the failure; nothing is
+        // applied optimistically.
+        await waitFor(() =>
+            expect(showMessage).toHaveBeenCalledWith(
+                expect.stringContaining("更新任务描述失败"),
+                5000,
+                "error"
+            )
+        );
+        expect(get(taskState).tasks[0].description).toBe("");
+        expect(input.value).toBe("新的描述");
+
+        // Because the callback reported failure, the saved value did not
+        // advance: blurring again retries the same draft.
+        await flushPromises();
+        await fireEvent.blur(input);
+        await waitFor(() => expect(saveTaskDescription).toHaveBeenCalledTimes(2));
+        expect(saveTaskDescription).toHaveBeenLastCalledWith(
+            expect.objectContaining({ id: "t1" }),
+            "新的描述"
+        );
+        expect(input.value).toBe("新的描述");
     });
 
     it("handles a status change that rebuilds the task under a new id", async () => {
