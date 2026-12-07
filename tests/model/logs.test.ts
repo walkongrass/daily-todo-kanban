@@ -111,6 +111,8 @@ describe("loadLogs", () => {
                     "b.id IN (SELECT block_id FROM attributes WHERE name='custom-todo-log' AND value='1')"
                 );
                 expect(stmt).toContain("ORDER BY b.created ASC");
+                // An explicit LIMIT disables the kernel's implicit 64-row cap.
+                expect(stmt).toMatch(/\bLIMIT 1000000\b/);
                 return ok([
                     {
                         id: "p1",

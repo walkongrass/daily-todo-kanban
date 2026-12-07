@@ -32,6 +32,11 @@ it("returns data for sql and reads transaction id for appendBlock", async () => 
     expect(await appendBlock("d1", "- [ ] x")).toBe("l1");
 });
 
+it("returns an empty array when sql receives null data", async () => {
+    responder = () => ({ code: 0, msg: "", data: null });
+    await expect(sql("SELECT 1")).resolves.toEqual([]);
+});
+
 it("maps response shapes", async () => {
     responder = (url) => {
         if (url === "/api/filetree/createDailyNote") return { code: 0, data: { id: "d1" } };

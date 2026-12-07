@@ -1,4 +1,4 @@
-import { batchSetBlockAttrs, sql, type BlockRow } from "@/api";
+import { batchSetBlockAttrs, sql, SQL_ROW_LIMIT, type BlockRow } from "@/api";
 import {
     compareDates,
     coversDate,
@@ -267,7 +267,8 @@ function quoteSqlList(values: string[]): string {
 export async function loadTasks(notebook: string): Promise<Task[]> {
     const taskRows = await sql<TaskIdRow>(
         `SELECT a.block_id AS id FROM attributes a JOIN blocks b ON b.id = a.block_id ` +
-            `WHERE a.name = 'custom-todo' AND a.value = '1' AND b.box = ${quoteSql(notebook)};`
+            `WHERE a.name = 'custom-todo' AND a.value = '1' AND b.box = ${quoteSql(notebook)} ` +
+            `LIMIT ${SQL_ROW_LIMIT};`
     );
     const taskIds = taskRows.map((row) => row.id);
     if (taskIds.length === 0) {
@@ -276,7 +277,7 @@ export async function loadTasks(notebook: string): Promise<Task[]> {
 
     const blocks = await sql<BlockRow>(
         `SELECT id, parent_id, root_id, box, path, type, content, markdown, created ` +
-            `FROM blocks WHERE id IN (${quoteSqlList(taskIds)});`
+            `FROM blocks WHERE id IN (${quoteSqlList(taskIds)}) LIMIT ${SQL_ROW_LIMIT};`
     );
 
     const taskIdSet = new Set(taskIds);
@@ -284,7 +285,8 @@ export async function loadTasks(notebook: string): Promise<Task[]> {
     const attrRows = await sql<AttrRow>(
         `SELECT block_id, name, value FROM attributes ` +
             `WHERE block_id IN (${quoteSqlList([...taskIds, ...rootIds])}) ` +
-            `AND (name LIKE 'custom-todo%' OR name LIKE 'custom-dailynote-%');`
+            `AND (name LIKE 'custom-todo%' OR name LIKE 'custom-dailynote-%') ` +
+            `LIMIT ${SQL_ROW_LIMIT};`
     );
 
     const taskAttrs = new Map<string, Record<string, string>>();
@@ -306,7 +308,7 @@ export async function loadTasks(notebook: string): Promise<Task[]> {
         `SELECT b.parent_id AS task_id, COUNT(*) AS count FROM blocks b ` +
             `WHERE b.parent_id IN (${quoteSqlList(taskIds)}) ` +
             `AND b.id IN (SELECT block_id FROM attributes WHERE name = 'custom-todo-log' AND value = '1') ` +
-            `GROUP BY b.parent_id;`
+            `GROUP BY b.parent_id LIMIT ${SQL_ROW_LIMIT};`
     );
     const logCounts = new Map(logRows.map((row) => [row.task_id, Number(row.count)]));
 

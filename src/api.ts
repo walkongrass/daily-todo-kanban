@@ -50,6 +50,17 @@ export class ApiError extends Error {
     }
 }
 
+/**
+ * Explicit LIMIT for every multi-row SQL statement.
+ *
+ * The kernel's `/api/query/sql` appends `LIMIT <search limit>` (default 64) to
+ * any SELECT without an explicit LIMIT and returns no truncation flag, so an
+ * unbounded query silently loses rows. Plugin data is small enough that this
+ * bound can never be reached in practice; it exists to disable the kernel's
+ * implicit cap.
+ */
+export const SQL_ROW_LIMIT = 1000000;
+
 let transport: KernelTransport | null = null;
 
 export function configureApi(nextTransport: KernelTransport): void {
@@ -67,8 +78,11 @@ export async function post<T>(url: string, body?: Record<string, unknown>): Prom
     return response.data as T;
 }
 
-export function sql<T = any>(stmt: string): Promise<T[]> {
-    return post<T[]>("/api/query/sql", { stmt });
+export async function sql<T = any>(stmt: string): Promise<T[]> {
+    // The kernel sends `data: null` when a statement matches no rows; callers
+    // always expect an array, so normalize null to an empty result set.
+    const rows = await post<T[] | null>("/api/query/sql", { stmt });
+    return rows ?? [];
 }
 
 export async function lsNotebooks(): Promise<Notebook[]> {

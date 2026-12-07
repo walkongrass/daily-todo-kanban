@@ -84,6 +84,12 @@
     }
 
     function handleTitleKeydown(event: KeyboardEvent): void {
+        // Enter while an IME candidate window is open confirms the candidate,
+        // not the title. `keyCode === 229` covers browsers that do not set
+        // `isComposing` for the final composition keydown.
+        if (event.isComposing || event.keyCode === 229) {
+            return;
+        }
         if (event.key === "Enter") {
             event.preventDefault();
             saveTitle();

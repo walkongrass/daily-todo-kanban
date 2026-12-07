@@ -151,10 +151,6 @@ interface CountRow {
     count: number | string;
 }
 
-interface IdRow {
-    id: string;
-}
-
 /**
  * Resolves the list item created by an `appendBlock` of a single task line.
  *
@@ -175,6 +171,25 @@ function resolveAppendedItemId(children: ChildBlock[], title: string): string | 
         return parsed !== null && parsed.title === title;
     });
     return matches.length === 1 ? matches[0].id : null;
+}
+
+/**
+ * Enumerates the task's direct children that are marked as progress logs.
+ *
+ * The rebuild must use immediate APIs (`getChildBlocks` + `getBlockAttrs`)
+ * instead of the SQL index, which lags behind writes by seconds: a log the
+ * rebuild cannot see would otherwise be cascade-deleted with the old task.
+ */
+async function findLogChildIds(taskId: string): Promise<string[]> {
+    const children = await getChildBlocks(taskId);
+    const logIds: string[] = [];
+    for (const child of children) {
+        const attrs = await getBlockAttrs(child.id);
+        if (attrs["custom-todo-log"] === "1") {
+            logIds.push(child.id);
+        }
+    }
+    return logIds;
 }
 
 /**
@@ -206,7 +221,7 @@ export async function moveTaskBlock(
 ): Promise<MoveResult> {
     // 1. Locate the list block that contains the task item.
     const parentRows = await sql<ParentRow>(
-        `SELECT parent_id FROM blocks WHERE id='${task.id}' AND type='i'`
+        `SELECT parent_id FROM blocks WHERE id='${task.id}' AND type='i' LIMIT 1`
     );
     const listId = parentRows[0]?.parent_id;
     if (!listId) {
@@ -215,7 +230,7 @@ export async function moveTaskBlock(
 
     // 2. A list holding only this task can move under the target document.
     const countRows = await sql<CountRow>(
-        `SELECT COUNT(*) AS count FROM blocks WHERE parent_id='${listId}' AND type='i'`
+        `SELECT COUNT(*) AS count FROM blocks WHERE parent_id='${listId}' AND type='i' LIMIT 1`
     );
     if (Number(countRows[0]?.count ?? 0) === 1) {
         try {
@@ -269,22 +284,29 @@ export async function moveTaskBlock(
         "custom-todo-priority": task.priority
     });
 
-    const logRows = await sql<IdRow>(
-        `SELECT id FROM blocks WHERE parent_id='${task.id}' ` +
-            `AND id IN (SELECT block_id FROM attributes WHERE name='custom-todo-log' AND value='1')`
-    );
+    const logIds = await findLogChildIds(task.id);
     const failedLogIds: string[] = [];
-    for (const row of logRows) {
+    for (const logId of logIds) {
         try {
-            await moveBlock(row.id, newTaskId);
+            await moveBlock(logId, newTaskId);
         } catch {
-            failedLogIds.push(row.id);
+            failedLogIds.push(logId);
         }
     }
     if (failedLogIds.length > 0) {
         // Deleting the old task would cascade-delete the logs that could not
         // be migrated, so abort before touching references or the old task.
         throw new Error(`failed to move progress logs: ${failedLogIds.join(", ")}`);
+    }
+
+    // Never delete the old task while a marked log child still hangs off it:
+    // the kernel cascade would take that log with it. This guards against a
+    // move that was acknowledged but did not take effect.
+    const remainingLogIds = await findLogChildIds(task.id);
+    if (remainingLogIds.length > 0) {
+        throw new Error(
+            `progress logs remain after migration: ${remainingLogIds.join(", ")}`
+        );
     }
 
     await transferBlockRef(task.id, newTaskId);

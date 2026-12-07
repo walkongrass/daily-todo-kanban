@@ -116,6 +116,30 @@ describe("TaskDetail", () => {
         expect(onSaveTitle).toHaveBeenCalledWith("新标题");
     });
 
+    it("does not save on Enter while an IME composition is active", async () => {
+        const onSaveTitle = vi.fn();
+        const { getByTestId } = render(TaskDetail, { props: baseProps({ onSaveTitle }) });
+        const input = getByTestId("detail-title-input");
+
+        await fireEvent.input(input, { target: { value: "新标题" } });
+        // Enter confirming an IME candidate must not persist a half-composed
+        // title, which would also block the later blur save.
+        await fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+
+        expect(onSaveTitle).not.toHaveBeenCalled();
+    });
+
+    it("does not save on the legacy IME keyCode 229", async () => {
+        const onSaveTitle = vi.fn();
+        const { getByTestId } = render(TaskDetail, { props: baseProps({ onSaveTitle }) });
+        const input = getByTestId("detail-title-input");
+
+        await fireEvent.input(input, { target: { value: "新标题" } });
+        await fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+
+        expect(onSaveTitle).not.toHaveBeenCalled();
+    });
+
     it("saves a non-empty title on blur", async () => {
         const onSaveTitle = vi.fn();
         const { getByTestId } = render(TaskDetail, { props: baseProps({ onSaveTitle }) });

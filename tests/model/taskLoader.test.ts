@@ -3,9 +3,11 @@ import { configureApi } from "@/api";
 import { loadTasks } from "@/model/tasks";
 
 let batchCalls: any[] = [];
+let statements: string[] = [];
 
 beforeEach(() => {
     batchCalls = [];
+    statements = [];
 });
 
 function fakeKernel(overrides: { taskIds?: string[]; blocks?: any[]; attrs?: any[]; logs?: any[] }) {
@@ -16,6 +18,7 @@ function fakeKernel(overrides: { taskIds?: string[]; blocks?: any[]; attrs?: any
         }
         if (url !== "/api/query/sql") throw new Error(`unexpected ${url}`);
         const stmt: string = body.stmt;
+        statements.push(stmt);
         if (stmt.includes("FROM attributes a") && stmt.includes("custom-todo")) {
             return { code: 0, msg: "", data: (overrides.taskIds ?? []).map(id => ({ id })) };
         }
@@ -64,4 +67,24 @@ it("loads only task list items inside daily notes, repairs attrs, and counts log
 it("returns [] when there are no task ids", async () => {
     fakeKernel({ taskIds: [] });
     expect(await loadTasks("nb")).toEqual([]);
+});
+
+it("adds an explicit LIMIT to every loadTasks query", async () => {
+    // The kernel appends LIMIT = search limit (default 64) to unbounded
+    // SELECTs without telling the caller, so every query needs its own LIMIT.
+    fakeKernel({
+        taskIds: ["t1"],
+        blocks: [
+            { id: "t1", parent_id: "l1", root_id: "d1", box: "nb", path: "/d.sy", type: "i", content: " Write", markdown: "- [ ] Write", created: "1" }
+        ],
+        attrs: [{ block_id: "d1", name: "custom-dailynote-20261207", value: "20261207" }],
+        logs: []
+    });
+
+    await loadTasks("nb");
+
+    expect(statements).toHaveLength(4);
+    for (const stmt of statements) {
+        expect(stmt).toMatch(/\bLIMIT 1000000\b/);
+    }
 });

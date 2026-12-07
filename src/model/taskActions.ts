@@ -1,10 +1,12 @@
 import {
     appendBlock,
     deleteBlock,
+    getBlockAttrs,
     getChildBlocks,
     setBlockAttrs,
     setTaskMarker,
     sql,
+    SQL_ROW_LIMIT,
     updateBlockMarkdown
 } from "@/api";
 import { compareDates, nowStamp, todayStr, type DateStr } from "@/model/dates";
@@ -192,8 +194,19 @@ export async function detachTask(taskId: string): Promise<void> {
     await setBlockAttrs(taskId, { "custom-todo": "0" });
 }
 
-/** Marks an existing task list item as managed by the plugin. */
-export async function adoptTask(input: AdoptTaskInput): Promise<void> {
+/**
+ * Marks an existing task list item as managed by the plugin.
+ *
+ * Already-managed blocks are a no-op: auto-adoption can see a just-adopted
+ * block again while the SQL index lags, and adoption must never reset a
+ * status/priority the user has changed in the meantime. Returns whether the
+ * block was actually adopted.
+ */
+export async function adoptTask(input: AdoptTaskInput): Promise<boolean> {
+    const attrs = await getBlockAttrs(input.blockId);
+    if (attrs["custom-todo"] === "1") {
+        return false;
+    }
     await setBlockAttrs(input.blockId, {
         "custom-todo": "1",
         "custom-todo-start": input.docDate,
@@ -201,6 +214,7 @@ export async function adoptTask(input: AdoptTaskInput): Promise<void> {
         "custom-todo-priority": input.priority,
         "custom-todo-created": nowStamp(input.now)
     });
+    return true;
 }
 
 /**
@@ -219,7 +233,8 @@ export async function adoptUnmanagedInDoc(
     const rows = await sql<UnmanagedItemRow>(
         `SELECT b.id, b.markdown FROM blocks b ` +
             `WHERE b.root_id = '${docId}' AND b.type = 'i' ` +
-            `AND b.id NOT IN (SELECT block_id FROM attributes WHERE name = 'custom-todo');`
+            `AND b.id NOT IN (SELECT block_id FROM attributes WHERE name = 'custom-todo') ` +
+            `LIMIT ${SQL_ROW_LIMIT};`
     );
 
     let adopted = 0;
@@ -228,13 +243,17 @@ export async function adoptUnmanagedInDoc(
         if (parsed === null) {
             continue;
         }
-        await adoptTask({
+        // An immediate attribute read can already show the task as managed
+        // while the lagged SQL index still lists it; that adoption is skipped.
+        const didAdopt = await adoptTask({
             blockId: row.id,
             docDate,
             marker: parsed.marker,
             priority
         });
-        adopted++;
+        if (didAdopt) {
+            adopted++;
+        }
     }
     return adopted;
 }

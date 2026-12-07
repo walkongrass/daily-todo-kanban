@@ -71,6 +71,11 @@ describe("moveTaskBlock", () => {
         expect(callsTo("/api/block/appendBlock")).toHaveLength(0);
         expect(callsTo("/api/block/deleteBlock")).toHaveLength(0);
         expect(callsTo("/api/attr/setBlockAttrs")).toHaveLength(0);
+        // Every statement carries an explicit LIMIT so the kernel cannot
+        // silently apply its own search-limit cap.
+        for (const call of callsTo("/api/query/sql")) {
+            expect(call.body.stmt).toMatch(/\bLIMIT \d+\b/);
+        }
     });
 
     it("moves the task item into a placeholder list when the source list is shared", async () => {
@@ -133,12 +138,13 @@ describe("moveTaskBlock", () => {
     });
 
     it("rebuilds the task in the target note when both move strategies fail", async () => {
+        let taskChildren = [
+            { id: "log1", type: "p" },
+            { id: "log2", type: "p" }
+        ];
         fakeKernel({
             "/api/query/sql": (body) => {
                 const stmt: string = body.stmt;
-                if (stmt.includes("custom-todo-log")) {
-                    return ok([{ id: "log1" }, { id: "log2" }]);
-                }
                 if (stmt.includes("COUNT(*)")) {
                     return ok([{ count: 1 }]);
                 }
@@ -146,14 +152,22 @@ describe("moveTaskBlock", () => {
             },
             "/api/block/appendBlock": (body) =>
                 body.data === "- [ ] Write report" ? appendOk("l3") : appendOk("l2"),
-            "/api/block/getChildBlocks": (body) =>
-                body.id === "l2" ? ok([{ id: "ph1", type: "i" }]) : ok([{ id: "newId", type: "i" }]),
+            "/api/block/getChildBlocks": (body) => {
+                if (body.id === "l2") return ok([{ id: "ph1", type: "i" }]);
+                if (body.id === "t1") return ok(taskChildren);
+                return ok([{ id: "newId", type: "i" }]);
+            },
+            "/api/attr/getBlockAttrs": (body) => {
+                expect(["log1", "log2"]).toContain(body.id);
+                return ok({ "custom-todo-log": "1" });
+            },
             "/api/block/moveBlock": (body) => {
                 if (body.id === "l1" || body.id === "t1") {
                     throw new Error(`move failed: ${body.id}`);
                 }
                 expect(body.parentID).toBe("newId");
                 expect(["log1", "log2"]).toContain(body.id);
+                taskChildren = taskChildren.filter((child) => child.id !== body.id);
                 return ok(null);
             },
             "/api/block/deleteBlock": () => ok(null),
@@ -194,27 +208,35 @@ describe("moveTaskBlock", () => {
         ]);
         // The placeholder is cleaned up and the old task is deleted.
         expect(callsTo("/api/block/deleteBlock").map((call) => call.body.id)).toEqual(["ph1", "t1"]);
+        // Logs are enumerated through immediate APIs, never the lagged index.
         expect(
             callsTo("/api/query/sql").some((call) => call.body.stmt.includes("custom-todo-log"))
-        ).toBe(true);
+        ).toBe(false);
+        expect(
+            callsTo("/api/block/getChildBlocks").filter((call) => call.body.id === "t1")
+        ).toHaveLength(2);
     });
 
     it("rejects before deleting the old task when a progress log cannot be moved", async () => {
+        const taskChildren = [
+            { id: "log1", type: "p" },
+            { id: "log2", type: "p" }
+        ];
         fakeKernel({
             "/api/query/sql": (body) => {
-                const stmt: string = body.stmt;
-                if (stmt.includes("custom-todo-log")) {
-                    return ok([{ id: "log1" }, { id: "log2" }]);
-                }
-                if (stmt.includes("COUNT(*)")) {
+                if (body.stmt.includes("COUNT(*)")) {
                     return ok([{ count: 1 }]);
                 }
                 return ok([{ parent_id: "l1" }]);
             },
             "/api/block/appendBlock": (body) =>
                 body.data === "- [ ] Write report" ? appendOk("l3") : appendOk("l2"),
-            "/api/block/getChildBlocks": (body) =>
-                body.id === "l2" ? ok([{ id: "ph1", type: "i" }]) : ok([{ id: "newId", type: "i" }]),
+            "/api/block/getChildBlocks": (body) => {
+                if (body.id === "l2") return ok([{ id: "ph1", type: "i" }]);
+                if (body.id === "t1") return ok(taskChildren);
+                return ok([{ id: "newId", type: "i" }]);
+            },
+            "/api/attr/getBlockAttrs": () => ok({ "custom-todo-log": "1" }),
             "/api/block/moveBlock": (body) => {
                 if (body.id === "l1" || body.id === "t1" || body.id === "log2") {
                     throw new Error(`move failed: ${body.id}`);
@@ -238,6 +260,90 @@ describe("moveTaskBlock", () => {
         ]);
         expect(callsTo("/api/block/transferBlockRef")).toHaveLength(0);
         expect(callsTo("/api/block/deleteBlock").map((call) => call.body.id)).toEqual(["ph1"]);
+        // No post-migration re-check runs once a move failure is known.
+        expect(
+            callsTo("/api/block/getChildBlocks").filter((call) => call.body.id === "t1")
+        ).toHaveLength(1);
+    });
+
+    it("moves a log found by immediate enumeration even when no SQL result contains it", async () => {
+        // The lagged index may not list a just-added log; the rebuild must
+        // still migrate it before deleting the old task.
+        let taskChildren = [{ id: "log1", type: "p" }];
+        fakeKernel({
+            "/api/query/sql": (body) => {
+                if (body.stmt.includes("COUNT(*)")) return ok([{ count: 1 }]);
+                // Only structural lookups are answered; no log rows at all.
+                return ok([{ parent_id: "l1" }]);
+            },
+            "/api/block/appendBlock": (body) =>
+                body.data === "- [ ] Write report" ? appendOk("l3") : appendOk("l2"),
+            "/api/block/getChildBlocks": (body) => {
+                if (body.id === "l2") return ok([{ id: "ph1", type: "i" }]);
+                if (body.id === "t1") return ok(taskChildren);
+                return ok([{ id: "newId", type: "i" }]);
+            },
+            "/api/attr/getBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "log1" });
+                return ok({ "custom-todo-log": "1" });
+            },
+            "/api/block/moveBlock": (body) => {
+                if (body.id === "l1" || body.id === "t1") {
+                    throw new Error(`move failed: ${body.id}`);
+                }
+                expect(body).toEqual({ id: "log1", parentID: "newId" });
+                taskChildren = [];
+                return ok(null);
+            },
+            "/api/block/deleteBlock": () => ok(null),
+            "/api/attr/setBlockAttrs": () => ok(null),
+            "/api/block/transferBlockRef": () => ok(null)
+        });
+
+        await expect(moveTaskBlock(TASK, "d2", "2026-12-09")).resolves.toEqual({
+            strategy: "rebuild",
+            taskId: "newId"
+        });
+        expect(callsTo("/api/block/moveBlock").map((call) => call.body.id)).toContain("log1");
+        expect(callsTo("/api/block/deleteBlock").map((call) => call.body.id)).toEqual(["ph1", "t1"]);
+        expect(
+            callsTo("/api/query/sql").some((call) => call.body.stmt.includes("custom-todo-log"))
+        ).toBe(false);
+    });
+
+    it("keeps the old task when a marked log remains after migration", async () => {
+        fakeKernel({
+            "/api/query/sql": (body) => {
+                if (body.stmt.includes("COUNT(*)")) return ok([{ count: 1 }]);
+                return ok([{ parent_id: "l1" }]);
+            },
+            "/api/block/appendBlock": (body) =>
+                body.data === "- [ ] Write report" ? appendOk("l3") : appendOk("l2"),
+            "/api/block/getChildBlocks": (body) => {
+                if (body.id === "l2") return ok([{ id: "ph1", type: "i" }]);
+                // The log is still enumerated after the move was acknowledged.
+                if (body.id === "t1") return ok([{ id: "log1", type: "p" }]);
+                return ok([{ id: "newId", type: "i" }]);
+            },
+            "/api/attr/getBlockAttrs": () => ok({ "custom-todo-log": "1" }),
+            "/api/block/moveBlock": (body) => {
+                if (body.id === "l1" || body.id === "t1") {
+                    throw new Error(`move failed: ${body.id}`);
+                }
+                expect(body).toEqual({ id: "log1", parentID: "newId" });
+                return ok(null);
+            },
+            "/api/block/deleteBlock": () => ok(null),
+            "/api/attr/setBlockAttrs": () => ok(null),
+            "/api/block/transferBlockRef": () => ok(null)
+        });
+
+        await expect(moveTaskBlock(TASK, "d2", "2026-12-09")).rejects.toThrow(
+            /progress logs remain after migration/
+        );
+        expect(callsTo("/api/block/transferBlockRef")).toHaveLength(0);
+        // Only the placeholder cleanup ran; the old task survives with its log.
+        expect(callsTo("/api/block/deleteBlock").map((call) => call.body.id)).toEqual(["ph1"]);
     });
 
     it("keeps a done task checked when rebuilding so the loader does not reopen it", async () => {
@@ -250,19 +356,18 @@ describe("moveTaskBlock", () => {
         };
         fakeKernel({
             "/api/query/sql": (body) => {
-                const stmt: string = body.stmt;
-                if (stmt.includes("custom-todo-log")) {
-                    return ok([]);
-                }
-                if (stmt.includes("COUNT(*)")) {
+                if (body.stmt.includes("COUNT(*)")) {
                     return ok([{ count: 1 }]);
                 }
                 return ok([{ parent_id: "l1" }]);
             },
             "/api/block/appendBlock": (body) =>
                 body.data === "- [x] Ship release" ? appendOk("l3") : appendOk("l2"),
-            "/api/block/getChildBlocks": (body) =>
-                body.id === "l2" ? ok([{ id: "ph1", type: "i" }]) : ok([{ id: "newId", type: "i" }]),
+            "/api/block/getChildBlocks": (body) => {
+                if (body.id === "l2") return ok([{ id: "ph1", type: "i" }]);
+                if (body.id === "t1") return ok([]);
+                return ok([{ id: "newId", type: "i" }]);
+            },
             "/api/block/moveBlock": (body) => {
                 if (body.id === "l1" || body.id === "t1") {
                     throw new Error(`move failed: ${body.id}`);
@@ -358,11 +463,7 @@ describe("moveTaskBlock", () => {
     it("writes attrs to the appended item, not a sibling, when the rebuild list is merged", async () => {
         fakeKernel({
             "/api/query/sql": (body) => {
-                const stmt: string = body.stmt;
-                if (stmt.includes("custom-todo-log")) {
-                    return ok([]);
-                }
-                if (stmt.includes("COUNT(*)")) {
+                if (body.stmt.includes("COUNT(*)")) {
                     return ok([{ count: 1 }]);
                 }
                 return ok([{ parent_id: "l1" }]);
@@ -372,6 +473,9 @@ describe("moveTaskBlock", () => {
             "/api/block/getChildBlocks": (body) => {
                 if (body.id === "l2") {
                     return ok([{ id: "ph1", type: "i" }]);
+                }
+                if (body.id === "t1") {
+                    return ok([]);
                 }
                 return ok([
                     { id: "sib1", type: "i", markdown: "- [ ] Existing sibling" },

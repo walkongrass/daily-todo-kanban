@@ -434,6 +434,10 @@ describe("adoptTask", () => {
         [" ", "todo"]
     ] as const)("maps marker %j to status %s", async (marker, status) => {
         fakeKernel({
+            "/api/attr/getBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "t1" });
+                return ok({});
+            },
             "/api/attr/setBlockAttrs": (body) => {
                 expect(body).toEqual({
                     id: "t1",
@@ -449,9 +453,31 @@ describe("adoptTask", () => {
             }
         });
 
-        await adoptTask({ blockId: "t1", docDate: TODAY, marker, priority: "0", now: NOW });
+        await expect(
+            adoptTask({ blockId: "t1", docDate: TODAY, marker, priority: "0", now: NOW })
+        ).resolves.toBe(true);
 
-        expect(urls()).toEqual(["/api/attr/setBlockAttrs"]);
+        expect(urls()).toEqual(["/api/attr/getBlockAttrs", "/api/attr/setBlockAttrs"]);
+    });
+
+    it("does not overwrite an already-managed task's metadata", async () => {
+        fakeKernel({
+            "/api/attr/getBlockAttrs": () =>
+                ok({
+                    "custom-todo": "1",
+                    "custom-todo-status": "doing",
+                    "custom-todo-priority": "0"
+                }),
+            "/api/attr/setBlockAttrs": () => {
+                throw new Error("must not rewrite an already-managed task");
+            }
+        });
+
+        await expect(
+            adoptTask({ blockId: "t1", docDate: TODAY, marker: " ", priority: "2", now: NOW })
+        ).resolves.toBe(false);
+
+        expect(callsTo("/api/attr/setBlockAttrs")).toHaveLength(0);
     });
 });
 
@@ -467,10 +493,16 @@ describe("adoptUnmanagedInDoc", () => {
                 expect(stmt).toContain(
                     "NOT IN (SELECT block_id FROM attributes WHERE name = 'custom-todo')"
                 );
+                // An explicit LIMIT disables the kernel's implicit 64-row cap.
+                expect(stmt).toMatch(/\bLIMIT 1000000\b/);
                 return ok([
                     { id: "t1", markdown: "- [X] Ship release" },
                     { id: "t2", markdown: "- ordinary bullet" }
                 ]);
+            },
+            "/api/attr/getBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "t1" });
+                return ok({});
             },
             "/api/attr/setBlockAttrs": (body) => {
                 expect(body).toEqual({
@@ -507,5 +539,26 @@ describe("adoptUnmanagedInDoc", () => {
 
         await expect(adoptUnmanagedInDoc("d1", TODAY, "2")).resolves.toBe(0);
         expect(calls).toHaveLength(1);
+    });
+
+    it("skips a just-adopted block that the lagged SQL index still lists", async () => {
+        fakeKernel({
+            "/api/query/sql": () => ok([{ id: "t1", markdown: "- [ ] Write report" }]),
+            "/api/attr/getBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "t1" });
+                // The immediate read already sees the managed state.
+                return ok({
+                    "custom-todo": "1",
+                    "custom-todo-status": "doing",
+                    "custom-todo-priority": "0"
+                });
+            },
+            "/api/attr/setBlockAttrs": () => {
+                throw new Error("must not re-adopt a managed task during index lag");
+            }
+        });
+
+        await expect(adoptUnmanagedInDoc("d1", TODAY, "2")).resolves.toBe(0);
+        expect(callsTo("/api/attr/setBlockAttrs")).toHaveLength(0);
     });
 });

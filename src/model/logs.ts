@@ -1,4 +1,4 @@
-import { appendBlock, setBlockAttrs, sql } from "@/api";
+import { appendBlock, setBlockAttrs, sql, SQL_ROW_LIMIT } from "@/api";
 import { nowStamp } from "@/model/dates";
 import { TaskValidationError } from "@/model/errors";
 
@@ -41,7 +41,7 @@ export async function loadLogs(taskId: string): Promise<LogEntry[]> {
         `SELECT b.id, b.content, b.created FROM blocks b ` +
             `WHERE b.parent_id='${taskId}' ` +
             `AND b.id IN (SELECT block_id FROM attributes WHERE name='custom-todo-log' AND value='1') ` +
-            `ORDER BY b.created ASC;`
+            `ORDER BY b.created ASC LIMIT ${SQL_ROW_LIMIT};`
     );
     return rows.map((row) => ({ id: row.id, content: row.content, created: row.created }));
 }
