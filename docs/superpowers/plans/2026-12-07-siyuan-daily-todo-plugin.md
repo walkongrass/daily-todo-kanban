@@ -1545,6 +1545,7 @@ git commit -m "feat: add read-only kanban board" -m "Co-Authored-By: Claude Code
 - `notebook` 为空 → tasks 空、error 为 `"NO_NOTEBOOK"`。
 - `scheduleRefresh` 用 `vi.useFakeTimers()`：连续调用两次只触发一次 `loadTasks`（防抖）；默认延迟为 3500ms。
 - `applyTask` 对已存在 id 替换、对新 id 追加并保持排序；`removeTask` 删除指定 id。
+- 竞争用例：旧 `refreshTasks` 的慢响应不得覆盖新请求/新笔记本；在途加载被 `applyTask` 作废；切换笔记本后旧的 `scheduleRefresh` 定时器不执行。
 
 `tests/ui/CreateTaskDialog.test.ts`：
 
@@ -1573,8 +1574,12 @@ export const taskState = writable<{ tasks: Task[]; loading: boolean; error: stri
 });
 
 let timer: ReturnType<typeof setTimeout> | null = null;
+let generation = 0;
+let activeNotebook = "";
 
 export async function refreshTasks(notebook: string): Promise<void> {
+    const gen = ++generation;
+    activeNotebook = notebook;
     if (!notebook) {
         taskState.set({ tasks: [], loading: false, error: "NO_NOTEBOOK" });
         return;
@@ -1582,18 +1587,27 @@ export async function refreshTasks(notebook: string): Promise<void> {
     taskState.update(s => ({ ...s, loading: true, error: "" }));
     try {
         const tasks = await loadTasks(notebook);
+        if (gen !== generation || notebook !== activeNotebook) return; // 旧请求作废
         taskState.set({ tasks, loading: false, error: "" });
     } catch (err) {
+        if (gen !== generation || notebook !== activeNotebook) return;
         taskState.set({ tasks: get(taskState).tasks, loading: false, error: String(err) });
     }
 }
 
 export function scheduleRefresh(notebook: string, delay = 3500): void {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => { timer = null; void refreshTasks(notebook); }, delay);
+    if (!notebook) { generation++; activeNotebook = ""; timer = null; return; }
+    const gen = generation;
+    timer = setTimeout(() => {
+        timer = null;
+        if (gen !== generation) return; // 被更新的刷新/操作取代
+        void refreshTasks(notebook);
+    }, delay);
 }
 
 export function applyTask(task: Task): void {
+    generation++; // 使在途加载失效
     taskState.update(s => {
         const rest = s.tasks.filter(t => t.id !== task.id);
         return { ...s, tasks: sortTasks([...rest, task]) };
@@ -1601,9 +1615,12 @@ export function applyTask(task: Task): void {
 }
 
 export function removeTask(id: string): void {
+    generation++;
     taskState.update(s => ({ ...s, tasks: s.tasks.filter(t => t.id !== id) }));
 }
 ```
+
+store 的竞争规则：只发布**最新**一次请求的结果；`applyTask`/`removeTask` 使在途加载失效；`scheduleRefresh` 的定时器在代次过期后不执行；切换笔记本（包括清空）后旧刷新/定时器自动作废。
 
 `CreateTaskDialog.svelte`：
 

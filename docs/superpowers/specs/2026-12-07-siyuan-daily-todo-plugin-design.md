@@ -325,6 +325,7 @@ v1 支持的子集：
 ## 11. 同步与刷新
 
 - 任务加载器是唯一数据源：看板、跨日条、详情都通过它取数据。
+- **刷新竞争**：store 的刷新带 generation。只发布最新一次请求的结果；`applyTask`/`removeTask` 使在途加载失效；`scheduleRefresh` 的定时器在代次过期后不执行；切换笔记本（包括清空）后旧刷新/定时器自动作废，不能把旧笔记本的任务画进当前看板。
 - **SQL 索引延迟**（Task 1 实测）：写后 `blocks` 约 1.5–1.9s、`attributes`/markdown 约 3s 才能在 SQL 中看到；`getChildBlocks`/`getBlockAttrs` 立即生效。因此：
   - 写操作后先用返回值做**乐观更新**（store 的 `applyTask` / `removeTask`），让看板/任务条立即反映；随后安排约 3.5s 后的 SQL 对账刷新。
   - 需要立即读取某个块/文档时，用直接 API（`getChildBlocks`/`getBlockAttrs`），不要写后立刻 SQL。
