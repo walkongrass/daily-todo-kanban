@@ -174,22 +174,23 @@ function resolveAppendedItemId(children: ChildBlock[], title: string): string | 
 }
 
 /**
- * Enumerates the task's direct children that are marked as progress logs.
+ * Enumerates the task's direct children carrying `attrName === "1"` (progress
+ * logs or description paragraphs).
  *
  * The rebuild must use immediate APIs (`getChildBlocks` + `getBlockAttrs`)
- * instead of the SQL index, which lags behind writes by seconds: a log the
+ * instead of the SQL index, which lags behind writes by seconds: a child the
  * rebuild cannot see would otherwise be cascade-deleted with the old task.
  */
-async function findLogChildIds(taskId: string): Promise<string[]> {
+async function findMarkedChildIds(taskId: string, attrName: string): Promise<string[]> {
     const children = await getChildBlocks(taskId);
-    const logIds: string[] = [];
+    const ids: string[] = [];
     for (const child of children) {
         const attrs = await getBlockAttrs(child.id);
-        if (attrs["custom-todo-log"] === "1") {
-            logIds.push(child.id);
+        if (attrs[attrName] === "1") {
+            ids.push(child.id);
         }
     }
-    return logIds;
+    return ids;
 }
 
 /**
@@ -206,10 +207,12 @@ async function findLogChildIds(taskId: string): Promise<string[]> {
  *    attributes are preserved.
  * 3. `rebuild` — last resort when both moves fail: recreate the task item in
  *    the target document with the same checkbox marker (a done task must not
- *    look unchecked to the loader), copy its attributes, move its progress
- *    logs, transfer block references, and delete the old item. If any log
- *    cannot be moved, the rebuild aborts BEFORE the old item is deleted so
- *    its remaining logs survive. This changes the task ID.
+ *    look unchecked to the loader), copy its attributes (progress, and the
+ *    old human-readable created attribute), move its progress logs and
+ *    description paragraphs, transfer block references, and delete the old
+ *    item. If any marked child cannot be moved, or any is still enumerated
+ *    after the move, the rebuild aborts BEFORE the old item is deleted so its
+ *    remaining children survive. This changes the task ID.
  *
  * The caller is responsible for creating the target daily note and for
  * writing the final `custom-todo-start`/`custom-todo-end` attributes.
@@ -271,20 +274,31 @@ export async function moveTaskBlock(
     // a done task is not read back as a user "uncheck". The task ID changes,
     // so references are transferred and the old item is deleted.
     const marker = task.marker === "x" ? "x" : " ";
+    // Read the old attributes immediately: SQL lags behind writes, and
+    // custom-todo-created is human-formatted, unlike the compact kernel
+    // timestamp in task.created, so it must be copied as-is (or omitted).
+    const oldAttrs = await getBlockAttrs(task.id);
     const newListId = await appendBlock(targetDocId, `- [${marker}] ${task.title}`);
     const newTaskId = resolveAppendedItemId(await getChildBlocks(newListId), task.title);
     if (!newTaskId) {
         throw new Error("new task list item not found");
     }
-    await setBlockAttrs(newTaskId, {
+    const newAttrs: Record<string, string | null> = {
         "custom-todo": "1",
         "custom-todo-start": newStart,
         "custom-todo-end": task.end || null,
         "custom-todo-status": task.status,
-        "custom-todo-priority": task.priority
-    });
+        "custom-todo-priority": task.priority,
+        "custom-todo-progress": String(task.progress)
+    };
+    if (oldAttrs["custom-todo-created"] !== undefined) {
+        newAttrs["custom-todo-created"] = oldAttrs["custom-todo-created"];
+    }
+    await setBlockAttrs(newTaskId, newAttrs);
 
-    const logIds = await findLogChildIds(task.id);
+    const logIds = await findMarkedChildIds(task.id, "custom-todo-log");
+    const descIds = await findMarkedChildIds(task.id, "custom-todo-desc");
+
     const failedLogIds: string[] = [];
     for (const logId of logIds) {
         try {
@@ -299,13 +313,33 @@ export async function moveTaskBlock(
         throw new Error(`failed to move progress logs: ${failedLogIds.join(", ")}`);
     }
 
-    // Never delete the old task while a marked log child still hangs off it:
-    // the kernel cascade would take that log with it. This guards against a
+    const failedDescIds: string[] = [];
+    for (const descId of descIds) {
+        try {
+            await moveBlock(descId, newTaskId);
+        } catch {
+            failedDescIds.push(descId);
+        }
+    }
+    if (failedDescIds.length > 0) {
+        // Same data-safety rule as logs: deleting the old task would
+        // cascade-delete the description paragraphs left behind.
+        throw new Error(`failed to move task descriptions: ${failedDescIds.join(", ")}`);
+    }
+
+    // Never delete the old task while a marked child still hangs off it: the
+    // kernel cascade would take that child with it. This guards against a
     // move that was acknowledged but did not take effect.
-    const remainingLogIds = await findLogChildIds(task.id);
+    const remainingLogIds = await findMarkedChildIds(task.id, "custom-todo-log");
     if (remainingLogIds.length > 0) {
         throw new Error(
             `progress logs remain after migration: ${remainingLogIds.join(", ")}`
+        );
+    }
+    const remainingDescIds = await findMarkedChildIds(task.id, "custom-todo-desc");
+    if (remainingDescIds.length > 0) {
+        throw new Error(
+            `task descriptions remain after migration: ${remainingDescIds.join(", ")}`
         );
     }
 

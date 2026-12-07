@@ -25,6 +25,7 @@ export interface CreateTaskInput {
     start: DateStr;
     end: DateStr | "";
     priority: Priority;
+    description?: string;
 }
 
 export interface AdoptTaskInput {
@@ -55,6 +56,46 @@ function sanitizeTitle(title: string): string {
     return singleLine;
 }
 
+/**
+ * Block-level Markdown markers that would split a description line into a
+ * separate list/quote/heading/code/table block (or an ordered list item)
+ * instead of keeping it inside the single description paragraph.
+ *
+ * Leading indentation is tolerated in the check because the kernel renders up
+ * to three leading spaces as block syntax as well. Ordered markers require
+ * whitespace after `1.`/`1)` so ordinary text like "1.5 hours" is not
+ * rejected.
+ */
+const BLOCK_MARKDOWN_LINE_RE = /^\s*(?:[-+*>#]|```|~~~|\||\d+[.)](?:\s|$))/;
+
+/**
+ * Normalizes a user-entered description into text that the kernel keeps in a
+ * single paragraph block.
+ *
+ * CRLF becomes LF, surrounding whitespace is removed, blank lines are dropped
+ * (consecutive blank lines therefore collapse and every remaining line is
+ * joined with one `\n`), and each line loses trailing whitespace. A line that
+ * starts with block-level Markdown is rejected: the kernel would turn it into
+ * a separate block, which the loader could not read back as one description.
+ * An empty result means "no description".
+ */
+function sanitizeDescription(text: string): string {
+    const lines = text
+        .replace(/\r\n/g, "\n")
+        .trim()
+        .split("\n")
+        .map((line) => line.trimEnd())
+        .filter((line) => line.trim() !== "");
+    for (const line of lines) {
+        if (BLOCK_MARKDOWN_LINE_RE.test(line)) {
+            throw new TaskValidationError(
+                `Task description cannot start a line with block-level Markdown: "${line.trim()}"`
+            );
+        }
+    }
+    return lines.join("\n");
+}
+
 function throwIfEndBeforeStart(start: DateStr, end: DateStr | ""): void {
     if (end !== "" && compareDates(end, start) < 0) {
         throw new TaskValidationError("Task end date cannot be before its start date");
@@ -75,6 +116,9 @@ export async function createTask(
     now?: Date
 ): Promise<Task> {
     const title = sanitizeTitle(input.title);
+    // Validation must happen before any write: invalid description input must
+    // never leave a half-created task behind.
+    const description = sanitizeDescription(input.description ?? "");
     const docId = await ensureDailyNote(notebook, input.start, todayStr(now));
     const listId = await appendBlock(docId, `- [ ] ${title}`);
 
@@ -90,8 +134,14 @@ export async function createTask(
         "custom-todo-end": input.end || null,
         "custom-todo-status": "todo",
         "custom-todo-priority": input.priority,
-        "custom-todo-created": nowStamp(now)
+        "custom-todo-created": nowStamp(now),
+        "custom-todo-progress": "0"
     });
+
+    if (description !== "") {
+        const descId = await appendBlock(item.id, description);
+        await setBlockAttrs(descId, { "custom-todo-desc": "1" });
+    }
 
     return {
         id: item.id,
@@ -106,7 +156,7 @@ export async function createTask(
         logCount: 0,
         marker: " ",
         progress: 0,
-        description: ""
+        description
     };
 }
 
@@ -126,6 +176,62 @@ export async function updateTaskTitle(task: Task, title: string): Promise<Task> 
     }
     await updateBlockMarkdown(paragraph.id, singleLine);
     return { ...task, title: singleLine };
+}
+
+/**
+ * Enumerates the task's description paragraphs.
+ *
+ * Immediate APIs (`getChildBlocks` + `getBlockAttrs`) are used instead of the
+ * SQL index, which lags behind writes: a description added seconds ago would
+ * be invisible and a save could append a duplicate paragraph.
+ */
+async function findDescriptionIds(taskId: string): Promise<string[]> {
+    const children = await getChildBlocks(taskId);
+    const descIds: string[] = [];
+    for (const child of children) {
+        const attrs = await getBlockAttrs(child.id);
+        if (attrs["custom-todo-desc"] === "1") {
+            descIds.push(child.id);
+        }
+    }
+    return descIds;
+}
+
+/**
+ * Creates, updates or clears the task's description paragraph.
+ *
+ * The description is a single child paragraph tagged `custom-todo-desc=1`.
+ * `updateBlock` clears the paragraph's block attributes (kernel probe), so the
+ * tag is always rewritten after the update; the write order is update, then
+ * re-tag, then delete surplus paragraphs. Blank text deletes every
+ * description paragraph. The task list item itself is never written.
+ */
+export async function saveTaskDescription(task: Task, text: string): Promise<Task> {
+    const description = sanitizeDescription(text);
+    const descIds = await findDescriptionIds(task.id);
+
+    if (description === "") {
+        for (const descId of descIds) {
+            await deleteBlock(descId);
+        }
+        return { ...task, description };
+    }
+
+    if (descIds.length === 0) {
+        const descId = await appendBlock(task.id, description);
+        await setBlockAttrs(descId, { "custom-todo-desc": "1" });
+        return { ...task, description };
+    }
+
+    const [firstDescId, ...extraDescIds] = descIds;
+    await updateBlockMarkdown(firstDescId, description);
+    // The kernel clears block attributes on update; without this re-tag the
+    // loader would stop seeing the paragraph as the task description.
+    await setBlockAttrs(firstDescId, { "custom-todo-desc": "1" });
+    for (const descId of extraDescIds) {
+        await deleteBlock(descId);
+    }
+    return { ...task, description };
 }
 
 /**
@@ -266,7 +372,8 @@ export async function adoptTask(input: AdoptTaskInput): Promise<boolean> {
         "custom-todo-start": input.docDate,
         "custom-todo-status": input.marker === "x" ? "done" : "todo",
         "custom-todo-priority": input.priority,
-        "custom-todo-created": nowStamp(input.now)
+        "custom-todo-created": nowStamp(input.now),
+        "custom-todo-progress": input.marker === "x" ? "100" : "0"
     });
     return true;
 }

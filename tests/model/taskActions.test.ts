@@ -9,6 +9,7 @@ import {
     createTask,
     deleteTask,
     detachTask,
+    saveTaskDescription,
     setTaskDates,
     setTaskPriority,
     setTaskProgress,
@@ -117,7 +118,7 @@ function createTaskRoutes(options: CreateRoutes = {}): Record<string, (body: any
 }
 
 describe("createTask", () => {
-    it("creates the task in today's daily note and writes all six attributes", async () => {
+    it("creates the task in today's daily note and writes all task attributes", async () => {
         const attrsBodies: any[] = [];
         fakeKernel(
             createTaskRoutes({
@@ -160,7 +161,8 @@ describe("createTask", () => {
                     "custom-todo-end": null,
                     "custom-todo-status": "todo",
                     "custom-todo-priority": "1",
-                    "custom-todo-created": NOW_STAMP
+                    "custom-todo-created": NOW_STAMP,
+                    "custom-todo-progress": "0"
                 }
             }
         ]);
@@ -196,6 +198,118 @@ describe("createTask", () => {
 
             await expect(
                 createTask("nb", { ...BASE_INPUT, title }, NOW)
+            ).rejects.toBeInstanceOf(TaskValidationError);
+            expect(calls).toHaveLength(0);
+        }
+    );
+
+    it("appends and tags a description paragraph when a description is given", async () => {
+        const attrsBodies: any[] = [];
+        const description = "First line\nSecond line";
+        fakeKernel(
+            createTaskRoutes({
+                onAppend: (body) => {
+                    if (body.parentID === "d1") {
+                        expect(body.data).toBe("- [ ] Write report");
+                        return appendOk("l1");
+                    }
+                    expect(body).toEqual({
+                        parentID: "t1",
+                        dataType: "markdown",
+                        data: description
+                    });
+                    return appendOk("desc1");
+                },
+                onTaskAttrs: (body) => {
+                    attrsBodies.push(body);
+                    return ok(null);
+                }
+            })
+        );
+
+        const task = await createTask("nb", { ...BASE_INPUT, description }, NOW);
+
+        expect(task.description).toBe(description);
+        expect(callsTo("/api/block/appendBlock").map((call) => call.body.parentID)).toEqual([
+            "d1",
+            "t1"
+        ]);
+        // The description paragraph is tagged after the task attributes.
+        expect(attrsBodies).toEqual([
+            {
+                id: "t1",
+                attrs: {
+                    "custom-todo": "1",
+                    "custom-todo-start": TODAY,
+                    "custom-todo-end": null,
+                    "custom-todo-status": "todo",
+                    "custom-todo-priority": "1",
+                    "custom-todo-created": NOW_STAMP,
+                    "custom-todo-progress": "0"
+                }
+            },
+            { id: "desc1", attrs: { "custom-todo-desc": "1" } }
+        ]);
+    });
+
+    it("normalizes a description before appending it", async () => {
+        fakeKernel(
+            createTaskRoutes({
+                onAppend: (body) =>
+                    body.parentID === "d1" ? appendOk("l1") : appendOk("desc1")
+            })
+        );
+
+        const task = await createTask(
+            "nb",
+            {
+                ...BASE_INPUT,
+                description: "  Line one  \r\n\r\nLine two\t \n\nLine three   "
+            },
+            NOW
+        );
+
+        expect(callsTo("/api/block/appendBlock")[1].body.data).toBe(
+            "Line one\nLine two\nLine three"
+        );
+        expect(task.description).toBe("Line one\nLine two\nLine three");
+    });
+
+    it.each(["", "   ", "\n \n"])(
+        "does not append a description paragraph for a blank description (%j)",
+        async (description) => {
+            fakeKernel(createTaskRoutes());
+
+            const task = await createTask("nb", { ...BASE_INPUT, description }, NOW);
+
+            expect(task.description).toBe("");
+            expect(callsTo("/api/block/appendBlock")).toHaveLength(1);
+            expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body.id)).toEqual([
+                "d1",
+                "t1"
+            ]);
+        }
+    );
+
+    it.each([
+        "- bullet",
+        "+ plus",
+        "* star",
+        "> quote",
+        "# heading",
+        "```js",
+        "~~~",
+        "| a | b |",
+        "1. ordered",
+        "1) ordered",
+        "Safe first line\n  - indented bullet"
+    ])(
+        "rejects block-level markdown in the description before creating the task (%j)",
+        async (description) => {
+            fakeKernel({});
+
+            await expect(
+                createTask("nb", { ...BASE_INPUT, description }, NOW)
             ).rejects.toBeInstanceOf(TaskValidationError);
             expect(calls).toHaveLength(0);
         }
@@ -251,6 +365,187 @@ describe("updateTaskTitle", () => {
 
         await expect(updateTaskTitle(TASK, "   ")).rejects.toBeInstanceOf(TaskValidationError);
         expect(calls).toHaveLength(0);
+    });
+});
+
+describe("saveTaskDescription", () => {
+    const DESCRIPTION = "Line one\nLine two";
+
+    it("appends and tags a description when the task has none", async () => {
+        fakeKernel({
+            "/api/block/getChildBlocks": (body) => {
+                expect(body).toEqual({ id: "t1" });
+                return ok([{ id: "title1", type: "p" }]);
+            },
+            "/api/attr/getBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "title1" });
+                return ok({});
+            },
+            "/api/block/appendBlock": (body) => {
+                expect(body).toEqual({
+                    parentID: "t1",
+                    dataType: "markdown",
+                    data: DESCRIPTION
+                });
+                return appendOk("desc1");
+            },
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "desc1", attrs: { "custom-todo-desc": "1" } });
+                return ok(null);
+            }
+        });
+
+        const updated = await saveTaskDescription(TASK, DESCRIPTION);
+
+        expect(updated).toEqual({ ...TASK, description: DESCRIPTION });
+        expect(urls()).toEqual([
+            "/api/block/getChildBlocks",
+            "/api/attr/getBlockAttrs",
+            "/api/block/appendBlock",
+            "/api/attr/setBlockAttrs"
+        ]);
+    });
+
+    it("updates the first description, re-tags it, then deletes extra paragraphs", async () => {
+        fakeKernel({
+            "/api/block/getChildBlocks": (body) => {
+                expect(body).toEqual({ id: "t1" });
+                return ok([
+                    { id: "title1", type: "p" },
+                    { id: "desc1", type: "p" },
+                    { id: "desc2", type: "p" }
+                ]);
+            },
+            "/api/attr/getBlockAttrs": (body) =>
+                ok(body.id === "title1" ? {} : { "custom-todo-desc": "1" }),
+            "/api/block/updateBlock": (body) => {
+                expect(body).toEqual({ id: "desc1", dataType: "markdown", data: DESCRIPTION });
+                return ok(null);
+            },
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "desc1", attrs: { "custom-todo-desc": "1" } });
+                return ok(null);
+            },
+            "/api/block/deleteBlock": (body) => {
+                expect(body).toEqual({ id: "desc2" });
+                return ok(null);
+            }
+        });
+
+        const updated = await saveTaskDescription(TASK, DESCRIPTION);
+
+        expect(updated).toEqual({ ...TASK, description: DESCRIPTION });
+        // updateBlock clears the paragraph's attributes, so the re-tag must
+        // come after it and before the surplus paragraph is deleted.
+        expect(urls()).toEqual([
+            "/api/block/getChildBlocks",
+            "/api/attr/getBlockAttrs",
+            "/api/attr/getBlockAttrs",
+            "/api/attr/getBlockAttrs",
+            "/api/block/updateBlock",
+            "/api/attr/setBlockAttrs",
+            "/api/block/deleteBlock"
+        ]);
+        expect(callsTo("/api/block/updateBlock").some((call) => call.body.id === "t1")).toBe(
+            false
+        );
+    });
+
+    it("deletes every description paragraph when the text is blank", async () => {
+        fakeKernel({
+            "/api/block/getChildBlocks": () =>
+                ok([
+                    { id: "title1", type: "p" },
+                    { id: "desc1", type: "p" },
+                    { id: "desc2", type: "p" }
+                ]),
+            "/api/attr/getBlockAttrs": (body) =>
+                ok(body.id === "title1" ? {} : { "custom-todo-desc": "1" }),
+            "/api/block/deleteBlock": () => ok(null)
+        });
+
+        const updated = await saveTaskDescription(TASK, "  \n\n ");
+
+        expect(updated.description).toBe("");
+        expect(callsTo("/api/block/deleteBlock").map((call) => call.body.id)).toEqual([
+            "desc1",
+            "desc2"
+        ]);
+        expect(callsTo("/api/block/updateBlock")).toHaveLength(0);
+        expect(callsTo("/api/block/appendBlock")).toHaveLength(0);
+        expect(callsTo("/api/attr/setBlockAttrs")).toHaveLength(0);
+    });
+
+    it("is a no-op when clearing a task that has no description", async () => {
+        fakeKernel({
+            "/api/block/getChildBlocks": () => ok([{ id: "title1", type: "p" }]),
+            "/api/attr/getBlockAttrs": () => ok({})
+        });
+
+        const updated = await saveTaskDescription(TASK, "   ");
+
+        expect(updated).toEqual(TASK);
+        expect(urls()).toEqual(["/api/block/getChildBlocks", "/api/attr/getBlockAttrs"]);
+        expect(callsTo("/api/block/deleteBlock")).toHaveLength(0);
+    });
+
+    it("normalizes CRLF, trailing whitespace and blank lines before writing", async () => {
+        fakeKernel({
+            "/api/block/getChildBlocks": () => ok([{ id: "title1", type: "p" }]),
+            "/api/attr/getBlockAttrs": () => ok({}),
+            "/api/block/appendBlock": (body) => {
+                expect(body.data).toBe("Line one\nLine two\nLine three");
+                return appendOk("desc1");
+            },
+            "/api/attr/setBlockAttrs": () => ok(null)
+        });
+
+        const updated = await saveTaskDescription(
+            TASK,
+            "  Line one  \r\n\r\nLine two\t \n\nLine three   "
+        );
+
+        expect(updated.description).toBe("Line one\nLine two\nLine three");
+    });
+
+    it.each([
+        "- bullet",
+        "+ plus",
+        "* star",
+        "> quote",
+        "# heading",
+        "```js",
+        "~~~",
+        "| a | b |",
+        "1. ordered",
+        "1) ordered",
+        "Safe first line\n  - indented bullet"
+    ])(
+        "rejects block-level markdown in a description line without writing (%j)",
+        async (text) => {
+            fakeKernel({});
+
+            await expect(saveTaskDescription(TASK, text)).rejects.toBeInstanceOf(
+                TaskValidationError
+            );
+            expect(calls).toHaveLength(0);
+        }
+    );
+
+    it("never updates the task block itself", async () => {
+        fakeKernel({
+            "/api/block/getChildBlocks": () => ok([{ id: "title1", type: "p" }]),
+            "/api/attr/getBlockAttrs": () => ok({}),
+            "/api/block/appendBlock": () => appendOk("desc1"),
+            "/api/attr/setBlockAttrs": () => ok(null)
+        });
+
+        await saveTaskDescription(TASK, DESCRIPTION);
+
+        // The task block is only read (`getChildBlocks` parent id); no write
+        // ever targets it.
+        expect(callsTo("/api/block/updateBlock")).toHaveLength(0);
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body.id)).toEqual(["desc1"]);
     });
 });
 
@@ -700,9 +995,9 @@ describe("deleteTask and detachTask", () => {
 
 describe("adoptTask", () => {
     it.each([
-        ["x", "done"],
-        [" ", "todo"]
-    ] as const)("maps marker %j to status %s", async (marker, status) => {
+        ["x", "done", "100"],
+        [" ", "todo", "0"]
+    ] as const)("maps marker %j to status %s and progress %s", async (marker, status, progress) => {
         fakeKernel({
             "/api/attr/getBlockAttrs": (body) => {
                 expect(body).toEqual({ id: "t1" });
@@ -716,7 +1011,8 @@ describe("adoptTask", () => {
                         "custom-todo-start": TODAY,
                         "custom-todo-status": status,
                         "custom-todo-priority": "0",
-                        "custom-todo-created": NOW_STAMP
+                        "custom-todo-created": NOW_STAMP,
+                        "custom-todo-progress": progress
                     }
                 });
                 return ok(null);
@@ -784,7 +1080,8 @@ describe("adoptUnmanagedInDoc", () => {
                         "custom-todo-priority": "2",
                         "custom-todo-created": expect.stringMatching(
                             /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/
-                        )
+                        ),
+                        "custom-todo-progress": "100"
                     }
                 });
                 return ok(null);
