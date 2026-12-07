@@ -1,0 +1,20 @@
+{
+  "name": "siyuan-plugin-daily-todo",
+  "author": "TODO",
+  "url": "https://github.com/TODO/siyuan-plugin-daily-todo",
+  "version": "0.1.0",
+  "minAppVersion": "3.8.3",
+  "kernels": ["windows", "linux", "darwin", "docker"],
+  "backends": ["windows", "linux", "darwin", "docker"],
+  "frontends": ["desktop", "browser-desktop", "desktop-window"],
+  "disabledInPublish": true,
+  "displayName": { "default": "Daily Todo Kanban", "zh-CN": "日记任务看板" },
+  "description": {
+    "default": "Manage tasks stored in daily notes with a kanban board.",
+    "zh-CN": "用看板统一管理分散在各天日记里的任务。"
+  },
+  "readme": { "default": "README.md", "zh-CN": "README.zh-CN.md" },
+  "icon": "icon.png",
+  "preview": "preview.png",
+  "keywords": ["todo", "task", "daily note", "kanban"]
+}
