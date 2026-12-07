@@ -111,7 +111,7 @@
         submitting = true;
         try {
             const created = await createTask(notebook, input);
-            applyTask(created);
+            applyTask(created, notebook);
             // SQL lags writes by 1.5-3s; reconcile after the index catches up.
             scheduleRefresh(notebook, 3500);
             dialogOpen = false;
@@ -134,12 +134,12 @@
             if (updated.id !== task.id) {
                 // An early start/complete moves the task and may rebuild it
                 // under a new block id; drop the old optimistic entry.
-                removeTask(task.id);
+                removeTask(task.id, notebook);
                 if (selectedTaskId === task.id) {
                     repointDetail(updated.id);
                 }
             }
-            applyTask(updated);
+            applyTask(updated, notebook);
             scheduleRefresh(notebook, 3500);
         } catch (err) {
             showMessage(`${t("statusChangeFailed", "更新任务状态失败")}: ${String(err)}`, 5000, "error");
@@ -208,7 +208,7 @@
         }
         try {
             const updated = await updateTaskTitle(task, title);
-            applyTask(updated);
+            applyTask(updated, notebook);
             scheduleRefresh(notebook, 3500);
         } catch (err) {
             showMessage(`${t("saveTitleFailed")}: ${String(err)}`, 5000, "error");
@@ -225,7 +225,7 @@
             // Validation errors (block-level Markdown) are reported here; the
             // task is not updated optimistically.
             const updated = await saveTaskDescription(task, text);
-            applyTask(updated);
+            applyTask(updated, notebook);
             scheduleRefresh(notebook, 3500);
         } catch (err) {
             showMessage(
@@ -244,7 +244,7 @@
         }
         try {
             const updated = await setTaskProgress(task, progress);
-            applyTask(updated);
+            applyTask(updated, notebook);
             scheduleRefresh(notebook, 3500);
         } catch (err) {
             showMessage(
@@ -281,12 +281,12 @@
             if (updated.id !== task.id) {
                 // A moved-and-rebuilt task gets a new block id; drop the old
                 // optimistic entry instead of showing the task twice.
-                removeTask(task.id);
+                removeTask(task.id, notebook);
                 if (selectedTaskId === task.id) {
                     repointDetail(updated.id);
                 }
             }
-            applyTask(updated);
+            applyTask(updated, notebook);
             scheduleRefresh(notebook, 3500);
         } catch (err) {
             showMessage(`${t("updateDatesFailed")}: ${String(err)}`, 5000, "error");
@@ -301,7 +301,7 @@
         }
         try {
             const updated = await setTaskPriority(task, priority);
-            applyTask(updated);
+            applyTask(updated, notebook);
             scheduleRefresh(notebook, 3500);
         } catch (err) {
             showMessage(`${t("updatePriorityFailed")}: ${String(err)}`, 5000, "error");
@@ -317,7 +317,7 @@
         let entry: LogEntry;
         try {
             entry = await addLog(task.id, text);
-            applyTask({ ...task, logCount: task.logCount + 1 });
+            applyTask({ ...task, logCount: task.logCount + 1 }, notebook);
             if (selectedTaskId === task.id) {
                 logs = [...logs, entry];
             }
@@ -361,7 +361,7 @@
             void (async () => {
                 try {
                     await detachTask(task.id);
-                    removeTask(task.id);
+                    removeTask(task.id, notebook);
                     closeDetail();
                     scheduleRefresh(notebook, 3500);
                 } catch (err) {
@@ -381,7 +381,7 @@
             void (async () => {
                 try {
                     await deleteTask(task.id);
-                    removeTask(task.id);
+                    removeTask(task.id, notebook);
                     closeDetail();
                     scheduleRefresh(notebook, 3500);
                 } catch (err) {

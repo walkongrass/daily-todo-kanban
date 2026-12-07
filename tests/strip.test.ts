@@ -1,9 +1,16 @@
 import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { IProtyle } from "siyuan";
+import { configureApi } from "@/api";
 import { setMessages } from "@/i18n";
 import { taskState } from "@/stores/taskStore";
-import { getDailyNoteInfo, injectStrip, removeAllStrips, removeStrip } from "@/strip";
+import {
+    getDailyNoteInfo,
+    injectStrip,
+    removeAllStrips,
+    removeStrip,
+    resolveDailyNoteInfo
+} from "@/strip";
 import type { Task } from "@/model/tasks";
 
 setMessages({
@@ -16,7 +23,7 @@ setMessages({
 
 interface FakeProtyleOptions {
     ial?: Record<string, string | number | boolean> | null;
-    rootID?: string;
+    rootID?: string | null;
     attach?: boolean;
 }
 
@@ -35,7 +42,7 @@ function makeProtyle(options: FakeProtyleOptions = {}): {
     }
     const protyle = {
         background: options.ial ? { ial: options.ial } : undefined,
-        block: { rootID: options.rootID ?? "d1" },
+        block: { rootID: options.rootID === undefined ? "d1" : options.rootID },
         wysiwyg: { element: wysiwyg }
     } as unknown as IProtyle;
     return { protyle, parent, wysiwyg };
@@ -116,6 +123,96 @@ describe("getDailyNoteInfo", () => {
             rootID: "d1"
         });
         expect(getDailyNoteInfo(protyle)).toBeNull();
+    });
+});
+
+describe("resolveDailyNoteInfo", () => {
+    interface KernelCall {
+        url: string;
+        body?: Record<string, unknown>;
+    }
+
+    let calls: KernelCall[] = [];
+
+    const ok = (data: any) => ({ code: 0, msg: "", data });
+
+    function fakeKernel(routes: Record<string, (body: any) => any>): void {
+        calls = [];
+        configureApi(async (url, body) => {
+            calls.push({ url, body });
+            const handler = routes[url];
+            if (!handler) {
+                throw new Error(`unexpected kernel call: ${url}`);
+            }
+            return handler(body);
+        });
+    }
+
+    it("returns the IAL info without calling the kernel", async () => {
+        fakeKernel({});
+        const { protyle } = makeProtyle({
+            ial: { "custom-dailynote-20261207": "20261207", id: "d1" },
+            rootID: "d1"
+        });
+
+        await expect(resolveDailyNoteInfo(protyle)).resolves.toEqual({
+            docId: "d1",
+            date: "2026-12-07"
+        });
+        expect(calls).toHaveLength(0);
+    });
+
+    it("falls back to getBlockAttrs when the IAL is missing", async () => {
+        fakeKernel({
+            "/api/attr/getBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "d1" });
+                return ok({ "custom-dailynote-20261207": "20261207" });
+            }
+        });
+        const { protyle } = makeProtyle({ ial: null, rootID: "d1" });
+
+        await expect(resolveDailyNoteInfo(protyle)).resolves.toEqual({
+            docId: "d1",
+            date: "2026-12-07"
+        });
+        expect(calls.map((call) => call.url)).toEqual(["/api/attr/getBlockAttrs"]);
+    });
+
+    it("falls back when the IAL has no valid daily note attribute", async () => {
+        fakeKernel({
+            "/api/attr/getBlockAttrs": () =>
+                ok({ "custom-dailynote-20261206": "20261206" })
+        });
+        const { protyle } = makeProtyle({
+            ial: { id: "d1", "custom-todo": "1" },
+            rootID: "d1"
+        });
+
+        await expect(resolveDailyNoteInfo(protyle)).resolves.toEqual({
+            docId: "d1",
+            date: "2026-12-06"
+        });
+    });
+
+    it("returns null for a document that is not a daily note", async () => {
+        fakeKernel({
+            "/api/attr/getBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "d1" });
+                return ok({ id: "d1", "custom-todo": "1" });
+            }
+        });
+        const { protyle } = makeProtyle({ ial: null, rootID: "d1" });
+
+        await expect(resolveDailyNoteInfo(protyle)).resolves.toBeNull();
+        expect(calls).toHaveLength(1);
+    });
+
+    it("does not fall back when there is no document id", async () => {
+        fakeKernel({});
+        const { protyle } = makeProtyle({ ial: null, rootID: null });
+
+        await expect(resolveDailyNoteInfo(protyle)).resolves.toBeNull();
+        expect(calls).toHaveLength(0);
     });
 });
 

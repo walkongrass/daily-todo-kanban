@@ -44,14 +44,23 @@ interface UnmanagedItemRow {
 /**
  * Normalizes a user-entered title into a single line.
  *
- * Surrounding whitespace is removed and line breaks are folded into spaces, so
- * a pasted multi-line title can never break the list-item markdown. A title
- * that is blank after normalization is a validation error.
+ * Line breaks (CRLF, LF and lone CR) and repeated whitespace are folded into
+ * single spaces, so a pasted multi-line title can never break the list-item
+ * markdown. A title that starts with a block-level Markdown construct is
+ * rejected for the same reason descriptions reject it: the kernel would
+ * convert the content paragraph into another block, and the next rename would
+ * then target the wrong child (a description or progress log). Inline
+ * punctuation such as "-5 degrees", "#hashtag" and "*bold*" stays valid.
  */
 function sanitizeTitle(title: string): string {
-    const singleLine = title.replace(/\r?\n/g, " ").trim();
+    const singleLine = title.replace(/\r\n?/g, " ").replace(/\s+/g, " ").trim();
     if (singleLine === "") {
         throw new TaskValidationError("Task title cannot be empty");
+    }
+    if (isBlockMarkdownLine(singleLine)) {
+        throw new TaskValidationError(
+            `Task title cannot start with block-level Markdown: "${singleLine}"`
+        );
     }
     return singleLine;
 }
@@ -120,7 +129,14 @@ function isBlockMarkdownLine(line: string): boolean {
 function isTableDelimiterRow(line: string): boolean {
     const cells = line.replace(/^\|/, "").replace(/\|$/, "").split("|");
     if (cells.length < 2) {
-        return line.includes(":") && /^:?-+:?$/.test(line);
+        // A single cell is still a delimiter row when the line had a pipe
+        // (`---|`, `--- |` or `| --- |`). Without any pipe only an alignment
+        // colon makes it a delimiter; a bare hyphen-only line is already a
+        // thematic break/setext underline.
+        return (
+            /^\s*:?-+:?\s*$/.test(cells[0]) &&
+            (line.includes("|") || line.includes(":"))
+        );
     }
     return cells.every((cell) => /^\s*:?-+:?\s*$/.test(cell));
 }
@@ -217,17 +233,20 @@ export async function createTask(
 }
 
 /**
- * Renames a task by rewriting only its inner content paragraph.
+ * Renames a task by rewriting only its verified content paragraph.
  *
  * `updateBlock` on the list item itself would delete the progress child
  * blocks and wipe the `custom-todo-*` attributes (Task 1 kernel finding), so
- * the first paragraph child is the only block that may be touched.
+ * only the task item's first child may be touched. That first child must be
+ * the content paragraph: if it is a list (a previous block-level title
+ * converted it) or anything else, a later `p` is a description/log and
+ * updating it would corrupt that block. The write is refused in that case.
  */
 export async function updateTaskTitle(task: Task, title: string): Promise<Task> {
     const singleLine = sanitizeTitle(title);
     const children = await getChildBlocks(task.id);
-    const paragraph = children.find((child) => child.type === "p");
-    if (!paragraph) {
+    const paragraph = children[0];
+    if (paragraph?.type !== "p") {
         throw new TaskValidationError("task content paragraph not found");
     }
     await updateBlockMarkdown(paragraph.id, singleLine);

@@ -5,7 +5,12 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 export default defineConfig({
     plugins: [svelte()],
     resolve: {
-        alias: { "@": resolve(import.meta.dirname, "src") },
+        alias: {
+            "@": resolve(import.meta.dirname, "src"),
+            // The `siyuan` package ships types only; component tests need a
+            // runtime module to resolve (then replace it with vi.mock).
+            siyuan: resolve(import.meta.dirname, "tests/stubs/siyuan.ts")
+        },
         conditions: ["browser"]
     },
     test: {

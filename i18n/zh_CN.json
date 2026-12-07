@@ -73,6 +73,7 @@
   "deleteFailed": "删除任务失败",
   "openSourceFailed": "打开源日记失败",
   "adoptSuccess": "已接管为任务",
+  "alreadyTask": "该块已是受管任务",
   "adoptNotTaskItem": "仅任务列表项可以转为任务",
   "adoptNotDailyNote": "只能接管日记文档中的任务",
   "adoptNotInNotebook": "该块不在已配置的日记笔记本中",

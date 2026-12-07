@@ -1,5 +1,6 @@
 import { mount, unmount } from "svelte";
 import type { IProtyle } from "siyuan";
+import { getDailyNoteDate } from "@/model/dailyNote";
 import { dailyNoteAttrToDate } from "@/model/dates";
 import type { DateStr } from "@/model/dates";
 import StripHost from "@/ui/StripHost.svelte";
@@ -57,6 +58,35 @@ export function getDailyNoteInfo(protyle: IProtyle): DailyNoteInfo | null {
         return null;
     }
 
+    return { docId, date };
+}
+
+/**
+ * Resolves whether `protyle` shows a daily note, with the attribute-read
+ * fallback required by the design (§7.6).
+ *
+ * The loaded IAL is preferred: it costs no kernel call. When it is missing or
+ * does not carry a `custom-dailynote-*` attribute (a document opened before
+ * the attribute was indexed, for example), the document's attributes are read
+ * by `block.rootID`. Without a document ID there is nothing to look up and no
+ * fallback is possible.
+ */
+export async function resolveDailyNoteInfo(
+    protyle: IProtyle
+): Promise<DailyNoteInfo | null> {
+    const fromIal = getDailyNoteInfo(protyle);
+    if (fromIal !== null) {
+        return fromIal;
+    }
+
+    const docId = protyle.block?.rootID;
+    if (!docId) {
+        return null;
+    }
+    const date = await getDailyNoteDate(docId);
+    if (date === null) {
+        return null;
+    }
     return { docId, date };
 }
 

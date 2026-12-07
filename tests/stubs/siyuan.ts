@@ -1,0 +1,19 @@
+/**
+ * Runtime stub for the `siyuan` specifier in tests.
+ *
+ * The published package only ships type declarations, so Vite cannot resolve
+ * a runtime `import ... from "siyuan"`. `vitest.config.ts` aliases the
+ * specifier here so component tests can load modules importing kernel UI
+ * helpers; the tests themselves replace these functions with `vi.mock`.
+ */
+export function showMessage(..._args: unknown[]): void {
+    // no-op
+}
+
+export function confirm(..._args: unknown[]): void {
+    // no-op
+}
+
+export function openTab(..._args: unknown[]): void {
+    // no-op
+}

@@ -14,9 +14,10 @@ Requires SiYuan 3.8.3 or later (desktop, including the browser desktop UI).
 - Tasks live in the daily note of their start date as native task list items.
 - Start/end dates, priority (P0/P1/P2) and timestamped progress entries kept
   in block attributes and child blocks.
-- Optional plain-text description and a manual 0–100 progress value per task;
-  cards show a progress bar, the detail drawer a slider, and the cross-day
-  strip the percentage.
+- Optional description and a manual 0–100 progress value per task; inline
+  Markdown in the description is rendered (a line starting with block-level
+  Markdown is rejected), cards show a progress bar, the detail drawer a
+  slider, and the cross-day strip the percentage.
 - A virtual cross-day strip above the editor in daily notes lists tasks that
   span the current day; nothing extra is written into the document.
 - Adopt existing checkbox list items with a command, or automatically.
@@ -95,9 +96,12 @@ daily-note save path configured; otherwise choose it manually.
 - Progress entries are paragraph child blocks under the task, marked with
   `custom-todo-log=1` and prefixed with a timestamp.
 - An optional description is a paragraph child block marked
-  `custom-todo-desc=1`. It is plain text kept in a single paragraph: blank
-  lines are dropped, and a line that starts with block-level Markdown (such
-  as a list marker, heading, blockquote, table or code fence) is rejected.
+  `custom-todo-desc=1`. It is kept in a single paragraph: blank lines are
+  folded, and a line that starts with block-level Markdown (such as a list
+  marker, heading, blockquote, table or code fence) is rejected, while inline
+  Markdown is rendered normally. Content added directly under the task as
+  separate blocks without `custom-todo-desc=1` is outside the managed
+  description and is not shown in the kanban.
 - Other daily notes are not modified: the cross-day strip is plugin UI only.
 
 If the plugin is disabled or removed, tasks and progress remain ordinary,
@@ -126,6 +130,7 @@ pnpm build         # production build into dist/ and package.zip
 - Task titles and progress entries are single-line markdown: line breaks are
   folded into spaces and blank values are rejected. Edit complex or
   multi-line content directly in the document.
-- Descriptions are plain text in a single paragraph: blank lines are folded,
-  and a line that starts with block-level Markdown is rejected. Rich or
-  multi-block content must be edited directly in the document.
+- The description is a single managed paragraph: blank lines are folded,
+  block-level Markdown line starts are rejected, and untagged child blocks are
+  not part of it. Rich or multi-block content must be edited directly in the
+  document.

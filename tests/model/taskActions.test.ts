@@ -203,6 +203,18 @@ describe("createTask", () => {
         }
     );
 
+    it.each(["# Notes", "- Follow up", "1. Review", "> quote", "---|"])(
+        "rejects a block-level title before creating the task (%j)",
+        async (title) => {
+            fakeKernel({});
+
+            await expect(
+                createTask("nb", { ...BASE_INPUT, title }, NOW)
+            ).rejects.toBeInstanceOf(TaskValidationError);
+            expect(calls).toHaveLength(0);
+        }
+    );
+
     it("appends and tags a description paragraph when a description is given", async () => {
         const attrsBodies: any[] = [];
         const description = "First line\nSecond line";
@@ -323,6 +335,9 @@ describe("createTask", () => {
         "___",
         "===",
         ":-- | --:",
+        "Header\n---",
+        "Header\n---|",
+        "Header\n--- |",
         "<div>x</div>",
         "<!-- comment -->",
         "<!DOCTYPE html>",
@@ -389,6 +404,75 @@ describe("updateTaskTitle", () => {
 
         await expect(updateTaskTitle(TASK, "   ")).rejects.toBeInstanceOf(TaskValidationError);
         expect(calls).toHaveLength(0);
+    });
+
+    it.each(["# Notes", "- Follow up", "1. Review", "> quote", "```js", "---|", "--- |"])(
+        "rejects a block-level title without touching the document (%j)",
+        async (title) => {
+            fakeKernel({});
+
+            await expect(updateTaskTitle(TASK, title)).rejects.toBeInstanceOf(
+                TaskValidationError
+            );
+            expect(calls).toHaveLength(0);
+        }
+    );
+
+    it.each(["-5 degrees", "+1 degree", "#hashtag", "*bold*"])(
+        "accepts an inline punctuation title (%j)",
+        async (title) => {
+            fakeKernel({
+                "/api/block/getChildBlocks": () => ok([{ id: "p1", type: "p" }]),
+                "/api/block/updateBlock": (body) => {
+                    expect(body).toEqual({ id: "p1", dataType: "markdown", data: title });
+                    return ok(null);
+                }
+            });
+
+            const updated = await updateTaskTitle(TASK, title);
+
+            expect(updated).toEqual({ ...TASK, title });
+            expect(callsTo("/api/block/updateBlock")).toHaveLength(1);
+        }
+    );
+
+    it("folds a lone CR and repeated whitespace into one line", async () => {
+        fakeKernel({
+            "/api/block/getChildBlocks": () => ok([{ id: "p1", type: "p" }]),
+            "/api/block/updateBlock": (body) => {
+                expect(body).toEqual({
+                    id: "p1",
+                    dataType: "markdown",
+                    data: "Line one Line two"
+                });
+                return ok(null);
+            }
+        });
+
+        const updated = await updateTaskTitle(TASK, "Line one\rLine   two");
+
+        expect(updated.title).toBe("Line one Line two");
+    });
+
+    it("refuses to update a later paragraph when the first child is not the content paragraph", async () => {
+        // A previous block-level title converted the content paragraph into a
+        // list; the remaining `p` is the description and must never be
+        // overwritten (nor its custom-todo-desc attribute cleared).
+        fakeKernel({
+            "/api/block/getChildBlocks": () =>
+                ok([
+                    { id: "list1", type: "l" },
+                    { id: "desc1", type: "p", markdown: "Managed description" }
+                ])
+        });
+
+        await expect(updateTaskTitle(TASK, "New title")).rejects.toBeInstanceOf(
+            TaskValidationError
+        );
+
+        expect(callsTo("/api/block/updateBlock")).toHaveLength(0);
+        expect(callsTo("/api/attr/setBlockAttrs")).toHaveLength(0);
+        expect(urls()).toEqual(["/api/block/getChildBlocks"]);
     });
 });
 
@@ -566,6 +650,9 @@ describe("saveTaskDescription", () => {
         "___",
         "===",
         ":-- | --:",
+        "Header\n---",
+        "Header\n---|",
+        "Header\n--- |",
         "<div>x</div>",
         "<!-- comment -->",
         "<!DOCTYPE html>",

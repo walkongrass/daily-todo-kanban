@@ -81,10 +81,15 @@ describe("refreshTasks", () => {
         expect(get(taskState)).toEqual({ tasks: [task("t1")], loading: false, error: "" });
     });
 
-    it("keeps old tasks and reports the error when loading fails", async () => {
+    it("keeps old tasks and reports the error when the same notebook fails", async () => {
+        // Establish "nb" as the active notebook first: a failure on the same
+        // notebook preserves the board, unlike a switch.
+        loadTasksMock.mockResolvedValueOnce([]);
+        await refreshTasks("nb");
+
         const oldTasks = [task("old")];
         taskState.set({ tasks: oldTasks, loading: false, error: "" });
-        loadTasksMock.mockRejectedValue(new Error("boom"));
+        loadTasksMock.mockRejectedValueOnce(new Error("boom"));
 
         await refreshTasks("nb");
 
@@ -220,6 +225,70 @@ describe("refresh races", () => {
     });
 });
 
+describe("notebook switching", () => {
+    it("clears the previous notebook's tasks before loading and after a failed load", async () => {
+        loadTasksMock.mockResolvedValueOnce([]);
+        await refreshTasks("old-nb");
+        taskState.set({ tasks: [task("old")], loading: false, error: "" });
+
+        let rejectNew: (err: Error) => void = () => {};
+        loadTasksMock.mockReturnValueOnce(
+            new Promise<Task[]>((_resolve, reject) => {
+                rejectNew = reject;
+            })
+        );
+
+        const pending = refreshTasks("new-nb");
+        expect(get(taskState)).toEqual({ tasks: [], loading: true, error: "" });
+
+        rejectNew(new Error("boom"));
+        await pending;
+
+        const state = get(taskState);
+        expect(state.tasks).toEqual([]);
+        expect(state.loading).toBe(false);
+        expect(state.error).toContain("boom");
+    });
+
+    it("ignores applyTask/removeTask writes from a notebook the board left", async () => {
+        loadTasksMock.mockResolvedValue([]);
+        await refreshTasks("new-nb");
+        taskState.set({ tasks: [task("kept")], loading: false, error: "" });
+
+        applyTask(task("stale", { title: "stale" }), "old-nb");
+        expect(get(taskState).tasks.map((item) => item.id)).toEqual(["kept"]);
+
+        removeTask("kept", "old-nb");
+        expect(get(taskState).tasks.map((item) => item.id)).toEqual(["kept"]);
+
+        applyTask(task("fresh", { priority: "0" }), "new-nb");
+        expect(get(taskState).tasks.map((item) => item.id)).toEqual(["fresh", "kept"]);
+    });
+
+    it("does not cancel the new notebook's in-flight load when a stale write is ignored", async () => {
+        loadTasksMock.mockResolvedValueOnce([]);
+        await refreshTasks("old-nb");
+
+        let resolveNew: (value: Task[]) => void = () => {};
+        loadTasksMock.mockReturnValueOnce(
+            new Promise<Task[]>((resolve) => {
+                resolveNew = resolve;
+            })
+        );
+        const pending = refreshTasks("new-nb");
+
+        // The guard must return before bumping the load generation; otherwise
+        // the pending new-notebook load would be discarded.
+        applyTask(task("stale"), "old-nb");
+        removeTask("stale", "old-nb");
+
+        resolveNew([task("new")]);
+        await pending;
+
+        expect(get(taskState).tasks.map((item) => item.id)).toEqual(["new"]);
+    });
+});
+
 describe("scheduleRefresh", () => {
     beforeEach(() => {
         vi.useFakeTimers();
@@ -256,6 +325,39 @@ describe("scheduleRefresh", () => {
         await vi.advanceTimersByTimeAsync(10);
 
         expect(loadTasksMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the delayed reconciliation alive across an immediate same-notebook refresh", async () => {
+        const stale = [task("stale")];
+        const fresh = [task("fresh", { title: "fresh" })];
+        loadTasksMock.mockResolvedValueOnce(stale).mockResolvedValueOnce(fresh);
+
+        // Post-write reconciliation: SQL cannot see the write for ~3.5s.
+        scheduleRefresh("nb", 3500);
+        // The user presses Refresh before the index catches up; this read is
+        // stale but must not cancel the delayed read.
+        await refreshTasks("nb");
+        expect(get(taskState).tasks).toEqual(stale);
+        expect(loadTasksMock).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(3500);
+
+        expect(loadTasksMock).toHaveBeenCalledTimes(2);
+        expect(get(taskState).tasks).toEqual(fresh);
+    });
+
+    it("cancels a pending timer when another notebook is activated", async () => {
+        scheduleRefresh("old-nb", 100);
+        loadTasksMock.mockResolvedValueOnce([task("new")]);
+
+        await refreshTasks("new-nb");
+        expect(vi.getTimerCount()).toBe(0);
+
+        await vi.advanceTimersByTimeAsync(100);
+
+        expect(loadTasksMock).toHaveBeenCalledTimes(1);
+        expect(loadTasksMock).toHaveBeenCalledWith("new-nb");
+        expect(get(taskState).tasks.map((item) => item.id)).toEqual(["new"]);
     });
 
     it("skips a scheduled refresh whose generation was invalidated by a notebook change", async () => {

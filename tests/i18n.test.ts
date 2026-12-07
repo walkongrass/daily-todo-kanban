@@ -24,12 +24,24 @@ describe("locale files", () => {
         }
     });
 
+    it("defines the already-adopted message in every locale", () => {
+        // Minor 9: a no-op adoption must not claim success; the message key
+        // exists in both locales with the same semantics.
+        expect(loadLocale("en_US.json").alreadyTask).toBe(
+            "This block is already a managed task"
+        );
+        expect(loadLocale("zh_CN.json").alreadyTask).toBe("该块已是受管任务");
+    });
+
     it("uses a distinct English label for progress entries and progress values", () => {
         const en_US = loadLocale("en_US.json");
         // The progress slider is "Progress"; the timestamped entries are
         // "Updates", so a card can show "3 Updates" next to its progress bar.
         expect(en_US.logs).toBe("Updates");
         expect(en_US.logs).not.toBe(en_US.progress);
+        // The empty state and the action must use the same "update" wording.
+        expect(en_US.noLogs).toBe("No updates yet");
+        expect(en_US.addLog).toBe("Add update");
     });
 });
 

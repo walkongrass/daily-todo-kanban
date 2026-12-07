@@ -21,7 +21,13 @@ import type { Priority } from "@/model/tasks";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, settingsStore } from "@/model/settings";
 import type { Settings } from "@/model/settings";
 import { adoptTask, adoptUnmanagedInDoc, setTaskStatus } from "@/model/taskActions";
-import { getDailyNoteInfo, injectStrip, removeAllStrips, removeStrip } from "@/strip";
+import {
+    getDailyNoteInfo,
+    injectStrip,
+    removeAllStrips,
+    removeStrip,
+    resolveDailyNoteInfo
+} from "@/strip";
 import { applyTask, refreshTasks, removeTask, scheduleRefresh, taskState } from "@/stores/taskStore";
 import KanbanTab from "@/ui/KanbanTab.svelte";
 
@@ -190,14 +196,22 @@ export default class DailyTodoPlugin extends Plugin {
     }
 
     private async handleProtyleInner(protyle: IProtyle): Promise<void> {
-        const info = getDailyNoteInfo(protyle);
         const settings = get(settingsStore);
         const mode = protyle.options?.mode ?? "wysiwyg";
 
-        if (mode !== "wysiwyg" || info === null) {
-            if (info) {
-                removeStrip(info.docId);
-            } else if (protyle.block?.rootID) {
+        if (mode !== "wysiwyg") {
+            // Cleanup only: the IAL (when loaded) or the root block id is
+            // enough to find a strip left by the previous mode.
+            const staleDocId = protyle.block?.rootID ?? getDailyNoteInfo(protyle)?.docId;
+            if (staleDocId) {
+                removeStrip(staleDocId);
+            }
+            return;
+        }
+
+        const info = await resolveDailyNoteInfo(protyle);
+        if (info === null) {
+            if (protyle.block?.rootID) {
                 removeStrip(protyle.block.rootID);
             }
             return;
@@ -281,9 +295,9 @@ export default class DailyTodoPlugin extends Plugin {
             if (updated.id !== task.id) {
                 // An early complete moves the task to today's note and may
                 // rebuild it under a new block id.
-                removeTask(task.id);
+                removeTask(task.id, notebook);
             }
-            applyTask(updated);
+            applyTask(updated, notebook);
             // R22: SQL cannot see the write yet; reconcile after the index
             // catches up instead of immediately re-reading stale data.
             scheduleRefresh(notebook, 3500);
@@ -311,7 +325,7 @@ export default class DailyTodoPlugin extends Plugin {
             return;
         }
 
-        const info = getDailyNoteInfo(protyle);
+        const info = await resolveDailyNoteInfo(protyle);
         if (info === null) {
             showMessage(t("adoptNotDailyNote"), 4000, "error");
             return;
@@ -343,13 +357,22 @@ export default class DailyTodoPlugin extends Plugin {
                 return;
             }
 
-            await adoptTask({
+            const adopted = await adoptTask({
                 blockId,
                 docDate: info.date,
                 marker: parsed.marker,
                 priority: settings.defaultPriority
             });
-            void refreshTasks(settings.dailyNoteNotebook);
+            if (!adopted) {
+                // A concurrent adoption or a lagged SQL read can surface an
+                // already-managed block; adoption is a no-op and must not
+                // claim success.
+                showMessage(t("alreadyTask"), 4000, "info");
+                return;
+            }
+            // The SQL index cannot see the new attributes yet, so reconcile
+            // after the lag instead of re-reading stale data immediately.
+            scheduleRefresh(settings.dailyNoteNotebook, 3500);
             showMessage(t("adoptSuccess"), 3000, "info");
         } catch (error) {
             console.error("[daily-todo] failed to adopt task", error);
