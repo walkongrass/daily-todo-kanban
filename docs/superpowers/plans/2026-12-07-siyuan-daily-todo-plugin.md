@@ -2434,3 +2434,66 @@ PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm check
 git add src/ui/KanbanBoard.svelte src/ui/KanbanTab.svelte tests/ui/KanbanBoard.test.ts tests/ui/KanbanTab.test.ts
 git commit -m "feat: close task detail when clicking blank board space" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
 ```
+
+---
+
+### Task 28: 月份笔记聚合（整篇日记嵌入）
+
+**Files:**
+- Create: `src/model/monthNote.ts`
+- Modify: `src/index.ts`, `i18n/zh_CN.json`, `i18n/en_US.json`
+- Test: `tests/model/monthNote.test.ts`
+
+**Interfaces:**
+- Consumes: `renderDailyNotePath`/`dailyNoteAttrToDate`（dates）、`getNotebookConf`/`getIDsByHPath`/`createDocWithMd`/`appendBlock`/`deleteBlock`/`getChildBlocks`/`getBlockAttrs`/`setBlockAttrs`/`sql`、`t`（i18n）。
+- Produces:
+  - `monthOfDate(date: DateStr): string`（`YYYY-MM`）
+  - `monthNotePath(template: string, month: string): string`
+  - `monthEmbedMarkdown(docId: string): string` = `{{SELECT * FROM blocks WHERE id='<docId>' LIMIT 1}}`
+  - `listMonthDailyNotes(notebook: string, month: string): Promise<{ docId: string; date: DateStr; hpath: string }[]>`
+  - `ensureMonthNote(notebook: string, month: string): Promise<string>`
+  - `getMonthNoteInfo(protyle: IProtyle, notebook: string): Promise<{ docId: string; month: string } | null>`
+  - `updateMonthNote(notebook: string, month: string, monthDocId?: string): Promise<string>`
+  - 命令 `openMonthNote`；打开月份笔记时自动更新；打开日记时异步确保/更新其月份笔记。
+
+- [ ] **Step 1: 写失败测试**
+
+`tests/model/monthNote.test.ts`（fake transport）：
+- `monthNotePath('/daily note/{{now | date "2006/01"}}/{{now | date "2006-01-02"}}', '2026-12')` → `/daily note/2026/12/2026-12`；非法月份/不支持模板抛错。
+- `listMonthDailyNotes`：SQL 含 `custom-dailynote-202612%`、`type='d'`、显式 LIMIT；fake 返回 12-07、12-01、12-09 与另一月行 → 按日期升序返回 3 条，过滤另一月。
+- `ensureMonthNote`：`getIDsByHPath` 命中 → 返回已有 ID，不创建；未命中 → `createDocWithMd`，并对新文档写 `custom-todo-month-note="2026-12"`；创建后按 hpath 去重。
+- `updateMonthNote` 无现有托管块：为每天 append `### YYYY-MM-DD` 与 `monthEmbedMarkdown(docId)`，各自写 `custom-todo-month-day`；区块头写 `custom-todo-month-section="2026-12"`；无日记时写空状态段落并打 section 属性。
+- `updateMonthNote` 已有同日期集合：不调用 delete/append（跳过）；日期集合变化：删除所有带 section/day 属性的块，再重建。
+- `getMonthNoteInfo`：`protyle.path` 等于推导路径且 basename 为 `YYYY-MM` → 返回；路径不符/无 rootID → null。
+- 断言嵌入 markdown 精确为 `{{SELECT * FROM blocks WHERE id='<docId>' LIMIT 1}}`。
+
+- [ ] **Step 2: 运行并确认失败**
+
+Run: `PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test tests/model/monthNote.test.ts`
+Expected: FAIL。
+
+- [ ] **Step 3: 实现**
+
+- 路径：`monthOfDate` 取前 7 位并校验；`monthNotePath` 用该月 01 日渲染日记路径，取父目录 + `/${month}`。
+- 查询：`SELECT a.block_id AS id, a.name AS name, b.hpath AS hpath FROM attributes a JOIN blocks b ON b.id=a.block_id WHERE a.name LIKE 'custom-dailynote-YYYYMM%' AND b.box='<notebook>' AND b.type='d' LIMIT 1000000`；用 `dailyNoteAttrToDate` 过滤并按日期排序。
+- ensure：hpath 查找 → 复用；否则 `createDocWithMd(notebook,path,"")`，写 `custom-todo-month-note`；返回 docId。
+- 托管块：section 属性 `custom-todo-month-section=month`；每日块属性 `custom-todo-month-day=YYYY-MM-DD`。用 `getChildBlocks` + `getBlockAttrs` 即时枚举；日期集合一致且 section 存在则跳过；否则删除托管块，append 区块标题（i18n `monthNoteTitle`）、每天标题与嵌入块；无日记时 append `monthNoteEmpty` 段落。
+- `getMonthNoteInfo`：先 `getBlockAttrs(docId)` 读 `custom-todo-month-note`，若有合法 `YYYY-MM` 直接返回；否则 basename `^\d{4}-\d{2}$` 且读取笔记本 `dailyNoteSavePath` 后路径等于 `monthNotePath`；`protyle.block.rootID` 必须存在。
+- `src/index.ts`：
+  - 在 `handleProtyleInner` 的 wysiwyg 分支早期调用 `getMonthNoteInfo`；命中月份笔记则 `updateMonthNote` 后返回（不注入跨日条）。
+  - 普通日记通过 notebook/box 校验后，`void updateMonthNote(notebook, monthOfDate(info.date))` 异步确保/更新，失败仅 console.error，不阻塞跨日条。
+  - 新增命令 `openMonthNote`（`editorCallback`）：日期取当前日记，否则今天/当前月份笔记；`await updateMonthNote` 后 `openTab({ app, doc: { id: monthDocId, action: ["cb-get-focus"] } })`；失败 `showMessage`。
+  - i18n 新键：`openMonthNote`、`monthNoteTitle`、`monthNoteEmpty`、`monthNoteFailed`（中英同键集）。
+- 不向任何日记写入内容；月份笔记不是日记，任务加载器忽略。
+
+- [ ] **Step 4: 运行并确认通过**
+
+Run: `PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test tests/model/monthNote.test.ts && PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm check`
+Expected: PASS，0 错误。
+
+- [ ] **Step 5: 提交**
+
+```bash
+git add src/model/monthNote.ts src/index.ts i18n tests/model/monthNote.test.ts
+git commit -m "feat: aggregate daily notes into monthly note embeds" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
+```
