@@ -1,18 +1,96 @@
 # Daily Todo Kanban
 
-A SiYuan plugin that manages tasks stored in daily notes with a kanban board.
+A SiYuan plugin that gathers the task checkboxes scattered across your daily
+notes into one kanban board. Tasks stay in your documents as native
+`- [ ]` list items, so they remain searchable, exportable and readable even
+without the plugin.
 
-Requires SiYuan 3.8.3 or later.
+Requires SiYuan 3.8.3 or later (desktop, including the browser desktop UI).
+
+## Features
+
+- Kanban tab with four columns (To do / Doing / Done / Cancelled); drag cards
+  between columns to change status.
+- Tasks live in the daily note of their start date as native task list items.
+- Start/end dates, priority (P0/P1/P2) and timestamped progress entries kept
+  in block attributes and child blocks.
+- A virtual cross-day strip above the editor in daily notes lists tasks that
+  span the current day; nothing extra is written into the document.
+- Adopt existing checkbox list items with a command, or automatically.
+- Filters for today / this week / overdue, by priority, and title search.
+- Chinese and English UI.
+
+## Install and enable
+
+Copy the contents of `package.zip` into
+`<workspace>/data/plugins/siyuan-plugin-daily-todo/`, then enable
+**Daily Todo Kanban** in Settings → Marketplace → Plugins and reload.
+
+Local (non-marketplace) plugins may require enabling marketplace trust in
+Settings first.
+
+For development, `pnpm dev` plus `pnpm run make-link` links `dev/` into the
+workspace instead.
+
+## First-time setup
+
+Open the plugin settings and choose the notebook whose daily notes should be
+managed (v1 manages one notebook). That notebook must have a daily note save
+path configured in its notebook settings.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| Daily note notebook | auto-detected | Notebook whose daily notes are managed |
+| Show cross-day task strip in daily notes | on | Show spanning tasks above daily notes |
+| Show completed/cancelled tasks in cross-day task strip | off | Include finished tasks in the strip |
+| Automatically adopt unmanaged task list items in daily notes | off | Turn existing checkboxes into tasks on open |
+| Default priority | P2 | Priority for new and adopted tasks |
+
+## Usage
+
+- Open the board from the top bar icon or the **Open task kanban** command.
+- **New task**: title, start date (default today), optional end date and
+  priority. The task is appended to the daily note of the start date.
+- **Drag** a card to another column to change status. Dropping on Done checks
+  the checkbox; other columns uncheck it.
+- **Click** a card to edit title, dates, status and priority, add progress
+  entries, open the source daily note, detach the task from management, or
+  delete it.
+- **Adopt a checkbox**: place the cursor in a task list item in a daily note
+  and run **Convert current block to task**. Detaching keeps the block and
+  sets `custom-todo="0"`; run the command again to re-adopt it.
+- Changing the start date moves the task block to the new day's daily note;
+  the block ID, progress children and block references are preserved.
+
+## How data is stored
+
+- A task is a native task list item (`- [ ] title`) in the start date's daily
+  note with `custom-todo-*` block attributes (status, start, end, priority,
+  created).
+- Progress entries are paragraph child blocks under the task, marked with
+  `custom-todo-log=1` and prefixed with a timestamp.
+- Other daily notes are not modified: the cross-day strip is plugin UI only.
+
+If the plugin is disabled or removed, tasks and progress remain ordinary,
+readable document content.
 
 ## Development
 
 ```bash
 pnpm install
-pnpm dev          # watch build into dev/
+pnpm dev           # watch build into dev/
 pnpm run make-link # symlink dev/ into the SiYuan plugins directory
-pnpm check        # type-check
-pnpm test         # run tests
-pnpm build        # production build into dist/ and package.zip
+pnpm check         # type-check
+pnpm test          # run tests
+pnpm build         # production build into dist/ and package.zip
 ```
 
-Enable the plugin in SiYuan under Settings → Marketplace → Plugins.
+## Limits (v1)
+
+- One daily note notebook only; day granularity only.
+- Automatically created non-today daily notes are blank and do not apply the
+  daily note template.
+- Daily note path templates outside the supported subset report an error
+  instead of creating a document.
+- Tasks must be task list items inside a daily note of the configured
+  notebook; moving a block elsewhere removes it from the board.
