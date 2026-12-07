@@ -1,5 +1,5 @@
 import { fireEvent, render } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import KanbanBoard from "@/ui/KanbanBoard.svelte";
 import { setMessages } from "@/i18n";
 import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
@@ -40,6 +40,7 @@ interface BoardProps {
     onFilterChange: (patch: Partial<TaskFilter>) => void;
     onCreate: () => void;
     onOpenDetail: (taskId: string) => void;
+    onOpenSource: (taskId: string) => void;
     onStatusChange: (taskId: string, status: TaskStatus) => void;
     onRefresh: () => void;
     onOpenSettings: () => void;
@@ -79,11 +80,24 @@ function baseProps(tasks: Task[]): BoardProps {
         onFilterChange: vi.fn(),
         onCreate: vi.fn(),
         onOpenDetail: vi.fn(),
+        onOpenSource: vi.fn(),
         onStatusChange: vi.fn(),
         onRefresh: vi.fn(),
         onOpenSettings: vi.fn()
     };
 }
+
+// Card clicks open the detail after a short delay so that a double-click can
+// cancel the pending open and open the source note instead.
+const OPEN_DELAY_MS = 250;
+
+beforeEach(() => {
+    vi.useFakeTimers();
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+});
 
 describe("KanbanBoard", () => {
     it("renders four columns with counts and cards", () => {
@@ -101,7 +115,7 @@ describe("KanbanBoard", () => {
         expect(getByText("评审")).toBeTruthy();
     });
 
-    it("calls onOpenDetail when a card is clicked", async () => {
+    it("opens the detail only after the click delay", async () => {
         const onOpenDetail = vi.fn();
         const { getByTestId } = render(KanbanBoard, {
             props: {
@@ -110,6 +124,11 @@ describe("KanbanBoard", () => {
             }
         });
         await fireEvent.click(getByTestId("task-t1"));
+        expect(onOpenDetail).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(OPEN_DELAY_MS - 1);
+        expect(onOpenDetail).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        expect(onOpenDetail).toHaveBeenCalledTimes(1);
         expect(onOpenDetail).toHaveBeenCalledWith("t1");
     });
 
@@ -125,7 +144,107 @@ describe("KanbanBoard", () => {
         // The nested description/progress testids also start with `task-`, so
         // card delegation must still resolve the enclosing card id.
         await fireEvent.click(getByTestId("task-description-t1"));
+        expect(onOpenDetail).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(OPEN_DELAY_MS);
         expect(onOpenDetail).toHaveBeenCalledWith("t1");
+    });
+
+    it("opens the source note on double-click instead of the detail", async () => {
+        const onOpenDetail = vi.fn();
+        const onOpenSource = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "todo", "写周报")]),
+                onOpenDetail,
+                onOpenSource
+            }
+        });
+        const card = getByTestId("task-t1");
+        // A real double-click dispatches two clicks before the dblclick; the
+        // second click replaces the first click's pending timer.
+        await fireEvent.click(card);
+        await fireEvent.click(card);
+        await fireEvent.dblClick(card);
+        vi.advanceTimersByTime(OPEN_DELAY_MS * 2);
+        expect(onOpenDetail).not.toHaveBeenCalled();
+        expect(onOpenSource).toHaveBeenCalledTimes(1);
+        expect(onOpenSource).toHaveBeenCalledWith("t1");
+    });
+
+    it("does not create a task when a card is double-clicked", async () => {
+        const onCreate = vi.fn();
+        const onOpenSource = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "todo", "写周报")]),
+                onCreate,
+                onOpenSource
+            }
+        });
+        await fireEvent.dblClick(getByTestId("task-t1"));
+        expect(onCreate).not.toHaveBeenCalled();
+        expect(onOpenSource).toHaveBeenCalledWith("t1");
+    });
+
+    it("calls onCreate on double-clicking blank space in the todo column body", async () => {
+        const onCreate = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "todo", "写周报")]),
+                onCreate
+            }
+        });
+        const body = getByTestId("column-todo").querySelector(".kanban-column-body") as HTMLElement;
+        await fireEvent.dblClick(body);
+        expect(onCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignores double-clicks on other column bodies and the todo header", async () => {
+        const onCreate = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "todo", "写周报")]),
+                onCreate
+            }
+        });
+        const doingBody = getByTestId("column-doing").querySelector(
+            ".kanban-column-body"
+        ) as HTMLElement;
+        await fireEvent.dblClick(doingBody);
+        const todoHeader = getByTestId("column-todo").querySelector(
+            ".kanban-column-header"
+        ) as HTMLElement;
+        await fireEvent.dblClick(todoHeader);
+        expect(onCreate).not.toHaveBeenCalled();
+    });
+
+    it("keeps a single pending timer when both clicks arrive", async () => {
+        const onOpenDetail = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "todo", "写周报")]),
+                onOpenDetail
+            }
+        });
+        const card = getByTestId("task-t1");
+        await fireEvent.click(card);
+        await fireEvent.click(card);
+        vi.advanceTimersByTime(OPEN_DELAY_MS);
+        expect(onOpenDetail).toHaveBeenCalledTimes(1);
+    });
+
+    it("clears the pending click timer when the board is destroyed", async () => {
+        const onOpenDetail = vi.fn();
+        const { getByTestId, unmount } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "todo", "写周报")]),
+                onOpenDetail
+            }
+        });
+        await fireEvent.click(getByTestId("task-t1"));
+        unmount();
+        vi.advanceTimersByTime(OPEN_DELAY_MS);
+        expect(onOpenDetail).not.toHaveBeenCalled();
     });
 
     it("shows a setup banner when no notebook is configured", async () => {

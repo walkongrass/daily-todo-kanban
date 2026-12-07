@@ -348,14 +348,26 @@
         }
     }
 
-    function handleOpenSource(): void {
-        const task = selectedTask;
+    /**
+     * Opens the task's source daily note and focuses the task block. Shared by
+     * the detail drawer and the board's card double-click.
+     */
+    function openSource(taskId: string): void {
+        const task = board.tasks.find((item) => item.id === taskId);
         if (!task) {
             return;
         }
         void openTab({ app, doc: { id: task.id, action: ["cb-get-focus"] } }).catch((err) => {
             showMessage(`${t("openSourceFailed")}: ${String(err)}`, 5000, "error");
         });
+    }
+
+    function handleOpenSource(): void {
+        const task = selectedTask;
+        if (!task) {
+            return;
+        }
+        openSource(task.id);
     }
 
     function handleDetach(): void {
@@ -408,6 +420,7 @@
     onFilterChange={handleFilterChange}
     onCreate={handleCreate}
     onOpenDetail={handleOpenDetail}
+    onOpenSource={openSource}
     onStatusChange={handleStatusChange}
     onRefresh={handleRefresh}
     onOpenSettings={onOpenSettings}

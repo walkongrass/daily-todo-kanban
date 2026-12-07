@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { onDestroy } from "svelte";
     import { t } from "@/i18n";
     import { filterTasks, sortTasks } from "@/model/tasks";
     import type { Priority, Task, TaskFilter, TaskStatus } from "@/model/tasks";
@@ -13,6 +14,7 @@
         onFilterChange,
         onCreate,
         onOpenDetail,
+        onOpenSource,
         onStatusChange,
         onRefresh,
         onOpenSettings
@@ -25,6 +27,7 @@
         onFilterChange(patch: Partial<TaskFilter>): void;
         onCreate(): void;
         onOpenDetail(taskId: string): void;
+        onOpenSource(taskId: string): void;
         onStatusChange(taskId: string, status: TaskStatus): void;
         onRefresh(): void;
         onOpenSettings(): void;
@@ -60,6 +63,21 @@
         onFilterChange({ search: (event.currentTarget as HTMLInputElement).value });
     }
 
+    // A click opens the detail only after a short delay so that a double-click
+    // can cancel it and open the source note instead. At most one timer is
+    // pending: the second click of a double-click replaces the first one.
+    const CLICK_DELAY_MS = 250;
+    let clickTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function clearClickTimer(): void {
+        if (clickTimer !== null) {
+            clearTimeout(clickTimer);
+            clickTimer = null;
+        }
+    }
+
+    onDestroy(clearClickTimer);
+
     // Task cards are presentational; the board owns their interactions so the
     // card component stays a pure `{ task }` view. Cards are matched by class:
     // nested description/progress testids also start with `task-`.
@@ -71,8 +89,31 @@
         if (card === null) {
             return;
         }
-        const testId = card.dataset.testid ?? "";
-        onOpenDetail(testId.slice("task-".length));
+        const taskId = (card.dataset.testid ?? "").slice("task-".length);
+        clearClickTimer();
+        clickTimer = setTimeout(() => {
+            clickTimer = null;
+            onOpenDetail(taskId);
+        }, CLICK_DELAY_MS);
+    }
+
+    function handleColumnDblClick(event: MouseEvent, status: TaskStatus): void {
+        if (!(event.target instanceof Element)) {
+            return;
+        }
+        // Never let the first click's timer open the detail as well.
+        clearClickTimer();
+        const card = event.target.closest<HTMLElement>(".task-card");
+        if (card !== null) {
+            onOpenSource((card.dataset.testid ?? "").slice("task-".length));
+            return;
+        }
+        // Blank space in the todo column creates a task; other columns and the
+        // header must not react.
+        if (status !== "todo" || event.target.closest(".kanban-column-body") === null) {
+            return;
+        }
+        onCreate();
     }
 
     // Drag and drop: dragstart is delegated from each column container, while
@@ -227,6 +268,7 @@
                 data-testid="column-{column.status}"
                 role="group"
                 onclick={handleColumnClick}
+                ondblclick={(event) => handleColumnDblClick(event, column.status)}
                 ondragstart={handleDragStart}
                 ondragend={handleDragEnd}
                 ondragover={(event) => handleDragOver(event, column.status)}

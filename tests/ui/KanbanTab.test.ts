@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { todayStr } from "@/model/dates";
 import type { LogEntry } from "@/model/logs";
 import type { Task } from "@/model/tasks";
-import { showMessage } from "siyuan";
+import { openTab, showMessage } from "siyuan";
 import type { App } from "siyuan";
 
 // The kernel-facing modules are mocked; the container wiring (store updates,
@@ -141,6 +141,26 @@ beforeEach(() => {
 });
 
 describe("KanbanTab", () => {
+    it("opens the source note when a card is double-clicked", async () => {
+        const base = task();
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+        vi.mocked(openTab).mockResolvedValue({} as never);
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+
+        await fireEvent.dblClick(getByTestId("task-t1"));
+
+        await waitFor(() =>
+            expect(openTab).toHaveBeenCalledWith({
+                app: APP,
+                doc: { id: "t1", action: ["cb-get-focus"] }
+            })
+        );
+        // A double-click opens the source note, not the detail drawer.
+        expect(queryByTestId("detail-description-input")).toBeNull();
+    });
+
     it("creates a task with a description, applies it and schedules reconciliation", async () => {
         const created = task({ id: "created", description: "第一行\n第二行" });
         vi.mocked(createTask).mockResolvedValue(created);
