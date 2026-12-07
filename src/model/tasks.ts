@@ -24,6 +24,8 @@ export interface Task {
     docDate: DateStr;
     logCount: number;
     marker: " " | "x";
+    progress: number;
+    description: string;
 }
 
 export interface TaskFilter {
@@ -70,6 +72,26 @@ export function statusToMarker(status: TaskStatus): " " | "x" {
 }
 
 /**
+ * Parses the stored progress attribute. Only a plain integer between 0 and
+ * 100 is valid; a missing attribute is zero without a repair, while any
+ * invalid value is repaired to zero. `canonical` is the string form that
+ * should be written back when it differs from the raw value (leading zeros
+ * included).
+ */
+function parseProgress(raw: string | undefined): { value: number; canonical?: string } {
+    if (raw === undefined) {
+        return { value: 0 };
+    }
+    if (/^\d+$/.test(raw)) {
+        const value = Number(raw);
+        if (value <= 100) {
+            return { value, canonical: String(value) };
+        }
+    }
+    return { value: 0, canonical: "0" };
+}
+
+/**
  * Normalizes raw block + attribute data into a `Task`, repairing invalid or
  * stale attributes. `start` is always the containing daily note's date; the
  * document checkbox is the authority for `done` vs. the other statuses.
@@ -81,8 +103,9 @@ export function normalizeTask(input: {
     attrs: Record<string, string>;
     docDate: DateStr;
     logCount?: number;
+    description?: string;
 }): { task: Task; attrWrites: Record<string, string | null> } | null {
-    const { block, attrs, docDate, logCount = 0 } = input;
+    const { block, attrs, docDate, logCount = 0, description = "" } = input;
     const parsed = parseTaskTitle(block.markdown);
     if (!parsed) {
         return null;
@@ -119,12 +142,14 @@ export function normalizeTask(input: {
         status = parsed.marker === "x" ? "done" : "todo";
         statusWrite = status;
     }
+    let reopenedFromDone = false;
     if (parsed.marker === "x" && status !== "done") {
         status = "done";
         statusWrite = status;
     } else if (parsed.marker === " " && status === "done") {
         status = "todo";
         statusWrite = status;
+        reopenedFromDone = true;
     }
     if (statusWrite !== null) {
         attrWrites["custom-todo-status"] = statusWrite;
@@ -140,6 +165,33 @@ export function normalizeTask(input: {
         attrWrites["custom-todo-priority"] = priority;
     }
 
+    // Progress is a 0-100 integer. Missing means zero (not written); invalid
+    // values are repaired. A done task always projects 100, and reopening a
+    // done task via its checkbox resets progress to 0.
+    const rawProgress = attrs["custom-todo-progress"];
+    let progress: number;
+    let progressWrite: string | undefined;
+    if (status === "done") {
+        progress = 100;
+        if (rawProgress !== "100") {
+            progressWrite = "100";
+        }
+    } else if (reopenedFromDone) {
+        progress = 0;
+        if (rawProgress !== "0") {
+            progressWrite = "0";
+        }
+    } else {
+        const parsedProgress = parseProgress(rawProgress);
+        progress = parsedProgress.value;
+        if (parsedProgress.canonical !== undefined && parsedProgress.canonical !== rawProgress) {
+            progressWrite = parsedProgress.canonical;
+        }
+    }
+    if (progressWrite !== undefined) {
+        attrWrites["custom-todo-progress"] = progressWrite;
+    }
+
     return {
         task: {
             id: block.id,
@@ -152,7 +204,9 @@ export function normalizeTask(input: {
             docId: block.root_id,
             docDate,
             logCount,
-            marker: parsed.marker
+            marker: parsed.marker,
+            progress,
+            description
         },
         attrWrites
     };
@@ -247,6 +301,11 @@ interface LogCountRow {
     count: number;
 }
 
+interface DescRow {
+    task_id: string;
+    markdown: string;
+}
+
 function quoteSql(value: string): string {
     return `'${value.replace(/'/g, "''")}'`;
 }
@@ -312,6 +371,23 @@ export async function loadTasks(notebook: string): Promise<Task[]> {
     );
     const logCounts = new Map(logRows.map((row) => [row.task_id, Number(row.count)]));
 
+    // Description paragraphs are child blocks marked custom-todo-desc=1.
+    // Multiple paragraphs per task are joined in SQL creation order.
+    const descRows = await sql<DescRow>(
+        `SELECT b.parent_id AS task_id, b.markdown FROM blocks b ` +
+            `WHERE b.parent_id IN (${quoteSqlList(taskIds)}) ` +
+            `AND b.id IN (SELECT block_id FROM attributes WHERE name = 'custom-todo-desc' AND value = '1') ` +
+            `ORDER BY b.created LIMIT ${SQL_ROW_LIMIT};`
+    );
+    const descriptions = new Map<string, string>();
+    for (const row of descRows) {
+        const previous = descriptions.get(row.task_id);
+        descriptions.set(
+            row.task_id,
+            previous === undefined ? row.markdown : `${previous}\n${row.markdown}`
+        );
+    }
+
     const tasks: Task[] = [];
     const writes: { id: string; attrs: Record<string, string | null> }[] = [];
     for (const block of blocks) {
@@ -329,7 +405,8 @@ export async function loadTasks(notebook: string): Promise<Task[]> {
             block,
             attrs: taskAttrs.get(block.id) ?? {},
             docDate,
-            logCount: logCounts.get(block.id) ?? 0
+            logCount: logCounts.get(block.id) ?? 0,
+            description: descriptions.get(block.id) ?? ""
         });
         if (normalized === null) {
             continue;

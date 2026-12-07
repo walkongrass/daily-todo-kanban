@@ -59,6 +59,8 @@ function task(overrides: Partial<Task> = {}): Task {
         docDate: "2026-12-05",
         logCount: 2,
         marker: " ",
+        progress: 0,
+        description: "",
         ...overrides
     };
 }

@@ -104,7 +104,9 @@ export async function createTask(
         docId,
         docDate: input.start,
         logCount: 0,
-        marker: " "
+        marker: " ",
+        progress: 0,
+        description: ""
     };
 }
 

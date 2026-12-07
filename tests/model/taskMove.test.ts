@@ -40,7 +40,9 @@ const TASK: Task = {
     docId: "d1",
     docDate: "2026-12-07",
     logCount: 2,
-    marker: " "
+    marker: " ",
+    progress: 0,
+    description: ""
 };
 
 describe("moveTaskBlock", () => {

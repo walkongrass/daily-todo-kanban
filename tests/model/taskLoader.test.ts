@@ -10,7 +10,7 @@ beforeEach(() => {
     statements = [];
 });
 
-function fakeKernel(overrides: { taskIds?: string[]; blocks?: any[]; attrs?: any[]; logs?: any[] }) {
+function fakeKernel(overrides: { taskIds?: string[]; blocks?: any[]; attrs?: any[]; logs?: any[]; descs?: any[] }) {
     configureApi(async (url, body: any) => {
         if (url === "/api/attr/batchSetBlockAttrs") {
             batchCalls.push(body.blockAttrs);
@@ -31,9 +31,18 @@ function fakeKernel(overrides: { taskIds?: string[]; blocks?: any[]; attrs?: any
         if (stmt.includes("custom-todo-log")) {
             return { code: 0, msg: "", data: overrides.logs ?? [] };
         }
+        if (stmt.includes("custom-todo-desc")) {
+            return { code: 0, msg: "", data: overrides.descs ?? [] };
+        }
         throw new Error(`unexpected sql: ${stmt}`);
     });
 }
+
+function taskBlock(id: string, markdown = `- [ ] ${id}`) {
+    return { id, parent_id: `l-${id}`, root_id: "d1", box: "nb", path: "/d.sy", type: "i", content: id, markdown, created: "20261207100000" };
+}
+
+const DOC_ATTR = { block_id: "d1", name: "custom-dailynote-20261207", value: "20261207" };
 
 it("loads only task list items inside daily notes, repairs attrs, and counts logs", async () => {
     fakeKernel({
@@ -83,8 +92,72 @@ it("adds an explicit LIMIT to every loadTasks query", async () => {
 
     await loadTasks("nb");
 
-    expect(statements).toHaveLength(4);
+    // Task ids, task blocks, attributes, logs, descriptions.
+    expect(statements).toHaveLength(5);
     for (const stmt of statements) {
         expect(stmt).toMatch(/\bLIMIT 1000000\b/);
     }
+});
+
+it("queries description paragraphs with custom-todo-desc in creation order", async () => {
+    fakeKernel({
+        taskIds: ["t1"],
+        blocks: [taskBlock("t1")],
+        attrs: [DOC_ATTR],
+        descs: []
+    });
+
+    await loadTasks("nb");
+
+    const descStmt = statements.find((stmt) => stmt.includes("custom-todo-desc"));
+    expect(descStmt).toBeDefined();
+    expect(descStmt).toContain("custom-todo-desc");
+    expect(descStmt).toContain("ORDER BY b.created");
+    expect(descStmt).toContain("LIMIT 1000000");
+});
+
+it("loads a task description from its custom-todo-desc paragraph", async () => {
+    fakeKernel({
+        taskIds: ["t1"],
+        blocks: [taskBlock("t1")],
+        attrs: [DOC_ATTR],
+        descs: [{ task_id: "t1", markdown: "line1\nline2" }]
+    });
+
+    const tasks = await loadTasks("nb");
+
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0].description).toBe("line1\nline2");
+});
+
+it("defaults the description to an empty string when there is no description row", async () => {
+    fakeKernel({
+        taskIds: ["t1"],
+        blocks: [taskBlock("t1")],
+        attrs: [DOC_ATTR],
+        descs: []
+    });
+
+    const tasks = await loadTasks("nb");
+
+    expect(tasks[0].description).toBe("");
+});
+
+it("joins multiple description paragraphs in SQL result order with newlines", async () => {
+    fakeKernel({
+        taskIds: ["t1", "t2"],
+        blocks: [taskBlock("t1"), taskBlock("t2")],
+        attrs: [DOC_ATTR],
+        descs: [
+            { task_id: "t1", markdown: "first" },
+            { task_id: "t1", markdown: "second" },
+            { task_id: "t2", markdown: "other" }
+        ]
+    });
+
+    const tasks = await loadTasks("nb");
+
+    const descriptions = new Map(tasks.map((task) => [task.id, task.description]));
+    expect(descriptions.get("t1")).toBe("first\nsecond");
+    expect(descriptions.get("t2")).toBe("other");
 });

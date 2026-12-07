@@ -63,6 +63,8 @@ function task(
         docDate: "2026-12-07",
         logCount: 0,
         marker: status === "done" ? "x" : " ",
+        progress: 0,
+        description: "",
         ...overrides
     };
 }

@@ -67,7 +67,9 @@ const TASK: Task = {
     docId: "d1",
     docDate: "2026-12-07",
     logCount: 2,
-    marker: " "
+    marker: " ",
+    progress: 0,
+    description: ""
 };
 
 const BASE_INPUT: CreateTaskInput = {
@@ -138,7 +140,9 @@ describe("createTask", () => {
             docId: "d1",
             docDate: TODAY,
             logCount: 0,
-            marker: " "
+            marker: " ",
+            progress: 0,
+            description: ""
         });
         expect(callsTo("/api/block/appendBlock")[0].body).toEqual({
             parentID: "d1",

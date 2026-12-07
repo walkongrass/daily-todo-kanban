@@ -109,12 +109,103 @@ describe("normalizeTask", () => {
     });
 });
 
+describe("normalizeTask progress", () => {
+    it("defaults a missing progress to zero without writing it", () => {
+        const r = normalizeTask({ block, attrs, docDate: "2026-12-07" })!;
+        expect(r.task.progress).toBe(0);
+        expect(r.attrWrites["custom-todo-progress"]).toBeUndefined();
+    });
+    it("forces a done task to 100 and writes the attribute", () => {
+        const r = normalizeTask({
+            block: { ...block, markdown: "- [x] Write" },
+            attrs: { ...attrs, "custom-todo-status": "done", "custom-todo-progress": "45" },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.status).toBe("done");
+        expect(r.task.progress).toBe(100);
+        expect(r.attrWrites["custom-todo-progress"]).toBe("100");
+    });
+    it("does not rewrite a done task that is already at 100", () => {
+        const r = normalizeTask({
+            block: { ...block, markdown: "- [x] Write" },
+            attrs: { ...attrs, "custom-todo-status": "done", "custom-todo-progress": "100" },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.progress).toBe(100);
+        expect(r.attrWrites["custom-todo-progress"]).toBeUndefined();
+    });
+    it("keeps manual progress on a todo task without writing it", () => {
+        const r = normalizeTask({
+            block, attrs: { ...attrs, "custom-todo-status": "todo", "custom-todo-progress": "45" },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.progress).toBe(45);
+        expect(r.attrWrites["custom-todo-progress"]).toBeUndefined();
+    });
+    it("repairs invalid progress to zero and writes it", () => {
+        const r = normalizeTask({
+            block, attrs: { ...attrs, "custom-todo-status": "todo", "custom-todo-progress": "abc" },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.progress).toBe(0);
+        expect(r.attrWrites["custom-todo-progress"]).toBe("0");
+    });
+    it("repairs out-of-range progress to zero and writes it", () => {
+        const r = normalizeTask({
+            block, attrs: { ...attrs, "custom-todo-status": "todo", "custom-todo-progress": "101" },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.progress).toBe(0);
+        expect(r.attrWrites["custom-todo-progress"]).toBe("0");
+    });
+    it("normalizes leading zeros to the canonical integer string", () => {
+        const r = normalizeTask({
+            block, attrs: { ...attrs, "custom-todo-status": "todo", "custom-todo-progress": "050" },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.progress).toBe(50);
+        expect(r.attrWrites["custom-todo-progress"]).toBe("50");
+    });
+    it("reconciling a checked marker to done forces progress 100", () => {
+        const r = normalizeTask({
+            block: { ...block, markdown: "- [x] Write" },
+            attrs: { ...attrs, "custom-todo-status": "todo", "custom-todo-progress": "45" },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.status).toBe("done");
+        expect(r.task.progress).toBe(100);
+        expect(r.attrWrites["custom-todo-progress"]).toBe("100");
+    });
+    it("reconciling an unchecked done task to todo forces progress zero", () => {
+        const r = normalizeTask({
+            block, attrs: { ...attrs, "custom-todo-status": "done", "custom-todo-progress": "45" },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.status).toBe("todo");
+        expect(r.task.progress).toBe(0);
+        expect(r.attrWrites["custom-todo-progress"]).toBe("0");
+    });
+});
+
+describe("normalizeTask description", () => {
+    it("keeps the supplied description verbatim", () => {
+        const r = normalizeTask({
+            block, attrs, docDate: "2026-12-07", description: "第一行\n第二行"
+        })!;
+        expect(r.task.description).toBe("第一行\n第二行");
+    });
+    it("defaults a missing description to an empty string", () => {
+        const r = normalizeTask({ block, attrs, docDate: "2026-12-07" })!;
+        expect(r.task.description).toBe("");
+    });
+});
+
 describe("filters and sorting", () => {
     const tasks = [
-        { id: "a", title: "Alpha", start: "2026-12-05", end: "2026-12-08", status: "doing", priority: "1", created: "3", docId: "d1", docDate: "2026-12-05", logCount: 0, marker: " " },
-        { id: "b", title: "Beta", start: "2026-12-07", end: "", status: "todo", priority: "0", created: "2", docId: "d2", docDate: "2026-12-07", logCount: 2, marker: " " },
-        { id: "c", title: "Gamma", start: "2026-12-01", end: "", status: "doing", priority: "2", created: "1", docId: "d3", docDate: "2026-12-01", logCount: 0, marker: " " },
-        { id: "d", title: "Delta", start: "2026-12-10", end: "2026-12-11", status: "todo", priority: "2", created: "4", docId: "d4", docDate: "2026-12-10", logCount: 0, marker: " " }
+        { id: "a", title: "Alpha", start: "2026-12-05", end: "2026-12-08", status: "doing", priority: "1", created: "3", docId: "d1", docDate: "2026-12-05", logCount: 0, marker: " ", progress: 0, description: "" },
+        { id: "b", title: "Beta", start: "2026-12-07", end: "", status: "todo", priority: "0", created: "2", docId: "d2", docDate: "2026-12-07", logCount: 2, marker: " ", progress: 0, description: "" },
+        { id: "c", title: "Gamma", start: "2026-12-01", end: "", status: "doing", priority: "2", created: "1", docId: "d3", docDate: "2026-12-01", logCount: 0, marker: " ", progress: 0, description: "" },
+        { id: "d", title: "Delta", start: "2026-12-10", end: "2026-12-11", status: "todo", priority: "2", created: "4", docId: "d4", docDate: "2026-12-10", logCount: 0, marker: " ", progress: 0, description: "" }
     ] as any;
 
     it("filters by today, week, overdue, priority and search", () => {
@@ -136,8 +227,8 @@ describe("filters and sorting", () => {
     it("excludes done and cancelled tasks from the overdue scope", () => {
         const withFinished = [
             ...tasks,
-            { id: "e", title: "Echo", start: "2026-12-01", end: "", status: "done", priority: "2", created: "5", docId: "d5", docDate: "2026-12-01", logCount: 0, marker: "x" },
-            { id: "f", title: "Foxtrot", start: "2026-12-01", end: "", status: "cancelled", priority: "2", created: "6", docId: "d6", docDate: "2026-12-01", logCount: 0, marker: " " }
+            { id: "e", title: "Echo", start: "2026-12-01", end: "", status: "done", priority: "2", created: "5", docId: "d5", docDate: "2026-12-01", logCount: 0, marker: "x", progress: 0, description: "" },
+            { id: "f", title: "Foxtrot", start: "2026-12-01", end: "", status: "cancelled", priority: "2", created: "6", docId: "d6", docDate: "2026-12-01", logCount: 0, marker: " ", progress: 0, description: "" }
         ];
         expect(filterTasks(withFinished, { scope: "overdue", priority: "all", search: "", today: "2026-12-07" }).map(t => t.id))
             .toEqual(["c"]);
@@ -156,8 +247,8 @@ describe("filters and sorting", () => {
     });
     it("includes finished tasks in the strip when asked", () => {
         const extra = [
-            { id: "e", title: "Echo", start: "2026-12-05", end: "2026-12-08", status: "done", priority: "2", created: "5", docId: "d5", docDate: "2026-12-05", logCount: 0, marker: "x" },
-            { id: "f", title: "Foxtrot", start: "2026-12-05", end: "2026-12-08", status: "cancelled", priority: "2", created: "6", docId: "d6", docDate: "2026-12-05", logCount: 0, marker: " " }
+            { id: "e", title: "Echo", start: "2026-12-05", end: "2026-12-08", status: "done", priority: "2", created: "5", docId: "d5", docDate: "2026-12-05", logCount: 0, marker: "x", progress: 0, description: "" },
+            { id: "f", title: "Foxtrot", start: "2026-12-05", end: "2026-12-08", status: "cancelled", priority: "2", created: "6", docId: "d6", docDate: "2026-12-05", logCount: 0, marker: " ", progress: 0, description: "" }
         ];
         expect(filterStripTasks([...tasks, ...extra], "d9", "2026-12-07", true).map(t => t.id))
             .toEqual(["a", "e", "f"]);
