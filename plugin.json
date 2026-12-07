@@ -1,20 +1,45 @@
 {
-  "name": "siyuan-plugin-daily-todo",
+  "name": "daily-todo-kanban",
   "author": "walkongrass",
   "url": "https://github.com/walkongrass/daily-todo-kanban",
-  "version": "0.1.0",
+  "version": "V1.0.0",
   "minAppVersion": "3.8.3",
-  "kernels": ["windows", "linux", "darwin", "docker"],
-  "backends": ["windows", "linux", "darwin", "docker"],
-  "frontends": ["desktop", "browser-desktop", "desktop-window"],
+  "kernels": [
+    "windows",
+    "linux",
+    "darwin",
+    "docker"
+  ],
+  "backends": [
+    "windows",
+    "linux",
+    "darwin",
+    "docker"
+  ],
+  "frontends": [
+    "desktop",
+    "browser-desktop",
+    "desktop-window"
+  ],
   "disabledInPublish": true,
-  "displayName": { "default": "Daily Todo Kanban", "zh-CN": "日记任务看板" },
+  "displayName": {
+    "default": "Daily Todo Kanban",
+    "zh-CN": "日记任务看板"
+  },
   "description": {
     "default": "A daily-note-native task board with four columns, a cross-day strip, descriptions, progress bars, priorities and drag-and-drop status changes.",
     "zh-CN": "把各天日记里的原生任务汇总到四列看板，支持跨日任务条、任务描述、进度条、优先级与拖拽改状态。"
   },
-  "readme": { "default": "README.md", "zh-CN": "README.zh-CN.md" },
+  "readme": {
+    "default": "README.md",
+    "zh-CN": "README.zh-CN.md"
+  },
   "icon": "icon.png",
   "preview": "preview.png",
-  "keywords": ["todo", "task", "daily note", "kanban"]
+  "keywords": [
+    "todo",
+    "task",
+    "daily note",
+    "kanban"
+  ]
 }
