@@ -2219,16 +2219,16 @@ git commit -m "feat: show and edit task description and progress in the UI" -m "
 ### Task 23: 跨日条进度、README 与最终验收
 
 **Files:**
-- Modify: `src/ui/Strip.svelte`, `README.md`, `README.zh-CN.md`
-- Test: `tests/ui/Strip.test.ts`
+- Modify: `src/ui/Strip.svelte`, `src/ui/TaskDetail.svelte`, `i18n/en_US.json`, `README.md`, `README.zh-CN.md`
+- Test: `tests/ui/Strip.test.ts`, `tests/i18n.test.ts`（若存在；否则在现有 i18n 测试中断言）
 
 **Interfaces:**
 - Consumes: 全部前置任务。
-- Produces: 跨日条显示进度百分比；README 覆盖描述/进度/提前执行语义；最终构建与验收。
+- Produces: 跨日条显示进度百分比；英文日志计数与进度标签不再同名；详情进度滑块有可访问名称；README 覆盖描述/进度/提前执行语义；最终构建与验收。
 
 - [ ] **Step 1: 写失败测试**
 
-`tests/ui/Strip.test.ts`：任务 progress 45 → 行内出现 `45%`（testid `strip-progress-{id}`）。
+`tests/ui/Strip.test.ts`：任务 progress 45 → 行内出现 `45%`（testid `strip-progress-{id}`）。i18n 测试：`en_US` 的 `logs` 与 `progress` 值不同（建议 `logs` 改为 `"Updates"`），且两语言键集一致。
 
 - [ ] **Step 2: 运行并确认失败**
 
@@ -2238,8 +2238,9 @@ Expected: FAIL。
 - [ ] **Step 3: 实现与文档**
 
 - Strip 行内增加 `<span data-testid="strip-progress-{id}">{task.progress}%</span>`。
-- README（中英）：功能列表加描述/进度；使用说明加新建/详情编辑描述、进度滑块、done=100/todo=0；数据存储加 `custom-todo-desc` 段落与 `custom-todo-progress`；"提前拖到进行中/已完成"的日期修正语义与"done 会覆盖计划结束日期"的说明；v1 限制更新。
-- 设计 §16.3 的第 18–20 条加入验收清单（若未加）。
+- `en_US.json` 的 `logs` 改为 `"Updates"`（避免与 `progress: "Progress"` 混淆；卡片显示 "3 Updates"）；给详情进度 range 加 `aria-label={t("progress")}`。
+- README（中英）：功能列表加描述/进度；使用说明加新建/详情编辑描述、进度滑块、done=100/todo=0；数据存储加 `custom-todo-desc` 段落与 `custom-todo-progress`；"提前拖到进行中/已完成"的日期修正语义与"done 会覆盖计划结束日期"的说明；描述的单段落/纯文本限制；v1 限制更新。
+- 设计 §16.3 的第 18–20 条加入验收清单（已加）。
 
 - [ ] **Step 4: 全量验证并提交**
 
