@@ -2114,7 +2114,7 @@ git commit -m "feat: link status transitions to actual dates and progress" -m "C
   - `CreateTaskInput` 新增可选 `description?: string`；`createTask` 创建描述段落并返回 `Task.description`。
   - `saveTaskDescription(task: Task, text: string): Promise<Task>`：空/纯空白删除描述段落；已有则更新并重写 `custom-todo-desc=1`；没有则追加并打标记。
   - `adoptTask` 写 `custom-todo-progress`（marker x → 100，否则 0）。
-  - `moveTaskBlock` 重建路径迁移 `custom-todo-desc` 子块，并复制 `custom-todo-progress`/`custom-todo-created`。
+  - `moveTaskBlock` 重建路径迁移 `custom-todo-desc` 子块，复制 `custom-todo-progress`，并从旧任务即时 `getBlockAttrs` 复制 `custom-todo-created`（缺失则省略，不写 `task.created` 的紧凑块时间戳）。
 
 - [ ] **Step 1: 写失败测试**
 
@@ -2133,7 +2133,7 @@ git commit -m "feat: link status transitions to actual dates and progress" -m "C
 `moveTaskBlock` 重建：
 - `getChildBlocks` 返回日志 + 描述子块；两者都被 `moveBlock` 到新任务；描述子块移动失败 → 抛错、不 transfer/delete。
 - 移动后仍有 `custom-todo-desc` 子块残留 → 抛错、不 transfer/delete。
-- 新任务 `setBlockAttrs` 含 `custom-todo-progress` 与 `custom-todo-created`（=task.created）。
+- 新任务 `setBlockAttrs` 含 `custom-todo-progress`；`custom-todo-created` 取旧任务的即时 `getBlockAttrs` 值（如 `"2026-12-01 09:00"`），旧任务缺该属性时省略。不得写入 `task.created` 的紧凑块时间戳。
 
 - [ ] **Step 2: 运行并确认失败**
 
@@ -2145,7 +2145,7 @@ Expected: FAIL。
 - `createTask`：在任务属性写入后，若描述 trim 非空则 `appendBlock(item.id, description)` → `setBlockAttrs(descId, {"custom-todo-desc":"1"})`；无描述不写。属性写入加 `"custom-todo-progress":"0"`。
 - `saveTaskDescription`：规范化 `\r\n`→`\n`、逐行去行尾空白、删除空行后用 `\n` 连接；若任一行以块级 Markdown 开头（`-+*>`、`#`、围栏代码、表格、`1.`/`1)`）抛 `TaskValidationError`。`getChildBlocks(task.id)` + 每个子块 `getBlockAttrs` 找 `custom-todo-desc==="1"`；空文本删除全部描述子块；有描述则更新第一个并**重写属性**，再删除多余描述子块；无描述则 append + 属性。返回 `{...task, description}`。`createTask` 的描述使用同一规范化函数。
 - `adoptTask` 属性写入加 progress。
-- `dailyNote.ts`：把 `findLogChildIds` 泛化为 `findMarkedChildIds(taskId, attrName)`；重建时分别枚举/移动 `custom-todo-log` 与 `custom-todo-desc`，错误信息带类别；移动后分别重查两类，任一残留则抛错；新任务属性加 `custom-todo-progress: String(task.progress)` 与 `custom-todo-created: task.created`。
+- `dailyNote.ts`：把 `findLogChildIds` 泛化为 `findMarkedChildIds(taskId, attrName)`；重建时分别枚举/移动 `custom-todo-log` 与 `custom-todo-desc`，错误信息带类别；移动后分别重查两类，任一残留则抛错。重建开始前（或写新任务属性前）用 `getBlockAttrs(task.id)` 读旧属性，新任务属性加 `custom-todo-progress: String(task.progress)` 与 `custom-todo-created: oldAttrs["custom-todo-created"]`（缺失则 `null`/省略）。
 
 - [ ] **Step 4: 运行并确认通过**
 

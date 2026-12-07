@@ -254,7 +254,7 @@ v1 支持的子集：
 - 否则 `ensureDailyNote(newStart)` 取目标 doc ID，然后移动。**已确认内核的结构规则：文档块不能直接包含列表项**（Lute `CanContain`：`NodeDocument` 不接受 `NodeListItem`），所以不能把任务列表项直接 move 到文档下；列表块（`l`）可以挂在文档下。移动流程：
   1. 任务所在的列表容器只有这一个列表项（插件创建的任务都是这种形态）：移动列表块，`/api/block/moveBlock { id: 列表块ID, parentID: 目标docID }`。任务列表项及其进展子块随列表一起移动，块 ID 不变。
   2. 任务在共享列表中：在目标文档 append 一个临时任务列表项 → 拿到目标列表块 ID → `moveBlock { id: 任务ID, parentID: 目标列表块ID }` 把任务移入目标列表（列表项挂到列表下是合法结构）→ 删除临时项 → 完成。任务列表项 ID 及其进展子块保持不变。
-  3. 若上述两条都失败，降级为重建：在新文档创建同标题、**同勾选状态**的任务（done 用 `- [x]`，其余 `- [ ]`）、复制属性、移动进展子块、`/api/block/transferBlockRef` 转移引用、删除旧块。**进展子块必须用 `getChildBlocks` + `getBlockAttrs` 即时枚举**（不要用有 1.5–3s 索引延迟的 SQL）；**若任一进展子块移动失败，或移动后仍有 `custom-todo-log` 子块残留，不删除旧任务并报错**（避免级联删除丢日志）；记录日志并提示"任务 ID 已变化"。
+  3. 若上述两条都失败，降级为重建：在新文档创建同标题、**同勾选状态**的任务（done 用 `- [x]`，其余 `- [ ]`）、复制 `custom-todo-progress`，并从旧任务的即时 `getBlockAttrs` 读取并复制 `custom-todo-created`（缺省则省略；不要直接把 `task.created` 的紧凑块时间戳写进该属性）、移动进展与描述子块、`/api/block/transferBlockRef` 转移引用、删除旧块。**进展/描述子块必须用 `getChildBlocks` + `getBlockAttrs` 即时枚举**（不要用有 1.5–3s 索引延迟的 SQL）；**若任一标记子块移动失败，或移动后仍有 `custom-todo-log`/`custom-todo-desc` 子块残留，不删除旧任务并报错**（避免级联删除丢日志/描述）；记录日志并提示"任务 ID 已变化"。
 - 移动完成后再写 `custom-todo-start`。`moveBlock` 服务端会 reload 两端 doc，打开的日记会自动刷新。
 - 移动失败时不改属性，向用户报错，保持数据一致。
 
