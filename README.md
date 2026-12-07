@@ -38,7 +38,8 @@ paragraphs for the description and updates. Tasks spanning the current day
 appear in a virtual cross-day strip above the editor; the strip itself does
 not copy content into other notes. Its checkbox updates the task in its own
 daily note (and may move the task to today's note when completed early);
-click the title or ↗ to open the source note.
+click the title or ↗ to open the source note. Use the arrow at the top-right
+to collapse or expand the strip.
 
 ### New task dialog
 
@@ -100,9 +101,9 @@ daily-note save path configured; otherwise choose it manually.
   empty column) to open the new-task dialog.
 - **Cross-day strip**: the strip above a daily note lists tasks from other
   notes that cover the day. Toggle its checkbox to complete/reopen a task,
-  click the title or ↗ to open the source note, and use the arrow at the left
-  to collapse/expand it. Toggling writes to the task's own daily note and may
-  trigger the early-completion date correction.
+  click the title or ↗ to open the source note, and use the arrow at the
+  top-right to collapse/expand it. Toggling writes to the task's own daily
+  note and may trigger the early-completion date correction.
 - **Description and progress**: the description box sits directly under the
   title and saves automatically when it loses focus; the **Save description**
   button is also available. A failed save keeps the draft for another try;
