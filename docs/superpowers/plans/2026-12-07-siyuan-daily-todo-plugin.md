@@ -1258,7 +1258,7 @@ git commit -m "feat: move task blocks between daily notes preserving ids" -m "Co
 `tests/model/taskActions.test.ts` 用 fake transport 断言调用序列与 payload：
 
 - `createTask`：`ensureDailyNote`（今天的日记，fake `createDailyNote`）→ `appendBlock` 返回 `l1` → `getChildBlocks` 返回列表项 `t1` → `setBlockAttrs("t1", {...})` 包含全部六个属性，start 正确、status `"todo"`、priority 传入值、created 为 `nowStamp`。
-- 标题为空或含换行 → 抛 `TaskValidationError`。
+- 标题为空或折叠换行后为空 → 抛 `TaskValidationError`；内容含换行时折叠为空格（与 Step 3 一致）。
 - `updateTaskTitle`：`getChildBlocks("t1")` 返回内容段落 `p1`（`type:"p"`）和进展段落；只对 `p1` 调 `updateBlock`，body `{id:"p1", dataType:"markdown", data:"New title"}`；**断言没有以 `t1` 为 id 的 `updateBlock` 调用**；返回的 Task.title 为 `New title`。
 - `updateTaskTitle` 在没有内容段落时抛 `TaskValidationError`。
 - `setTaskStatus(task,"done")`：先 `setBlockAttrs` status done，再 `setTaskMarker(t1,"x")`；`doing` 时 marker `" "`；返回 Task 的 status/marker 已更新。
