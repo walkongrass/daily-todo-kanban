@@ -9,8 +9,8 @@ Requires SiYuan 3.8.3 or later (desktop, including the browser desktop UI).
 
 ## Features
 
-- Kanban tab with four columns (To do / Doing / Done / Cancelled); drag cards
-  between columns to change status.
+- Kanban tab with four columns (To do / In progress / Done / Cancelled); drag
+  cards between columns to change status.
 - Tasks live in the daily note of their start date as native task list items.
 - Start/end dates, priority (P0/P1/P2) and timestamped progress entries kept
   in block attributes and child blocks.
@@ -40,11 +40,14 @@ path configured in its notebook settings.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| Daily note notebook | auto-detected | Notebook whose daily notes are managed |
+| Daily note notebook | auto-detected* | Notebook whose daily notes are managed |
 | Show cross-day task strip in daily notes | on | Show spanning tasks above daily notes |
 | Show completed/cancelled tasks in cross-day task strip | off | Include finished tasks in the strip |
 | Automatically adopt unmanaged task list items in daily notes | off | Turn existing checkboxes into tasks on open |
 | Default priority | P2 | Priority for new and adopted tasks |
+
+\* The notebook is auto-detected only when exactly one open notebook has a
+daily-note save path configured; otherwise choose it manually.
 
 ## Usage
 
@@ -59,8 +62,11 @@ path configured in its notebook settings.
 - **Adopt a checkbox**: place the cursor in a task list item in a daily note
   and run **Convert current block to task**. Detaching keeps the block and
   sets `custom-todo="0"`; run the command again to re-adopt it.
-- Changing the start date moves the task block to the new day's daily note;
-  the block ID, progress children and block references are preserved.
+- Changing the start date moves the task block to the new day's daily note.
+  When the kernel can move the block, its ID, progress children and block
+  references are preserved; if the plugin has to fall back to rebuilding the
+  task, the block ID may change and references are transferred to the new
+  block.
 
 ## How data is stored
 
@@ -94,3 +100,6 @@ pnpm build         # production build into dist/ and package.zip
   instead of creating a document.
 - Tasks must be task list items inside a daily note of the configured
   notebook; moving a block elsewhere removes it from the board.
+- Task titles and progress entries are single-line markdown: line breaks are
+  folded into spaces and blank values are rejected. Edit complex or
+  multi-line content directly in the document.
