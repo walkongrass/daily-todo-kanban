@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
     ApiError, configureApi, appendBlock, createDocWithMd, createDailyNote,
-    getNotebookConf, lsNotebooks, setTaskMarker, batchSetTaskMarker, sql
+    getHPathByID, getNotebookConf, lsNotebooks, setTaskMarker, batchSetTaskMarker, sql
 } from "@/api";
 
 let calls: { url: string; body: any }[] = [];
@@ -49,6 +49,18 @@ it("maps response shapes", async () => {
     expect(await createDocWithMd("nb", "/x", "")).toBe("d2");
     expect((await getNotebookConf("nb")).conf.dailyNoteSavePath).toBe("/x");
     expect(await lsNotebooks()).toEqual([{ id: "nb", name: "N" }]);
+});
+
+it("requests the human-readable path by block id", async () => {
+    responder = (url) =>
+        url === "/api/filetree/getHPathByID"
+            ? { code: 0, msg: "", data: "/daily note/2026/12/2026-12" }
+            : { code: 0, msg: "", data: null };
+
+    expect(await getHPathByID("m1")).toBe("/daily note/2026/12/2026-12");
+    expect(calls).toEqual([
+        { url: "/api/filetree/getHPathByID", body: { id: "m1" } }
+    ]);
 });
 
 it("sends marker payloads to the right endpoints", async () => {

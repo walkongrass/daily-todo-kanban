@@ -107,6 +107,11 @@ export function getIDsByHPath(notebook: string, path: string): Promise<string[]>
     return post<string[]>("/api/filetree/getIDsByHPath", { notebook, path });
 }
 
+/** Human-readable path of a document (not the notebook-relative storage path). */
+export function getHPathByID(id: string): Promise<string> {
+    return post<string>("/api/filetree/getHPathByID", { id });
+}
+
 export async function appendBlock(parentID: string, markdown: string): Promise<string> {
     const data = await post<Array<{ doOperations?: Array<{ id?: string }> }>>("/api/block/appendBlock", {
         parentID,

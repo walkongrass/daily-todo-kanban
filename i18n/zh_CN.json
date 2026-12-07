@@ -79,7 +79,7 @@
   "adoptNotDailyNote": "只能接管日记文档中的任务",
   "adoptNotInNotebook": "该块不在已配置的日记笔记本中",
   "adoptFailed": "接管任务失败",
-  "monthNoteTitle": "月度日记",
+  "monthNoteTitle": "本月日记（自动生成）",
   "monthNoteEmpty": "本月暂无日记",
   "monthNoteFailed": "更新月份笔记失败"
 }

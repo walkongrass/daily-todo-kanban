@@ -373,18 +373,18 @@ v1 支持的子集：
 用户已确认：整篇日记嵌入、按日记路径推导月份笔记、托管区块自动更新。
 
 - **路径推导**：用笔记本的 `dailyNoteSavePath` 渲染该月第一天（如 `2026-12-01`），取渲染结果的父目录，再拼上月份 `YYYY-MM`。例：日记路径 `/daily note/2026/12/2026-12-01` → 月份笔记路径 `/daily note/2026/12/2026-12`。
-- **创建**：先按 `getIDsByHPath` 查找；不存在时用 `createDocWithMd` 创建，并写 `custom-todo-month-note = "YYYY-MM"` 属性（便于识别；用户手工创建的月份笔记即使没有该属性，也按路径识别）。
-- **识别触发**：打开文档时，若 `protyle.path` 的 basename 为 `YYYY-MM` 且完整路径等于按当前笔记本模板推导的月份路径，则为月份笔记；更新托管区块后不注入跨日条。打开普通日记时，异步确保其月份笔记存在并更新（首次浏览某月会自动创建月份笔记）。
-- **托管区块**：只维护月份笔记末尾带 `custom-todo-month-section` / `custom-todo-month-day` 属性的块，其他用户内容不删除。区块标题为“本月日记（自动生成）”，每天一个日期标题 `### YYYY-MM-DD` 加一个整篇日记嵌入块：
+- **创建**：先读跨窗口共享的 localStorage 标记 `daily-todo-month-doc:<notebook>:<month>`（值为 docId），并用 `getBlockAttrs` 验证文档仍存在；失效则清除。然后按 `getIDsByHPath` 查找，命中则复用并在缺少 `custom-todo-month-note` 时回填；未命中才用 `createDocWithMd` 创建，写 `custom-todo-month-note = "YYYY-MM"`，并记录共享标记。支持 Web Locks 的环境用按 notebook+month 命名的锁串行化 ensure/update；不支持时回退到窗口内 in-flight promise 映射，避免多窗口重复创建文档或交错改写托管区块。
+- **识别触发**：打开文档时，先读 `custom-todo-month-note` 属性；没有该属性时用 `/api/filetree/getHPathByID` 取文档 hpath（`protyle.path` 是笔记本内存储路径 `/2025.../2025....sy`，不是 hpath，不能用于识别），hpath 的 basename 为 `YYYY-MM` 且完整路径等于按当前笔记本模板推导的月份路径时视为月份笔记；更新托管区块后不注入跨日条。打开普通日记时，异步确保其月份笔记存在并更新（首次浏览某月会自动创建月份笔记）。
+- **托管区块**：只维护月份笔记末尾带 `custom-todo-month-section` / `custom-todo-month-day` 属性的块，其他用户内容不删除。区块标题为“本月日记（自动生成）”，每天一个日期标题 `### YYYY-MM-DD` 加一个整篇日记嵌入块，嵌入块同时写 `custom-todo-month-doc = <dailyDocId>`：
   ```
   {{SELECT * FROM blocks WHERE id='<dailyDocId>' LIMIT 1}}
   ```
   内核实测该查询渲染整篇日记（含任务、描述、进展），内容随日记实时更新。
-- **每日范围**：查询配置笔记本内带 `custom-dailynote-YYYYMMDD` 属性、日期属于该月的文档，按日期升序；只包含日记文档。
-- **更新**：用即时 `getChildBlocks` + `getBlockAttrs` 读取月份笔记的托管块；若已有日期集合与应包含日期集合完全一致则跳过（避免重复写/事件循环）；否则删除所有托管块，再按日期追加标题与嵌入块。新出现/删除的日记在下次打开该月份笔记或任一日记时更新。
+- **每日范围**：查询配置笔记本内带 `custom-dailynote-YYYYMMDD` 属性、日期属于该月的文档，按日期升序；只包含日记文档。SQL 结果按文档 ID 与日期去重（同日多文档时确定性地取 ID 最小者），重复行/重复日记不会产生重复嵌入或无休止重建。
+- **更新**：用即时 `getChildBlocks` + `getBlockAttrs` 读取月份笔记的托管块；严格幂等——仅当恰好一个本月 section 标记，且每个应有日期恰好一个 tagged 标题（type `h`）和一个 tagged `query_embed`（`custom-todo-month-doc` 等于该日期当前日记文档 ID），且没有多余 tagged day 块/重复项时才跳过（避免重复写/事件循环）；否则先枚举每个托管块的子块，把未标记子块移到月份笔记根（移动失败则在任何删除前中止，绝不级联删除用户内容），再删除所有托管块，并按日期追加标题与嵌入块。跨窗口更新用 Web Locks（回退窗口内串行链）串行化。新出现/删除的日记在下次打开该月份笔记或任一日记时更新。
 - **命令**：新增“打开本月笔记”（`openMonthNote`）：在当前日记月份（非日记则今天）确保/更新月份笔记并打开。月份笔记不存在时由此创建。
 - **限制**：整篇嵌入会使月份笔记较长，渲染开销高于普通文档；只在配置笔记本内工作；不向任何日记写入内容。
-- **测试**：路径推导、按月查询日期、ensure 创建/复用、托管块跳过与重建、嵌入 markdown 精确值；打开月份笔记的自动更新由纯函数/模块测试覆盖。
+- **测试**：路径推导、按月查询与去重、ensure 创建/复用/回填/标记/锁、托管块严格跳过与重建（缺嵌入、同日重建日记、多余块）、用户子块保留与移动失败中止、hpath API 识别、嵌入 markdown 精确值；打开月份笔记的自动更新由纯函数/模块测试覆盖。
 
 ## 11. 同步与刷新
 

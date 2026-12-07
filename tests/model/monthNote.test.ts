@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { IProtyle } from "siyuan";
 import { configureApi } from "@/api";
 import { setMessages, t } from "@/i18n";
@@ -16,6 +16,9 @@ import {
 const DEFAULT_TEMPLATE = '/daily note/{{now | date "2006/01"}}/{{now | date "2006-01-02"}}';
 const MONTH = "2026-12";
 const MONTH_PATH = "/daily note/2026/12/2026-12";
+const MARKER_KEY = `daily-todo-month-doc:nb:${MONTH}`;
+/** Realistic notebook-relative storage path; never a human-readable path. */
+const STORAGE_PATH = "/20261207000000-abcdefg.sy";
 
 interface RecordedCall {
     url: string;
@@ -26,10 +29,16 @@ let calls: RecordedCall[] = [];
 
 beforeEach(() => {
     calls = [];
+    localStorage.clear();
     setMessages({
-        monthNoteTitle: "月度日记",
+        monthNoteTitle: "本月日记（自动生成）",
         monthNoteEmpty: "本月暂无日记"
     });
+});
+
+afterEach(() => {
+    Reflect.deleteProperty(navigator, "locks");
+    localStorage.clear();
 });
 
 function fakeKernel(routes: Record<string, (body: any) => any>): void {
@@ -64,11 +73,51 @@ function appendRoute(appended: { id: string; markdown: string }[], prefix = "new
     };
 }
 
-function makeProtyle(rootID: string | null, path?: string): IProtyle {
+function childBlocksRoute(
+    docId: string,
+    docChildren: { id: string; type: string }[],
+    nested: Record<string, { id: string; type: string }[]> = {}
+): (body: any) => any {
+    return (body) => ok(nested[body.id] ?? (body.id === docId ? docChildren : []));
+}
+
+function attrsRoute(attrsById: Record<string, Record<string, string>>): (body: any) => any {
+    return (body) => ok(attrsById[body.id] ?? {});
+}
+
+function makeProtyle(rootID: string | null, storagePath = STORAGE_PATH): IProtyle {
     return {
         block: rootID === null ? {} : { rootID },
-        path
+        path: storagePath
     } as unknown as IProtyle;
+}
+
+interface FakeLockManager {
+    requests: string[];
+    request<T>(name: string, callback: () => Promise<T>): Promise<T>;
+}
+
+/**
+ * Installs a minimal Web Locks implementation on `navigator`, serializing
+ * callbacks like the real API. Returns the recorded lock names.
+ */
+function mockLocks(): FakeLockManager {
+    const requests: string[] = [];
+    let tail: Promise<unknown> = Promise.resolve();
+    const manager: FakeLockManager = {
+        requests,
+        request<T>(name: string, callback: () => Promise<T>): Promise<T> {
+            requests.push(name);
+            const run = tail.then(callback, callback);
+            tail = run.then(
+                () => undefined,
+                () => undefined
+            );
+            return run;
+        }
+    };
+    Object.defineProperty(navigator, "locks", { configurable: true, value: manager });
+    return manager;
 }
 
 describe("monthOfDate", () => {
@@ -112,7 +161,7 @@ describe("monthEmbedMarkdown", () => {
 });
 
 describe("listMonthDailyNotes", () => {
-    it("queries the month's daily-note attributes and returns documents sorted by date", async () => {
+    it("queries by attribute, filters the exact month and returns sorted unique days", async () => {
         fakeKernel({
             "/api/query/sql": (body) => {
                 const stmt = String(body.stmt);
@@ -132,6 +181,11 @@ describe("listMonthDailyNotes", () => {
                         hpath: "/daily note/2026/11/2026-11-30"
                     },
                     {
+                        id: "d1b",
+                        name: "custom-dailynote-20261201",
+                        hpath: "/daily note/2026/12/2026-12-01"
+                    },
+                    {
                         id: "d1",
                         name: "custom-dailynote-20261201",
                         hpath: "/daily note/2026/12/2026-12-01"
@@ -141,6 +195,12 @@ describe("listMonthDailyNotes", () => {
                         name: "custom-dailynote-202612xx",
                         hpath: "/daily note/2026/12/2026-12-xx"
                     },
+                    {
+                        id: "d7",
+                        name: "custom-dailynote-20261207",
+                        hpath: "/daily note/2026/12/2026-12-07"
+                    },
+                    // Duplicate SQL row for the same document.
                     {
                         id: "d7",
                         name: "custom-dailynote-20261207",
@@ -158,6 +218,20 @@ describe("listMonthDailyNotes", () => {
         expect(urls()).toEqual(["/api/query/sql"]);
     });
 
+    it("deduplicates the same document if SQL returns it under two dates", async () => {
+        fakeKernel({
+            "/api/query/sql": () =>
+                ok([
+                    { id: "d1", name: "custom-dailynote-20261205", hpath: "/d5" },
+                    { id: "d1", name: "custom-dailynote-20261201", hpath: "/d1" }
+                ])
+        });
+
+        expect(await listMonthDailyNotes("nb", MONTH)).toEqual([
+            { docId: "d1", date: "2026-12-01", hpath: "/d1" }
+        ]);
+    });
+
     it("rejects an invalid month before querying", async () => {
         fakeKernel({});
         await expect(listMonthDailyNotes("nb", "2026-13")).rejects.toThrow();
@@ -172,19 +246,40 @@ describe("ensureMonthNote", () => {
             "/api/filetree/getIDsByHPath": (body) => {
                 expect(body).toEqual({ notebook: "nb", path: MONTH_PATH });
                 return ok(["m1"]);
+            },
+            "/api/attr/getBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "m1" });
+                return ok({ "custom-todo-month-note": MONTH });
             }
         });
 
         expect(await ensureMonthNote("nb", MONTH)).toBe("m1");
         expect(urls()).toEqual([
             "/api/notebook/getNotebookConf",
-            "/api/filetree/getIDsByHPath"
+            "/api/filetree/getIDsByHPath",
+            "/api/attr/getBlockAttrs"
         ]);
         expect(callsTo("/api/filetree/createDocWithMd")).toHaveLength(0);
         expect(callsTo("/api/attr/setBlockAttrs")).toHaveLength(0);
     });
 
-    it("creates the document at the derived path and tags it with the month", async () => {
+    it("backfills the month attribute when reusing an untagged path document", async () => {
+        fakeKernel({
+            "/api/notebook/getNotebookConf": notebookConfRoute(),
+            "/api/filetree/getIDsByHPath": () => ok(["m1"]),
+            "/api/attr/getBlockAttrs": () => ok({}),
+            "/api/attr/setBlockAttrs": () => ok(null)
+        });
+
+        expect(await ensureMonthNote("nb", MONTH)).toBe("m1");
+        expect(callsTo("/api/attr/setBlockAttrs")[0].body).toEqual({
+            id: "m1",
+            attrs: { "custom-todo-month-note": MONTH }
+        });
+        expect(callsTo("/api/filetree/createDocWithMd")).toHaveLength(0);
+    });
+
+    it("creates the document at the derived path, tags it and records the shared marker", async () => {
         fakeKernel({
             "/api/notebook/getNotebookConf": notebookConfRoute(),
             "/api/filetree/getIDsByHPath": () => ok([]),
@@ -200,9 +295,10 @@ describe("ensureMonthNote", () => {
             id: "m2",
             attrs: { "custom-todo-month-note": MONTH }
         });
+        expect(localStorage.getItem(MARKER_KEY)).toBe("m2");
     });
 
-    it("does not create a duplicate on a repeat call after creation", async () => {
+    it("reuses the shared marker on repeated calls without another lookup", async () => {
         let created = false;
         fakeKernel({
             "/api/notebook/getNotebookConf": notebookConfRoute(),
@@ -211,16 +307,53 @@ describe("ensureMonthNote", () => {
                 created = true;
                 return ok("m2");
             },
-            "/api/attr/setBlockAttrs": () => ok(null)
+            "/api/attr/setBlockAttrs": () => ok(null),
+            "/api/attr/getBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "m2" });
+                return ok({});
+            }
         });
 
         expect(await ensureMonthNote("nb", MONTH)).toBe("m2");
         expect(await ensureMonthNote("nb", MONTH)).toBe("m2");
         expect(callsTo("/api/filetree/createDocWithMd")).toHaveLength(1);
-        expect(callsTo("/api/filetree/getIDsByHPath")).toHaveLength(2);
+        expect(callsTo("/api/filetree/getIDsByHPath")).toHaveLength(1);
+        expect(callsTo("/api/notebook/getNotebookConf")).toHaveLength(1);
+        expect(callsTo("/api/attr/getBlockAttrs")).toHaveLength(1);
     });
 
-    it("shares one create between concurrent calls for the same month", async () => {
+    it("returns a pre-existing marker after verifying the document", async () => {
+        localStorage.setItem(MARKER_KEY, "m9");
+        fakeKernel({
+            "/api/attr/getBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "m9" });
+                return ok({});
+            }
+        });
+
+        expect(await ensureMonthNote("nb", MONTH)).toBe("m9");
+        expect(urls()).toEqual(["/api/attr/getBlockAttrs"]);
+    });
+
+    it("clears a stale marker and creates the document", async () => {
+        localStorage.setItem(MARKER_KEY, "stale");
+        fakeKernel({
+            "/api/attr/getBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "stale" });
+                throw new Error("block not found");
+            },
+            "/api/notebook/getNotebookConf": notebookConfRoute(),
+            "/api/filetree/getIDsByHPath": () => ok([]),
+            "/api/filetree/createDocWithMd": () => ok("m3"),
+            "/api/attr/setBlockAttrs": () => ok(null)
+        });
+
+        expect(await ensureMonthNote("nb", MONTH)).toBe("m3");
+        expect(localStorage.getItem(MARKER_KEY)).toBe("m3");
+        expect(callsTo("/api/filetree/createDocWithMd")).toHaveLength(1);
+    });
+
+    it("shares one create between concurrent calls in one window", async () => {
         let created = false;
         let releaseLookup!: () => void;
         const lookupGate = new Promise<void>((resolve) => {
@@ -247,6 +380,30 @@ describe("ensureMonthNote", () => {
         expect(callsTo("/api/filetree/createDocWithMd")).toHaveLength(1);
     });
 
+    it("uses a named Web Lock across windows when the API is available", async () => {
+        const locks = mockLocks();
+        let created = false;
+        fakeKernel({
+            "/api/notebook/getNotebookConf": notebookConfRoute(),
+            "/api/filetree/getIDsByHPath": () => ok(created ? ["m2"] : []),
+            "/api/filetree/createDocWithMd": () => {
+                created = true;
+                return ok("m2");
+            },
+            "/api/attr/setBlockAttrs": () => ok(null),
+            "/api/attr/getBlockAttrs": () => ok({})
+        });
+
+        const first = ensureMonthNote("nb", MONTH);
+        const second = ensureMonthNote("nb", MONTH);
+        expect(await Promise.all([first, second])).toEqual(["m2", "m2"]);
+        expect(locks.requests).toEqual([
+            `daily-todo-month-ensure:nb:${MONTH}`,
+            `daily-todo-month-ensure:nb:${MONTH}`
+        ]);
+        expect(callsTo("/api/filetree/createDocWithMd")).toHaveLength(1);
+    });
+
     it("throws before creating anything when the notebook has no daily note path", async () => {
         fakeKernel({
             "/api/notebook/getNotebookConf": notebookConfRoute("   ")
@@ -259,7 +416,7 @@ describe("ensureMonthNote", () => {
 });
 
 describe("updateMonthNote", () => {
-    it("appends a tagged section heading, a heading per day, and whole-note embeds", async () => {
+    it("appends a tagged section heading, a heading per day, and tagged whole-note embeds", async () => {
         const appended: { id: string; markdown: string }[] = [];
         const attrCalls: { id: string; attrs: Record<string, string | null> }[] = [];
         const deleted: string[] = [];
@@ -277,10 +434,7 @@ describe("updateMonthNote", () => {
                         hpath: "/daily note/2026/12/2026-12-01"
                     }
                 ]),
-            "/api/block/getChildBlocks": (body) => {
-                expect(body).toEqual({ id: "m1" });
-                return ok([{ id: "user1", type: "p" }]);
-            },
+            "/api/block/getChildBlocks": childBlocksRoute("m1", [{ id: "user1", type: "p" }]),
             "/api/attr/getBlockAttrs": () => ok({}),
             "/api/block/appendBlock": appendRoute(appended),
             "/api/attr/setBlockAttrs": (body) => {
@@ -306,9 +460,21 @@ describe("updateMonthNote", () => {
         expect(attrCalls).toEqual([
             { id: "new1", attrs: { "custom-todo-month-section": MONTH } },
             { id: "new2", attrs: { "custom-todo-month-day": "2026-12-01" } },
-            { id: "new3", attrs: { "custom-todo-month-day": "2026-12-01" } },
+            {
+                id: "new3",
+                attrs: {
+                    "custom-todo-month-day": "2026-12-01",
+                    "custom-todo-month-doc": "d1"
+                }
+            },
             { id: "new4", attrs: { "custom-todo-month-day": "2026-12-02" } },
-            { id: "new5", attrs: { "custom-todo-month-day": "2026-12-02" } }
+            {
+                id: "new5",
+                attrs: {
+                    "custom-todo-month-day": "2026-12-02",
+                    "custom-todo-month-doc": "d2"
+                }
+            }
         ]);
         // No daily note is ever modified.
         expect(callsTo("/api/block/appendBlock").every((call) => call.body.parentID === "m1")).toBe(
@@ -341,12 +507,7 @@ describe("updateMonthNote", () => {
         expect(callsTo("/api/block/deleteBlock")).toHaveLength(0);
     });
 
-    it("skips all writes when the tagged day set and section are unchanged", async () => {
-        const childAttrs: Record<string, Record<string, string>> = {
-            sec: { "custom-todo-month-section": MONTH },
-            day: { "custom-todo-month-day": "2026-12-01" },
-            embed: { "custom-todo-month-day": "2026-12-01" }
-        };
+    it("skips all writes when the strict managed state matches", async () => {
         fakeKernel({
             "/api/query/sql": () =>
                 ok([
@@ -356,13 +517,19 @@ describe("updateMonthNote", () => {
                         hpath: "/daily note/2026/12/2026-12-01"
                     }
                 ]),
-            "/api/block/getChildBlocks": () =>
-                ok([
-                    { id: "sec", type: "h2" },
-                    { id: "day", type: "h3" },
-                    { id: "embed", type: "query_embed" }
-                ]),
-            "/api/attr/getBlockAttrs": (body) => ok(childAttrs[body.id] ?? {})
+            "/api/block/getChildBlocks": childBlocksRoute("m1", [
+                { id: "sec", type: "h" },
+                { id: "day", type: "h" },
+                { id: "embed", type: "query_embed" }
+            ]),
+            "/api/attr/getBlockAttrs": attrsRoute({
+                sec: { "custom-todo-month-section": MONTH },
+                day: { "custom-todo-month-day": "2026-12-01" },
+                embed: {
+                    "custom-todo-month-day": "2026-12-01",
+                    "custom-todo-month-doc": "d1"
+                }
+            })
         });
 
         expect(await updateMonthNote("nb", MONTH, "m1")).toBe("m1");
@@ -371,14 +538,188 @@ describe("updateMonthNote", () => {
         expect(callsTo("/api/attr/setBlockAttrs")).toHaveLength(0);
     });
 
+    it("skips all writes when an empty month is already rendered", async () => {
+        fakeKernel({
+            "/api/query/sql": () => ok([]),
+            "/api/block/getChildBlocks": childBlocksRoute("m1", [
+                { id: "sec", type: "h" },
+                { id: "empty", type: "p" }
+            ]),
+            "/api/attr/getBlockAttrs": attrsRoute({
+                sec: { "custom-todo-month-section": MONTH },
+                empty: { "custom-todo-month-section": MONTH }
+            })
+        });
+
+        expect(await updateMonthNote("nb", MONTH, "m1")).toBe("m1");
+        expect(callsTo("/api/block/deleteBlock")).toHaveLength(0);
+        expect(callsTo("/api/block/appendBlock")).toHaveLength(0);
+        expect(callsTo("/api/attr/setBlockAttrs")).toHaveLength(0);
+    });
+
+    it("rebuilds when an empty month gains its first daily note", async () => {
+        const deleted: string[] = [];
+        const appended: { id: string; markdown: string }[] = [];
+        fakeKernel({
+            "/api/query/sql": () =>
+                ok([
+                    {
+                        id: "d1",
+                        name: "custom-dailynote-20261201",
+                        hpath: "/daily note/2026/12/2026-12-01"
+                    }
+                ]),
+            "/api/block/getChildBlocks": childBlocksRoute("m1", [
+                { id: "sec", type: "h" },
+                { id: "empty", type: "p" }
+            ]),
+            "/api/attr/getBlockAttrs": attrsRoute({
+                sec: { "custom-todo-month-section": MONTH },
+                empty: { "custom-todo-month-section": MONTH }
+            }),
+            "/api/block/deleteBlock": (body) => {
+                deleted.push(body.id);
+                return ok(null);
+            },
+            "/api/block/appendBlock": appendRoute(appended),
+            "/api/attr/setBlockAttrs": () => ok(null)
+        });
+
+        expect(await updateMonthNote("nb", MONTH, "m1")).toBe("m1");
+        expect(deleted).toEqual(["sec", "empty"]);
+        expect(appended.map((entry) => entry.markdown)).toEqual([
+            `## ${t("monthNoteTitle")}`,
+            "### 2026-12-01",
+            monthEmbedMarkdown("d1")
+        ]);
+    });
+
+    it("rebuilds when the embed for a matching date is missing", async () => {
+        const appended: { id: string; markdown: string }[] = [];
+        const deleted: string[] = [];
+        fakeKernel({
+            "/api/query/sql": () =>
+                ok([
+                    {
+                        id: "d1",
+                        name: "custom-dailynote-20261201",
+                        hpath: "/daily note/2026/12/2026-12-01"
+                    }
+                ]),
+            "/api/block/getChildBlocks": childBlocksRoute("m1", [
+                { id: "sec", type: "h" },
+                { id: "day", type: "h" }
+            ]),
+            "/api/attr/getBlockAttrs": attrsRoute({
+                sec: { "custom-todo-month-section": MONTH },
+                day: { "custom-todo-month-day": "2026-12-01" }
+            }),
+            "/api/block/deleteBlock": (body) => {
+                deleted.push(body.id);
+                return ok(null);
+            },
+            "/api/block/appendBlock": appendRoute(appended),
+            "/api/attr/setBlockAttrs": () => ok(null)
+        });
+
+        expect(await updateMonthNote("nb", MONTH, "m1")).toBe("m1");
+        expect(deleted).toEqual(["sec", "day"]);
+        expect(appended.map((entry) => entry.markdown)).toEqual([
+            `## ${t("monthNoteTitle")}`,
+            "### 2026-12-01",
+            monthEmbedMarkdown("d1")
+        ]);
+    });
+
+    it("rebuilds when a daily note was recreated with a new document id on the same date", async () => {
+        const appended: { id: string; markdown: string }[] = [];
+        const deleted: string[] = [];
+        fakeKernel({
+            "/api/query/sql": () =>
+                ok([
+                    {
+                        id: "d1-new",
+                        name: "custom-dailynote-20261201",
+                        hpath: "/daily note/2026/12/2026-12-01"
+                    }
+                ]),
+            "/api/block/getChildBlocks": childBlocksRoute("m1", [
+                { id: "sec", type: "h" },
+                { id: "day", type: "h" },
+                { id: "embed", type: "query_embed" }
+            ]),
+            "/api/attr/getBlockAttrs": attrsRoute({
+                sec: { "custom-todo-month-section": MONTH },
+                day: { "custom-todo-month-day": "2026-12-01" },
+                embed: {
+                    "custom-todo-month-day": "2026-12-01",
+                    "custom-todo-month-doc": "d1-old"
+                }
+            }),
+            "/api/block/deleteBlock": (body) => {
+                deleted.push(body.id);
+                return ok(null);
+            },
+            "/api/block/appendBlock": appendRoute(appended),
+            "/api/attr/setBlockAttrs": () => ok(null)
+        });
+
+        expect(await updateMonthNote("nb", MONTH, "m1")).toBe("m1");
+        expect(deleted).toEqual(["sec", "day", "embed"]);
+        expect(appended.map((entry) => entry.markdown)).toEqual([
+            `## ${t("monthNoteTitle")}`,
+            "### 2026-12-01",
+            monthEmbedMarkdown("d1-new")
+        ]);
+    });
+
+    it("rebuilds when an extra tagged day block is present", async () => {
+        const deleted: string[] = [];
+        const appended: { id: string; markdown: string }[] = [];
+        fakeKernel({
+            "/api/query/sql": () =>
+                ok([
+                    {
+                        id: "d1",
+                        name: "custom-dailynote-20261201",
+                        hpath: "/daily note/2026/12/2026-12-01"
+                    }
+                ]),
+            "/api/block/getChildBlocks": childBlocksRoute("m1", [
+                { id: "sec", type: "h" },
+                { id: "day", type: "h" },
+                { id: "embed", type: "query_embed" },
+                { id: "stray", type: "h" }
+            ]),
+            "/api/attr/getBlockAttrs": attrsRoute({
+                sec: { "custom-todo-month-section": MONTH },
+                day: { "custom-todo-month-day": "2026-12-01" },
+                embed: {
+                    "custom-todo-month-day": "2026-12-01",
+                    "custom-todo-month-doc": "d1"
+                },
+                stray: { "custom-todo-month-day": "2026-12-02" }
+            }),
+            "/api/block/deleteBlock": (body) => {
+                deleted.push(body.id);
+                return ok(null);
+            },
+            "/api/block/appendBlock": appendRoute(appended),
+            "/api/attr/setBlockAttrs": () => ok(null)
+        });
+
+        expect(await updateMonthNote("nb", MONTH, "m1")).toBe("m1");
+        expect(deleted).toEqual(["sec", "day", "embed", "stray"]);
+        expect(appended.map((entry) => entry.markdown)).toEqual([
+            `## ${t("monthNoteTitle")}`,
+            "### 2026-12-01",
+            monthEmbedMarkdown("d1")
+        ]);
+    });
+
     it("rebuilds the managed section when the day set changes, leaving user blocks alone", async () => {
         const appended: { id: string; markdown: string }[] = [];
         const deleted: string[] = [];
-        const childAttrs: Record<string, Record<string, string>> = {
-            sec: { "custom-todo-month-section": MONTH },
-            day1: { "custom-todo-month-day": "2026-12-01" },
-            embed1: { "custom-todo-month-day": "2026-12-01" }
-        };
         fakeKernel({
             "/api/query/sql": () =>
                 ok([
@@ -393,14 +734,20 @@ describe("updateMonthNote", () => {
                         hpath: "/daily note/2026/12/2026-12-02"
                     }
                 ]),
-            "/api/block/getChildBlocks": () =>
-                ok([
-                    { id: "user1", type: "p" },
-                    { id: "sec", type: "h2" },
-                    { id: "day1", type: "h3" },
-                    { id: "embed1", type: "query_embed" }
-                ]),
-            "/api/attr/getBlockAttrs": (body) => ok(childAttrs[body.id] ?? {}),
+            "/api/block/getChildBlocks": childBlocksRoute("m1", [
+                { id: "user1", type: "p" },
+                { id: "sec", type: "h" },
+                { id: "day1", type: "h" },
+                { id: "embed1", type: "query_embed" }
+            ]),
+            "/api/attr/getBlockAttrs": attrsRoute({
+                sec: { "custom-todo-month-section": MONTH },
+                day1: { "custom-todo-month-day": "2026-12-01" },
+                embed1: {
+                    "custom-todo-month-day": "2026-12-01",
+                    "custom-todo-month-doc": "d1"
+                }
+            }),
             "/api/block/deleteBlock": (body) => {
                 deleted.push(body.id);
                 return ok(null);
@@ -423,10 +770,6 @@ describe("updateMonthNote", () => {
     it("rebuilds when the day set matches but the section marker is missing", async () => {
         const appended: { id: string; markdown: string }[] = [];
         const deleted: string[] = [];
-        const childAttrs: Record<string, Record<string, string>> = {
-            day1: { "custom-todo-month-day": "2026-12-01" },
-            embed1: { "custom-todo-month-day": "2026-12-01" }
-        };
         fakeKernel({
             "/api/query/sql": () =>
                 ok([
@@ -436,12 +779,17 @@ describe("updateMonthNote", () => {
                         hpath: "/daily note/2026/12/2026-12-01"
                     }
                 ]),
-            "/api/block/getChildBlocks": () =>
-                ok([
-                    { id: "day1", type: "h3" },
-                    { id: "embed1", type: "query_embed" }
-                ]),
-            "/api/attr/getBlockAttrs": (body) => ok(childAttrs[body.id] ?? {}),
+            "/api/block/getChildBlocks": childBlocksRoute("m1", [
+                { id: "day1", type: "h" },
+                { id: "embed1", type: "query_embed" }
+            ]),
+            "/api/attr/getBlockAttrs": attrsRoute({
+                day1: { "custom-todo-month-day": "2026-12-01" },
+                embed1: {
+                    "custom-todo-month-day": "2026-12-01",
+                    "custom-todo-month-doc": "d1"
+                }
+            }),
             "/api/block/deleteBlock": (body) => {
                 deleted.push(body.id);
                 return ok(null);
@@ -459,7 +807,119 @@ describe("updateMonthNote", () => {
         ]);
     });
 
-    it("serializes concurrent updates for the same month", async () => {
+    it("preserves untagged children nested under a managed block before deleting it", async () => {
+        const appended: { id: string; markdown: string }[] = [];
+        const events: string[] = [];
+        const deleted: string[] = [];
+        fakeKernel({
+            "/api/query/sql": () =>
+                ok([
+                    {
+                        id: "d1",
+                        name: "custom-dailynote-20261201",
+                        hpath: "/daily note/2026/12/2026-12-01"
+                    },
+                    {
+                        id: "d2",
+                        name: "custom-dailynote-20261202",
+                        hpath: "/daily note/2026/12/2026-12-02"
+                    }
+                ]),
+            "/api/block/getChildBlocks": childBlocksRoute(
+                "m1",
+                [
+                    { id: "sec", type: "h" },
+                    { id: "day", type: "h" },
+                    { id: "embed", type: "query_embed" }
+                ],
+                { sec: [{ id: "userChild", type: "p" }] }
+            ),
+            "/api/attr/getBlockAttrs": attrsRoute({
+                sec: { "custom-todo-month-section": MONTH },
+                day: { "custom-todo-month-day": "2026-12-01" },
+                embed: {
+                    "custom-todo-month-day": "2026-12-01",
+                    "custom-todo-month-doc": "d1"
+                }
+            }),
+            "/api/block/moveBlock": (body) => {
+                events.push(`move:${body.id}`);
+                expect(body.parentID).toBe("m1");
+                return ok(null);
+            },
+            "/api/block/deleteBlock": (body) => {
+                events.push(`delete:${body.id}`);
+                deleted.push(body.id);
+                return ok(null);
+            },
+            "/api/block/appendBlock": appendRoute(appended),
+            "/api/attr/setBlockAttrs": () => ok(null)
+        });
+
+        expect(await updateMonthNote("nb", MONTH, "m1")).toBe("m1");
+        expect(events).toEqual([
+            "move:userChild",
+            "delete:sec",
+            "delete:day",
+            "delete:embed"
+        ]);
+        expect(deleted).not.toContain("userChild");
+    });
+
+    it("aborts before deleting anything when a user child cannot be moved", async () => {
+        const appended: { id: string; markdown: string }[] = [];
+        fakeKernel({
+            "/api/query/sql": () =>
+                ok([
+                    {
+                        id: "d1",
+                        name: "custom-dailynote-20261201",
+                        hpath: "/daily note/2026/12/2026-12-01"
+                    }
+                ]),
+            "/api/block/getChildBlocks": childBlocksRoute(
+                "m1",
+                [{ id: "sec", type: "h" }],
+                { sec: [{ id: "userChild", type: "p" }] }
+            ),
+            "/api/attr/getBlockAttrs": attrsRoute({
+                sec: { "custom-todo-month-section": MONTH }
+            }),
+            "/api/block/moveBlock": () => {
+                throw new Error("move rejected");
+            },
+            "/api/block/deleteBlock": () => ok(null),
+            "/api/block/appendBlock": appendRoute(appended),
+            "/api/attr/setBlockAttrs": () => ok(null)
+        });
+
+        await expect(updateMonthNote("nb", MONTH, "m1")).rejects.toThrow(
+            /failed to preserve child userChild/
+        );
+        expect(callsTo("/api/block/deleteBlock")).toHaveLength(0);
+        expect(callsTo("/api/block/appendBlock")).toHaveLength(0);
+    });
+
+    it("ensures the monthly note first when no document id is supplied", async () => {
+        const appended: { id: string; markdown: string }[] = [];
+        fakeKernel({
+            "/api/notebook/getNotebookConf": notebookConfRoute(),
+            "/api/filetree/getIDsByHPath": () => ok(["m1"]),
+            "/api/attr/getBlockAttrs": (body) =>
+                body.id === "m1" ? ok({ "custom-todo-month-note": MONTH }) : ok({}),
+            "/api/query/sql": () => ok([]),
+            "/api/block/getChildBlocks": () => ok([]),
+            "/api/block/appendBlock": appendRoute(appended),
+            "/api/attr/setBlockAttrs": () => ok(null)
+        });
+
+        expect(await updateMonthNote("nb", MONTH)).toBe("m1");
+        expect(callsTo("/api/block/appendBlock").every((call) => call.body.parentID === "m1")).toBe(
+            true
+        );
+    });
+
+    it("serializes concurrent updates in one window without the lock API", async () => {
         const appended: { id: string; markdown: string }[] = [];
         let sqlCalls = 0;
         let firstQuery = true;
@@ -491,26 +951,22 @@ describe("updateMonthNote", () => {
         expect(sqlCalls).toBe(2);
     });
 
-    it("ensures the monthly note first when no document id is supplied", async () => {
-        const appended: { id: string; markdown: string }[] = [];
+    it("uses a named Web Lock for updates when the API is available", async () => {
+        const locks = mockLocks();
         fakeKernel({
-            "/api/notebook/getNotebookConf": notebookConfRoute(),
-            "/api/filetree/getIDsByHPath": () => ok(["m1"]),
             "/api/query/sql": () => ok([]),
             "/api/block/getChildBlocks": () => ok([]),
-            "/api/block/appendBlock": appendRoute(appended),
+            "/api/block/appendBlock": appendRoute([]),
             "/api/attr/setBlockAttrs": () => ok(null)
         });
 
-        expect(await updateMonthNote("nb", MONTH)).toBe("m1");
-        expect(callsTo("/api/block/appendBlock").every((call) => call.body.parentID === "m1")).toBe(
-            true
-        );
+        expect(await updateMonthNote("nb", MONTH, "m1")).toBe("m1");
+        expect(locks.requests).toEqual([`daily-todo-month-update:nb:${MONTH}`]);
     });
 });
 
 describe("getMonthNoteInfo", () => {
-    it("returns the month stored in the document attributes", async () => {
+    it("returns the month stored in the document attributes without reading the hpath", async () => {
         fakeKernel({
             "/api/attr/getBlockAttrs": (body) => {
                 expect(body).toEqual({ id: "m1" });
@@ -518,75 +974,93 @@ describe("getMonthNoteInfo", () => {
             }
         });
 
-        expect(await getMonthNoteInfo(makeProtyle("m1", "/elsewhere/whatever"), "nb")).toEqual({
+        expect(await getMonthNoteInfo(makeProtyle("m1"), "nb")).toEqual({
             docId: "m1",
             month: MONTH
         });
         expect(urls()).toEqual(["/api/attr/getBlockAttrs"]);
     });
 
-    it("falls back to a path equal to the derived monthly note path", async () => {
+    it("resolves the hpath by id and ignores the storage path in protyle.path", async () => {
         fakeKernel({
             "/api/attr/getBlockAttrs": () => ok({}),
+            "/api/filetree/getHPathByID": (body) => {
+                expect(body).toEqual({ id: "m1" });
+                return ok(MONTH_PATH);
+            },
             "/api/notebook/getNotebookConf": notebookConfRoute()
         });
 
-        expect(await getMonthNoteInfo(makeProtyle("m1", MONTH_PATH), "nb")).toEqual({
+        expect(await getMonthNoteInfo(makeProtyle("m1", STORAGE_PATH), "nb")).toEqual({
+            docId: "m1",
+            month: MONTH
+        });
+        expect(urls()).toEqual([
+            "/api/attr/getBlockAttrs",
+            "/api/filetree/getHPathByID",
+            "/api/notebook/getNotebookConf"
+        ]);
+    });
+
+    it("normalizes a trailing slash in the returned hpath", async () => {
+        fakeKernel({
+            "/api/attr/getBlockAttrs": () => ok({}),
+            "/api/filetree/getHPathByID": () => ok(`${MONTH_PATH}/`),
+            "/api/notebook/getNotebookConf": notebookConfRoute()
+        });
+
+        expect(await getMonthNoteInfo(makeProtyle("m1"), "nb")).toEqual({
             docId: "m1",
             month: MONTH
         });
     });
 
-    it("accepts a protyle path carrying the .sy document suffix", async () => {
+    it("returns null when the hpath basename is not a month", async () => {
         fakeKernel({
             "/api/attr/getBlockAttrs": () => ok({}),
-            "/api/notebook/getNotebookConf": notebookConfRoute()
+            "/api/filetree/getHPathByID": () => ok("/daily note/2026/12/2026-12-07")
         });
 
-        expect(await getMonthNoteInfo(makeProtyle("m1", `${MONTH_PATH}.sy`), "nb")).toEqual({
-            docId: "m1",
-            month: MONTH
-        });
-    });
-
-    it("returns null when the path basename is not a month", async () => {
-        fakeKernel({
-            "/api/attr/getBlockAttrs": () => ok({})
-        });
-
-        expect(
-            await getMonthNoteInfo(makeProtyle("d1", "/daily note/2026/12/2026-12-07"), "nb")
-        ).toBeNull();
+        expect(await getMonthNoteInfo(makeProtyle("d1"), "nb")).toBeNull();
         expect(callsTo("/api/notebook/getNotebookConf")).toHaveLength(0);
     });
 
-    it("returns null when the path does not match the derived monthly path", async () => {
+    it("returns null when the hpath does not match the derived monthly path", async () => {
         fakeKernel({
             "/api/attr/getBlockAttrs": () => ok({}),
+            "/api/filetree/getHPathByID": () => ok("/daily note/2026/12/2026-11"),
             "/api/notebook/getNotebookConf": notebookConfRoute()
         });
 
-        expect(
-            await getMonthNoteInfo(makeProtyle("m1", "/daily note/2026/12/2026-11"), "nb")
-        ).toBeNull();
+        expect(await getMonthNoteInfo(makeProtyle("m1"), "nb")).toBeNull();
     });
 
-    it("ignores an invalid month attribute and falls back to the path", async () => {
+    it("ignores an invalid month attribute and falls back to the hpath", async () => {
         fakeKernel({
             "/api/attr/getBlockAttrs": () => ok({ "custom-todo-month-note": "2026-13" }),
+            "/api/filetree/getHPathByID": () => ok(MONTH_PATH),
             "/api/notebook/getNotebookConf": notebookConfRoute()
         });
 
-        expect(await getMonthNoteInfo(makeProtyle("m1", MONTH_PATH), "nb")).toEqual({
+        expect(await getMonthNoteInfo(makeProtyle("m1"), "nb")).toEqual({
             docId: "m1",
             month: MONTH
         });
+    });
+
+    it("returns null when the hpath API yields no path", async () => {
+        fakeKernel({
+            "/api/attr/getBlockAttrs": () => ok({}),
+            "/api/filetree/getHPathByID": () => ok(null)
+        });
+
+        expect(await getMonthNoteInfo(makeProtyle("m1"), "nb")).toBeNull();
     });
 
     it("returns null without kernel calls when the document id is missing", async () => {
         fakeKernel({});
 
-        expect(await getMonthNoteInfo(makeProtyle(null, MONTH_PATH), "nb")).toBeNull();
+        expect(await getMonthNoteInfo(makeProtyle(null), "nb")).toBeNull();
         expect(calls).toHaveLength(0);
     });
 });
