@@ -11,6 +11,7 @@ import {
     detachTask,
     setTaskDates,
     setTaskPriority,
+    setTaskProgress,
     setTaskStatus,
     updateTaskTitle,
     type CreateTaskInput
@@ -254,44 +255,267 @@ describe("updateTaskTitle", () => {
 });
 
 describe("setTaskStatus", () => {
-    it("writes the status attribute before checking the box", async () => {
-        fakeKernel({
+    /** Routes for a move to today's daily note; setBlockAttrs bodies are recorded. */
+    function moveToTodayRoutes(docId = "dToday"): Record<string, (body: any) => any> {
+        return {
+            "/api/query/sql": () => ok([]),
+            "/api/filetree/createDailyNote": (body) => {
+                expect(body).toEqual({ notebook: "nb" });
+                return ok({ id: docId });
+            },
             "/api/attr/setBlockAttrs": (body) => {
-                expect(body).toEqual({ id: "t1", attrs: { "custom-todo-status": "done" } });
+                if (body.id === "t1" || body.id === "newId") {
+                    return ok(null);
+                }
+                expect(body).toEqual({ id: docId, attrs: { "custom-dailynote-20261207": "20261207" } });
                 return ok(null);
             },
+            "/api/block/updateTaskListItemMarker": (body) => {
+                expect(body).toEqual({ id: "newId", marker: "x" });
+                return ok(null);
+            }
+        };
+    }
+
+    it("sets end=today, progress 100 and the marker for a task starting today", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": () => ok(null),
             "/api/block/updateTaskListItemMarker": (body) => {
                 expect(body).toEqual({ id: "t1", marker: "x" });
                 return ok(null);
             }
         });
 
-        const updated = await setTaskStatus(TASK, "done");
+        const updated = await setTaskStatus(TASK, "done", "nb", NOW);
 
-        expect(updated.status).toBe("done");
-        expect(updated.marker).toBe("x");
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
+            { id: "t1", attrs: { "custom-todo-end": TODAY } },
+            { id: "t1", attrs: { "custom-todo-status": "done", "custom-todo-progress": "100" } }
+        ]);
+        expect(callsTo("/api/block/updateTaskListItemMarker").map((call) => call.body)).toEqual([
+            { id: "t1", marker: "x" }
+        ]);
+        expect(updated).toEqual({
+            ...TASK,
+            end: TODAY,
+            status: "done",
+            progress: 100,
+            marker: "x"
+        });
+        expect(callsTo("/api/filetree/createDailyNote")).toHaveLength(0);
+    });
+
+    it("does not rewrite an end date that already equals today", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": () => ok(null),
+            "/api/block/updateTaskListItemMarker": (body) => {
+                expect(body).toEqual({ id: "t1", marker: "x" });
+                return ok(null);
+            }
+        });
+
+        const todayEnd = { ...TASK, end: TODAY };
+        const updated = await setTaskStatus(todayEnd, "done", "nb", NOW);
+
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
+            { id: "t1", attrs: { "custom-todo-status": "done", "custom-todo-progress": "100" } }
+        ]);
+        expect(updated).toEqual({ ...todayEnd, status: "done", progress: 100, marker: "x" });
+    });
+
+    it("moves a future start to today's note before completing it", async () => {
+        const moveMock = vi.mocked(moveTaskBlock);
+        moveMock.mockResolvedValue({ strategy: "rebuild", taskId: "newId" });
+
+        fakeKernel(moveToTodayRoutes());
+
+        const future: Task = {
+            ...TASK,
+            start: "2026-12-10",
+            docDate: "2026-12-10",
+            end: "",
+            status: "todo"
+        };
+
+        const updated = await setTaskStatus(future, "done", "nb", NOW);
+
+        expect(moveMock).toHaveBeenCalledTimes(1);
+        expect(moveMock).toHaveBeenCalledWith(future, "dToday", TODAY);
+        expect(callsTo("/api/filetree/createDailyNote")).toHaveLength(1);
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
+            { id: "dToday", attrs: { "custom-dailynote-20261207": "20261207" } },
+            { id: "newId", attrs: { "custom-todo-start": TODAY, "custom-todo-end": TODAY } },
+            { id: "newId", attrs: { "custom-todo-status": "done", "custom-todo-progress": "100" } }
+        ]);
+        expect(callsTo("/api/block/updateTaskListItemMarker").map((call) => call.body)).toEqual([
+            { id: "newId", marker: "x" }
+        ]);
         expect(urls()).toEqual([
+            "/api/query/sql",
+            "/api/filetree/createDailyNote",
+            "/api/attr/setBlockAttrs",
+            "/api/attr/setBlockAttrs",
             "/api/attr/setBlockAttrs",
             "/api/block/updateTaskListItemMarker"
         ]);
+        expect(updated).toEqual({
+            ...future,
+            id: "newId",
+            docId: "dToday",
+            docDate: TODAY,
+            start: TODAY,
+            end: TODAY,
+            status: "done",
+            progress: 100,
+            marker: "x"
+        });
     });
 
-    it("unchecks the box when moving a done task back to doing", async () => {
+    it("moves a future start to today when starting; an empty end stays empty", async () => {
+        const moveMock = vi.mocked(moveTaskBlock);
+        moveMock.mockResolvedValue({ strategy: "rebuild", taskId: "newId" });
+
+        fakeKernel(moveToTodayRoutes());
+
+        const future: Task = {
+            ...TASK,
+            start: "2026-12-10",
+            docDate: "2026-12-10",
+            end: "",
+            status: "todo",
+            progress: 0
+        };
+
+        const updated = await setTaskStatus(future, "doing", "nb", NOW);
+
+        expect(moveMock).toHaveBeenCalledWith(future, "dToday", TODAY);
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
+            { id: "dToday", attrs: { "custom-dailynote-20261207": "20261207" } },
+            { id: "newId", attrs: { "custom-todo-start": TODAY, "custom-todo-end": null } },
+            { id: "newId", attrs: { "custom-todo-status": "doing" } }
+        ]);
+        expect(callsTo("/api/block/updateTaskListItemMarker")).toHaveLength(0);
+        expect(updated).toEqual({
+            ...future,
+            id: "newId",
+            docId: "dToday",
+            docDate: TODAY,
+            start: TODAY,
+            status: "doing"
+        });
+    });
+
+    it("replaces a doing end date that is already before today", async () => {
+        const moveMock = vi.mocked(moveTaskBlock);
+        moveMock.mockResolvedValue({ strategy: "rebuild", taskId: "newId" });
+
+        fakeKernel(moveToTodayRoutes());
+
+        const future: Task = {
+            ...TASK,
+            start: "2026-12-10",
+            docDate: "2026-12-10",
+            end: "2026-12-05",
+            status: "todo"
+        };
+
+        const updated = await setTaskStatus(future, "doing", "nb", NOW);
+
+        expect(moveMock).toHaveBeenCalledWith(future, "dToday", TODAY);
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
+            { id: "dToday", attrs: { "custom-dailynote-20261207": "20261207" } },
+            { id: "newId", attrs: { "custom-todo-start": TODAY, "custom-todo-end": TODAY } },
+            { id: "newId", attrs: { "custom-todo-status": "doing" } }
+        ]);
+        expect(callsTo("/api/block/updateTaskListItemMarker")).toHaveLength(0);
+        expect(updated.end).toBe(TODAY);
+        expect(updated.start).toBe(TODAY);
+        expect(updated.status).toBe("doing");
+    });
+
+    it("keeps dates and progress when a task starting today moves to doing", async () => {
         fakeKernel({
-            "/api/attr/setBlockAttrs": (body) => {
-                expect(body).toEqual({ id: "t1", attrs: { "custom-todo-status": "doing" } });
-                return ok(null);
-            },
+            "/api/attr/setBlockAttrs": () => ok(null)
+        });
+
+        const task: Task = { ...TASK, status: "todo", progress: 35 };
+        const updated = await setTaskStatus(task, "doing", "nb", NOW);
+
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
+            { id: "t1", attrs: { "custom-todo-status": "doing" } }
+        ]);
+        expect(callsTo("/api/block/updateTaskListItemMarker")).toHaveLength(0);
+        expect(updated).toEqual({ ...task, status: "doing" });
+    });
+
+    it("resets progress to 0 for todo without touching dates", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": () => ok(null),
             "/api/block/updateTaskListItemMarker": (body) => {
                 expect(body).toEqual({ id: "t1", marker: " " });
                 return ok(null);
             }
         });
 
-        const updated = await setTaskStatus({ ...TASK, status: "done", marker: "x" }, "doing");
+        const task: Task = { ...TASK, status: "doing", marker: "x", progress: 42 };
+        const updated = await setTaskStatus(task, "todo", "nb", NOW);
 
-        expect(updated.status).toBe("doing");
-        expect(updated.marker).toBe(" ");
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
+            { id: "t1", attrs: { "custom-todo-status": "todo", "custom-todo-progress": "0" } }
+        ]);
+        expect(callsTo("/api/block/updateTaskListItemMarker").map((call) => call.body)).toEqual([
+            { id: "t1", marker: " " }
+        ]);
+        expect(updated).toEqual({
+            ...task,
+            end: TASK.end,
+            status: "todo",
+            progress: 0,
+            marker: " "
+        });
+    });
+
+    it("keeps progress and dates for cancelled without writing a marker", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": () => ok(null)
+        });
+
+        const task: Task = { ...TASK, status: "doing", progress: 64 };
+        const updated = await setTaskStatus(task, "cancelled", "nb", NOW);
+
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
+            { id: "t1", attrs: { "custom-todo-status": "cancelled" } }
+        ]);
+        expect(callsTo("/api/block/updateTaskListItemMarker")).toHaveLength(0);
+        expect(updated).toEqual({ ...task, status: "cancelled" });
+    });
+
+    it("reopens a done task to doing without moving or touching dates", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": () => ok(null),
+            "/api/block/updateTaskListItemMarker": (body) => {
+                expect(body).toEqual({ id: "t1", marker: " " });
+                return ok(null);
+            }
+        });
+
+        const task: Task = {
+            ...TASK,
+            status: "done",
+            marker: "x",
+            end: "2026-12-20",
+            progress: 100
+        };
+        const updated = await setTaskStatus(task, "doing", "nb", NOW);
+
+        expect(callsTo("/api/filetree/createDailyNote")).toHaveLength(0);
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
+            { id: "t1", attrs: { "custom-todo-status": "doing" } }
+        ]);
+        expect(callsTo("/api/block/updateTaskListItemMarker").map((call) => call.body)).toEqual([
+            { id: "t1", marker: " " }
+        ]);
+        expect(updated).toEqual({ ...task, status: "doing", marker: " " });
     });
 
     it("does not rewrite an already-correct marker", async () => {
@@ -299,11 +523,53 @@ describe("setTaskStatus", () => {
             "/api/attr/setBlockAttrs": () => ok(null)
         });
 
-        const updated = await setTaskStatus(TASK, "doing");
+        const updated = await setTaskStatus(TASK, "doing", "nb", NOW);
 
         expect(updated.status).toBe("doing");
         expect(updated.marker).toBe(" ");
         expect(callsTo("/api/block/updateTaskListItemMarker")).toHaveLength(0);
+    });
+});
+
+describe("setTaskProgress", () => {
+    it.each([
+        [45.6, "46", 46],
+        [-5, "0", 0],
+        [150, "100", 100],
+        [100, "100", 100],
+        [0, "0", 0]
+    ])("rounds and clamps %d to %s", async (input, written, expected) => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({
+                    id: "t1",
+                    attrs: { "custom-todo-progress": written }
+                });
+                return ok(null);
+            }
+        });
+
+        const updated = await setTaskProgress(TASK, input);
+
+        expect(urls()).toEqual(["/api/attr/setBlockAttrs"]);
+        expect(updated).toEqual({ ...TASK, progress: expected });
+    });
+
+    it("forces 100 for a done task even when a lower value is passed", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({
+                    id: "t1",
+                    attrs: { "custom-todo-progress": "100" }
+                });
+                return ok(null);
+            }
+        });
+
+        const done: Task = { ...TASK, status: "done", progress: 100 };
+        const updated = await setTaskProgress(done, 40);
+
+        expect(updated).toEqual({ ...done, progress: 100 });
     });
 });
 

@@ -128,7 +128,15 @@
             return;
         }
         try {
-            const updated = await setTaskStatus(task, status);
+            const updated = await setTaskStatus(task, status, notebook);
+            if (updated.id !== task.id) {
+                // An early start/complete moves the task and may rebuild it
+                // under a new block id; drop the old optimistic entry.
+                removeTask(task.id);
+                if (selectedTaskId === task.id) {
+                    selectedTaskId = updated.id;
+                }
+            }
             applyTask(updated);
             scheduleRefresh(notebook, 3500);
         } catch (err) {

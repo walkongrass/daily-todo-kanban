@@ -22,7 +22,7 @@ import { DEFAULT_SETTINGS, loadSettings, saveSettings, settingsStore } from "@/m
 import type { Settings } from "@/model/settings";
 import { adoptTask, adoptUnmanagedInDoc, setTaskStatus } from "@/model/taskActions";
 import { getDailyNoteInfo, injectStrip, removeAllStrips, removeStrip } from "@/strip";
-import { applyTask, refreshTasks, scheduleRefresh, taskState } from "@/stores/taskStore";
+import { applyTask, refreshTasks, removeTask, scheduleRefresh, taskState } from "@/stores/taskStore";
 import KanbanTab from "@/ui/KanbanTab.svelte";
 
 const TAB_TYPE = "todoKanban";
@@ -275,12 +275,18 @@ export default class DailyTodoPlugin extends Plugin {
         if (!task) {
             return;
         }
+        const notebook = get(settingsStore).dailyNoteNotebook;
         try {
-            const updated = await setTaskStatus(task, done ? "done" : "todo");
+            const updated = await setTaskStatus(task, done ? "done" : "todo", notebook);
+            if (updated.id !== task.id) {
+                // An early complete moves the task to today's note and may
+                // rebuild it under a new block id.
+                removeTask(task.id);
+            }
             applyTask(updated);
             // R22: SQL cannot see the write yet; reconcile after the index
             // catches up instead of immediately re-reading stale data.
-            scheduleRefresh(get(settingsStore).dailyNoteNotebook, 3500);
+            scheduleRefresh(notebook, 3500);
         } catch (error) {
             showMessage(`${t("statusChangeFailed")}: ${String(error)}`, 5000, "error");
         }

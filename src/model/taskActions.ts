@@ -129,16 +129,68 @@ export async function updateTaskTitle(task: Task, title: string): Promise<Task> 
 }
 
 /**
- * Writes the four-state status, then projects it onto the document checkbox.
- * An already-correct marker is not rewritten (the attribute still is).
+ * Rounds a manual progress value to an integer clamped to 0-100 and writes it.
+ * A done task always reports 100: completion is binary, so a lower manual
+ * value must never make a completed task look unfinished.
  */
-export async function setTaskStatus(task: Task, status: TaskStatus): Promise<Task> {
-    await setBlockAttrs(task.id, { "custom-todo-status": status });
-    const marker = statusToMarker(status);
-    if (task.marker !== marker) {
-        await setTaskMarker(task.id, marker);
+export async function setTaskProgress(task: Task, progress: number): Promise<Task> {
+    const value =
+        task.status === "done" ? 100 : Math.min(100, Math.max(0, Math.round(progress)));
+    await setBlockAttrs(task.id, { "custom-todo-progress": String(value) });
+    return { ...task, progress: value };
+}
+
+/**
+ * Writes the four-state status and applies the "actual occurrence" date rules:
+ * completing ends the task today, and starting or completing a task planned
+ * for the future first moves it to today's daily note. `setTaskDates` may
+ * rebuild the block under a new id, so status/progress/marker are written
+ * against the resulting task. An already-correct marker is not rewritten.
+ */
+export async function setTaskStatus(
+    task: Task,
+    status: TaskStatus,
+    notebook: string,
+    now?: Date
+): Promise<Task> {
+    const today = todayStr(now);
+    const movesToToday =
+        (status === "doing" || status === "done") && compareDates(task.start, today) > 0;
+    const start: DateStr = movesToToday ? today : task.start;
+    let end: DateStr | "" = task.end;
+    if (status === "done") {
+        end = today;
+    } else if (
+        status === "doing" &&
+        movesToToday &&
+        end !== "" &&
+        compareDates(end, today) < 0
+    ) {
+        end = today;
     }
-    return { ...task, status, marker };
+
+    let updated = task;
+    if (movesToToday) {
+        updated = await setTaskDates(task, start, end, notebook, now);
+    } else if (end !== task.end) {
+        await setBlockAttrs(task.id, { "custom-todo-end": end || null });
+        updated = { ...task, end };
+    }
+
+    const attrs: Record<string, string> = { "custom-todo-status": status };
+    if (status === "done") {
+        attrs["custom-todo-progress"] = "100";
+    } else if (status === "todo") {
+        attrs["custom-todo-progress"] = "0";
+    }
+    await setBlockAttrs(updated.id, attrs);
+
+    const progress = status === "done" ? 100 : status === "todo" ? 0 : task.progress;
+    const marker = statusToMarker(status);
+    if (updated.marker !== marker) {
+        await setTaskMarker(updated.id, marker);
+    }
+    return { ...updated, status, progress, marker };
 }
 
 /**
