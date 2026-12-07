@@ -1,7 +1,7 @@
 {
   "name": "siyuan-plugin-daily-todo",
-  "author": "TODO",
-  "url": "https://github.com/TODO/siyuan-plugin-daily-todo",
+  "author": "walkongrass",
+  "url": "https://github.com/walkongrass/daily-todo-kanban",
   "version": "0.1.0",
   "minAppVersion": "3.8.3",
   "kernels": ["windows", "linux", "darwin", "docker"],
