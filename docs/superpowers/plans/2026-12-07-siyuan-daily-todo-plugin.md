@@ -191,6 +191,7 @@ dev/
 package.zip
 .DS_Store
 *.log
+*.swp
 ```
 
 写 `package.json`（版本按样板；`pnpm add -D` 补齐测试依赖时可更新版本）：
@@ -1116,9 +1117,9 @@ git commit -m "feat: load managed tasks with validation and repairs" -m "Co-Auth
 4. 非今天缺失：`getNotebookConf` 返回默认模板；`getIDsByHPath` 返回 `[]`；`createDocWithMd` 返回 `"d2"`；最后 `setBlockAttrs("d2", {"custom-dailynote-20261209":"20261209"})`。
 5. 非今天但 hPath 已存在：`getIDsByHPath` 返回 `["d3"]`；不调用 `createDocWithMd`；仍然补属性。
 6. 非今天的查重必须在 `createDocWithMd` 之前：第二次 `ensureDailyNote` 命中属性/`getIDsByHPath` 后不再调用 `createDocWithMd`（该 API 非幂等）。
-6. `dailyNoteSavePath` 为空 → 抛 `DailyNoteConfigError`。
-7. 模板含 `{{now | WeekdayCN}}` → 抛 `UnsupportedTemplateError`（从 dates 透传）。
-8. `getDailyNoteDate("d1")` 从 `getBlockAttrs` 的 `custom-dailynote-*` 解析；`getDocBox` 用 SQL 返回 box；`listNotebooksWithDailyNotes` 过滤出有路径的笔记本。
+7. `dailyNoteSavePath` 为空 → 抛 `DailyNoteConfigError`。
+8. 模板含 `{{now | WeekdayCN}}` → 抛 `UnsupportedTemplateError`（从 dates 透传）。
+9. `getDailyNoteDate("d1")` 从 `getBlockAttrs` 的 `custom-dailynote-*` 解析；`getDocBox` 用 SQL 返回 box；`listNotebooksWithDailyNotes` 过滤出有路径的笔记本。
 
 - [ ] **Step 2: 运行并确认失败**
 
