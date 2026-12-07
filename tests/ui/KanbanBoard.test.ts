@@ -113,6 +113,21 @@ describe("KanbanBoard", () => {
         expect(onOpenDetail).toHaveBeenCalledWith("t1");
     });
 
+    it("opens the detail when the click lands on a nested card element", async () => {
+        const onOpenDetail = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "todo", "写周报", { description: "描述" })]),
+                onOpenDetail
+            }
+        });
+
+        // The nested description/progress testids also start with `task-`, so
+        // card delegation must still resolve the enclosing card id.
+        await fireEvent.click(getByTestId("task-description-t1"));
+        expect(onOpenDetail).toHaveBeenCalledWith("t1");
+    });
+
     it("shows a setup banner when no notebook is configured", async () => {
         const onOpenSettings = vi.fn();
         const { getByTestId, getByText } = render(KanbanBoard, {
@@ -229,9 +244,40 @@ describe("KanbanBoard", () => {
             ])
         });
         const ids = Array.from(
-            getByTestId("column-todo").querySelectorAll('[data-testid^="task-"]')
+            getByTestId("column-todo").querySelectorAll(".task-card")
         ).map((element) => element.getAttribute("data-testid"));
         expect(ids).toEqual(["task-high", "task-mid", "task-low"]);
+    });
+
+    it("renders a description snippet only when the description is non-empty", () => {
+        const { getByTestId, queryByTestId } = render(KanbanBoard, {
+            props: baseProps([
+                task("with-desc", "todo", "有描述", { description: "第一行\n第二行" }),
+                task("no-desc", "todo", "无描述")
+            ])
+        });
+
+        const snippet = getByTestId("task-description-with-desc");
+        expect(snippet.textContent).toContain("第一行");
+        expect(snippet.textContent).toContain("第二行");
+        expect(queryByTestId("task-description-no-desc")).toBeNull();
+    });
+
+    it("shows the progress percentage and fills the progress bar", () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([
+                task("t1", "doing", "写周报", { progress: 45 }),
+                task("t2", "todo", "评审", { progress: 0 })
+            ])
+        });
+
+        const progress = getByTestId("task-progress-t1");
+        expect(progress.textContent).toContain("45%");
+        expect(progress.getAttribute("aria-valuenow")).toBe("45");
+        expect(
+            (progress.querySelector(".task-card-progress-fill") as HTMLElement).style.width
+        ).toBe("45%");
+        expect(getByTestId("task-progress-t2").textContent).toContain("0%");
     });
 
     it("renders card details: priority bar, date range, log count and source date", () => {

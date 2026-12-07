@@ -28,6 +28,7 @@ describe("CreateTaskDialog", () => {
         const { getByTestId } = render(CreateTaskDialog, { props: baseProps() });
 
         expect(getByTestId("title-input")).toBeTruthy();
+        expect(getByTestId("description-input")).toBeTruthy();
         expect((getByTestId("start-input") as HTMLInputElement).value).toBe("2026-12-07");
         expect((getByTestId("end-input") as HTMLInputElement).value).toBe("");
         expect((getByTestId("priority-select") as HTMLSelectElement).value).toBe("2");
@@ -67,9 +68,45 @@ describe("CreateTaskDialog", () => {
             title: "写周报",
             start: "2026-12-07",
             end: "",
-            priority: "1"
+            priority: "1",
+            description: ""
         });
         expect(queryByTestId("form-error")).toBeNull();
+    });
+
+    it("submits the description with the create input", async () => {
+        const onSubmit = vi.fn();
+        const { getByTestId } = render(CreateTaskDialog, {
+            props: baseProps({ onSubmit })
+        });
+
+        await fireEvent.input(getByTestId("title-input"), { target: { value: "写周报" } });
+        await fireEvent.input(getByTestId("description-input"), {
+            target: { value: "第一行\n第二行" }
+        });
+        await fireEvent.click(getByTestId("submit-button"));
+
+        expect(onSubmit).toHaveBeenCalledWith({
+            title: "写周报",
+            start: "2026-12-07",
+            end: "",
+            priority: "2",
+            description: "第一行\n第二行"
+        });
+    });
+
+    it("resets the description when the dialog is reopened", async () => {
+        const { getByTestId, rerender } = render(CreateTaskDialog, {
+            props: baseProps()
+        });
+
+        await fireEvent.input(getByTestId("description-input"), {
+            target: { value: "草稿" }
+        });
+        await rerender({ open: false });
+        await rerender({ open: true });
+
+        expect((getByTestId("description-input") as HTMLTextAreaElement).value).toBe("");
     });
 
     it("rejects an end date before the start date", async () => {

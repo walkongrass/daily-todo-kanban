@@ -12,8 +12,10 @@
         createTask,
         deleteTask,
         detachTask,
+        saveTaskDescription,
         setTaskDates,
         setTaskPriority,
+        setTaskProgress,
         setTaskStatus,
         updateTaskTitle
     } from "@/model/taskActions";
@@ -134,7 +136,7 @@
                 // under a new block id; drop the old optimistic entry.
                 removeTask(task.id);
                 if (selectedTaskId === task.id) {
-                    selectedTaskId = updated.id;
+                    repointDetail(updated.id);
                 }
             }
             applyTask(updated);
@@ -175,6 +177,19 @@
         }
     }
 
+    /**
+     * Points the open drawer at a task that was rebuilt under a new block id.
+     * The old log request may still be in flight; resetting `logsLoading`
+     * before loading the new id keeps its stale guard from leaving the
+     * remounted drawer stuck on the loading state.
+     */
+    function repointDetail(taskId: string): void {
+        selectedTaskId = taskId;
+        logs = [];
+        logsLoading = true;
+        void loadTaskLogs(taskId);
+    }
+
     function handleOpenDetail(taskId: string): void {
         if (!board.tasks.some((task) => task.id === taskId)) {
             return;
@@ -197,6 +212,46 @@
             scheduleRefresh(notebook, 3500);
         } catch (err) {
             showMessage(`${t("saveTitleFailed")}: ${String(err)}`, 5000, "error");
+        }
+    }
+
+    async function handleSaveDescription(text: string): Promise<void> {
+        const task = selectedTask;
+        const notebook = settings.dailyNoteNotebook;
+        if (!task || !notebook) {
+            return;
+        }
+        try {
+            // Validation errors (block-level Markdown) are reported here; the
+            // task is not updated optimistically.
+            const updated = await saveTaskDescription(task, text);
+            applyTask(updated);
+            scheduleRefresh(notebook, 3500);
+        } catch (err) {
+            showMessage(
+                `${t("updateDescriptionFailed", "更新任务描述失败")}: ${String(err)}`,
+                5000,
+                "error"
+            );
+        }
+    }
+
+    async function handleChangeProgress(progress: number): Promise<void> {
+        const task = selectedTask;
+        const notebook = settings.dailyNoteNotebook;
+        if (!task || !notebook) {
+            return;
+        }
+        try {
+            const updated = await setTaskProgress(task, progress);
+            applyTask(updated);
+            scheduleRefresh(notebook, 3500);
+        } catch (err) {
+            showMessage(
+                `${t("updateProgressFailed", "更新任务进度失败")}: ${String(err)}`,
+                5000,
+                "error"
+            );
         }
     }
 
@@ -227,7 +282,9 @@
                 // A moved-and-rebuilt task gets a new block id; drop the old
                 // optimistic entry instead of showing the task twice.
                 removeTask(task.id);
-                selectedTaskId = updated.id;
+                if (selectedTaskId === task.id) {
+                    repointDetail(updated.id);
+                }
             }
             applyTask(updated);
             scheduleRefresh(notebook, 3500);
@@ -359,9 +416,11 @@
             {logsLoading}
             onClose={closeDetail}
             onSaveTitle={(title) => void handleSaveTitle(title)}
+            onSaveDescription={(text) => void handleSaveDescription(text)}
             onChangeStatus={handleDetailStatusChange}
             onChangeDates={(start, end) => void handleChangeDates(start, end)}
             onChangePriority={(priority) => void handleChangePriority(priority)}
+            onChangeProgress={(progress) => void handleChangeProgress(progress)}
             onAddLog={(text) => void handleAddLog(text)}
             onOpenSource={handleOpenSource}
             onDetach={handleDetach}

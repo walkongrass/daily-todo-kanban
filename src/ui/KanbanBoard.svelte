@@ -61,12 +61,13 @@
     }
 
     // Task cards are presentational; the board owns their interactions so the
-    // card component stays a pure `{ task }` view.
+    // card component stays a pure `{ task }` view. Cards are matched by class:
+    // nested description/progress testids also start with `task-`.
     function handleColumnClick(event: MouseEvent): void {
         if (!(event.target instanceof Element)) {
             return;
         }
-        const card = event.target.closest<HTMLElement>('[data-testid^="task-"]');
+        const card = event.target.closest<HTMLElement>(".task-card");
         if (card === null) {
             return;
         }
@@ -84,7 +85,7 @@
         if (!(event.target instanceof Element)) {
             return;
         }
-        const card = event.target.closest<HTMLElement>('[data-testid^="task-"]');
+        const card = event.target.closest<HTMLElement>(".task-card");
         if (card === null) {
             return;
         }

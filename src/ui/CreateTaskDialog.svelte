@@ -19,6 +19,7 @@
     } = $props();
 
     let title = $state("");
+    let description = $state("");
     let start = $state("");
     let end = $state("");
     let priority = $state<Priority>("2");
@@ -29,6 +30,7 @@
     $effect(() => {
         if (open) {
             title = "";
+            description = "";
             start = today;
             end = "";
             priority = defaultPriority;
@@ -51,7 +53,7 @@
             return;
         }
         error = "";
-        onSubmit({ title, start, end, priority });
+        onSubmit({ title, start, end, priority, description });
     }
 
     function handlePriorityChange(event: Event): void {
@@ -67,6 +69,16 @@
             <label class="task-dialog-field">
                 <span>{t("title")}</span>
                 <input data-testid="title-input" type="text" bind:value={title} />
+            </label>
+
+            <label class="task-dialog-field">
+                <span>{t("description")}</span>
+                <textarea
+                    data-testid="description-input"
+                    rows="3"
+                    placeholder={t("descriptionPlaceholder")}
+                    bind:value={description}
+                ></textarea>
             </label>
 
             <label class="task-dialog-field">

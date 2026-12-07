@@ -10,9 +10,11 @@
         logsLoading,
         onClose,
         onSaveTitle,
+        onSaveDescription,
         onChangeStatus,
         onChangeDates,
         onChangePriority,
+        onChangeProgress,
         onAddLog,
         onOpenSource,
         onDetach,
@@ -23,9 +25,11 @@
         logsLoading: boolean;
         onClose(): void;
         onSaveTitle(title: string): void;
+        onSaveDescription(text: string): void;
         onChangeStatus(status: TaskStatus): void;
         onChangeDates(start: string, end: string): void;
         onChangePriority(priority: Priority): void;
+        onChangeProgress(progress: number): void;
         onAddLog(text: string): void;
         onOpenSource(): void;
         onDetach(): void;
@@ -38,31 +42,46 @@
     // `untrack` is intentional: these capture the initial values once, and
     // the effect below keeps them in sync with later prop updates.
     let title = $state(untrack(() => task.title));
+    let description = $state(untrack(() => task.description));
     let start = $state(untrack(() => task.start));
     let end = $state(untrack(() => task.end));
     let status = $state(untrack(() => task.status));
     let priority = $state(untrack(() => task.priority));
+    let progress = $state(untrack(() => task.progress));
     let logText = $state("");
 
-    // The title the latest save submitted; used to skip duplicate saves from
-    // Enter followed by blur and to detect external title updates.
+    // The values the latest saves submitted; used to skip duplicate saves and
+    // to detect external updates without clobbering an unsaved draft.
     let savedTitle = untrack(() => task.title);
+    let savedDescription = untrack(() => task.description);
     let shownTaskId = untrack(() => task.id);
 
     $effect(() => {
+        const taskChanged = task.id !== shownTaskId;
         start = task.start;
         end = task.end;
         status = task.status;
         priority = task.priority;
-        // A different task always resets the title, even when the two tasks
-        // happen to share a title; otherwise only an externally updated title
-        // replaces the editable copy.
-        if (task.id !== shownTaskId || task.title !== savedTitle) {
-            shownTaskId = task.id;
+        progress = task.progress;
+        // A different task always resets the editable copies, even when the
+        // two tasks happen to share text; otherwise only an externally updated
+        // value replaces the local copy, so an unsaved draft survives.
+        if (taskChanged || task.title !== savedTitle) {
             title = task.title;
             savedTitle = task.title;
         }
+        if (taskChanged || task.description !== savedDescription) {
+            description = task.description;
+            savedDescription = task.description;
+        }
+        if (taskChanged) {
+            shownTaskId = task.id;
+        }
     });
+
+    // Completion is binary: the stored progress is 100 for done tasks, and the
+    // slider reports 100 even if a stale prop still carries another value.
+    const shownProgress = $derived(status === "done" ? 100 : progress);
 
     const logDisabled = $derived(status === "done" || status === "cancelled");
     const priorities: ReadonlyArray<Priority> = ["0", "1", "2"];
@@ -81,6 +100,24 @@
         title = next;
         savedTitle = next;
         onSaveTitle(next);
+    }
+
+    // The description is multi-line, so it is only persisted by the explicit
+    // save button; Enter must insert a newline. An empty (trimmed) value clears
+    // the description.
+    function saveDescription(): void {
+        const next = description.trim();
+        if (next === savedDescription) {
+            return;
+        }
+        description = next;
+        savedDescription = next;
+        onSaveDescription(next);
+    }
+
+    function handleProgressChange(event: Event): void {
+        progress = Number((event.currentTarget as HTMLInputElement).value);
+        onChangeProgress(progress);
     }
 
     function handleTitleKeydown(event: KeyboardEvent): void {
@@ -153,6 +190,25 @@
         />
     </label>
 
+    <div class="task-detail-field">
+        <span>{t("description")}</span>
+        <textarea
+            class="task-detail-description-input"
+            data-testid="detail-description-input"
+            rows="3"
+            placeholder={t("descriptionPlaceholder")}
+            bind:value={description}
+        ></textarea>
+        <button
+            class="task-detail-button"
+            data-testid="save-description-button"
+            type="button"
+            onclick={saveDescription}
+        >
+            {t("saveDescription")}
+        </button>
+    </div>
+
     <div class="task-detail-row">
         <label class="task-detail-field">
             <span>{t("startDate")}</span>
@@ -203,6 +259,24 @@
                 {/each}
             </select>
         </label>
+    </div>
+
+    <div class="task-detail-progress">
+        <div class="task-detail-progress-head">
+            <span>{t("progress")}</span>
+            <span class="task-detail-progress-value" data-testid="detail-progress-value">{shownProgress}%</span>
+        </div>
+        <input
+            class="task-detail-progress-range"
+            data-testid="detail-progress"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            value={shownProgress}
+            disabled={status === "done"}
+            onchange={handleProgressChange}
+        />
     </div>
 
     <section class="task-detail-logs">
@@ -363,7 +437,8 @@
         line-height: 1.5;
     }
 
-    .task-detail-log-input {
+    .task-detail-log-input,
+    .task-detail-description-input {
         box-sizing: border-box;
         width: 100%;
         padding: 6px 8px;

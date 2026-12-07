@@ -29,7 +29,29 @@
             <span class="task-card-priority-label">{priorityLabel}</span>
             <span class="task-card-title" title={task.title}>{task.title}</span>
         </div>
+        {#if task.description}
+            <div class="task-card-description" data-testid="task-description-{task.id}">
+                {task.description}
+            </div>
+        {/if}
         <div class="task-card-dates" class:overdue>{dateText}</div>
+        <div
+            class="task-card-progress"
+            data-testid="task-progress-{task.id}"
+            role="progressbar"
+            aria-label={t("progress", "进度")}
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow={task.progress}
+        >
+            <span class="task-card-progress-track">
+                <span
+                    class="task-card-progress-fill"
+                    style="width: {task.progress}%"
+                ></span>
+            </span>
+            <span class="task-card-progress-value">{task.progress}%</span>
+        </div>
         <div class="task-card-meta">
             <span class="task-card-logs">{task.logCount} {t("logs")}</span>
             <span class="task-card-source">{formatMmDd(task.docDate)}</span>

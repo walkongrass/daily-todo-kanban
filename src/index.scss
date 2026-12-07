@@ -236,3 +236,85 @@
     color: var(--b3-theme-on-surface, #8a8f98);
     font-size: 11px;
 }
+
+/* Two-line description snippet on the card */
+.task-card-description {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--b3-theme-on-surface, #6b7280);
+    font-size: 12px;
+    line-height: 1.45;
+    white-space: pre-line;
+    word-break: break-word;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.task-card-progress {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.task-card-progress-track {
+    flex: 1;
+    height: 4px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--b3-theme-surface, #e5e7eb);
+}
+
+.task-card-progress-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--daily-todo-accent);
+}
+
+.task-card-progress-value {
+    min-width: 32px;
+    color: var(--b3-theme-on-surface, #6b7280);
+    font-size: 11px;
+    text-align: right;
+}
+
+/* Detail drawer progress row */
+.task-detail-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+}
+
+.task-detail-progress-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.task-detail-progress-value {
+    color: var(--b3-theme-on-surface, #6b7280);
+    font-weight: 600;
+}
+
+.task-detail-progress-range {
+    width: 100%;
+    accent-color: var(--daily-todo-accent);
+}
+
+.task-detail-progress-range:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+/* Create dialog description textarea */
+.task-dialog-field textarea {
+    padding: 4px 8px;
+    border: 1px solid var(--b3-border-color, #d0d0d0);
+    border-radius: 4px;
+    background: var(--b3-theme-background, #fff);
+    color: inherit;
+    font-size: 13px;
+    resize: vertical;
+}

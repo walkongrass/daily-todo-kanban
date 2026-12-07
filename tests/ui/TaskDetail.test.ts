@@ -20,6 +20,10 @@ setMessages({
     priority0: "P0 高",
     priority1: "P1 中",
     priority2: "P2 低",
+    description: "描述",
+    descriptionPlaceholder: "添加描述…",
+    saveDescription: "保存描述",
+    progress: "进度",
     logs: "进展",
     noLogs: "暂无进展",
     loading: "加载中…",
@@ -37,9 +41,11 @@ interface DetailProps {
     logsLoading: boolean;
     onClose: () => void;
     onSaveTitle: (title: string) => void;
+    onSaveDescription: (text: string) => void;
     onChangeStatus: (status: TaskStatus) => void;
     onChangeDates: (start: string, end: string) => void;
     onChangePriority: (priority: Priority) => void;
+    onChangeProgress: (progress: number) => void;
     onAddLog: (text: string) => void;
     onOpenSource: () => void;
     onDetach: () => void;
@@ -79,9 +85,11 @@ function baseProps(overrides: Partial<DetailProps> = {}): DetailProps {
         logsLoading: false,
         onClose: vi.fn(),
         onSaveTitle: vi.fn(),
+        onSaveDescription: vi.fn(),
         onChangeStatus: vi.fn(),
         onChangeDates: vi.fn(),
         onChangePriority: vi.fn(),
+        onChangeProgress: vi.fn(),
         onAddLog: vi.fn(),
         onOpenSource: vi.fn(),
         onDetach: vi.fn(),
@@ -260,5 +268,117 @@ describe("TaskDetail", () => {
         // The end date may be cleared; the container validates/moves it.
         await fireEvent.change(getByTestId("detail-end"), { target: { value: "" } });
         expect(onChangeDates).toHaveBeenCalledWith("2026-12-06", "");
+    });
+
+    it("renders the description and progress values", () => {
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ task: task({ description: "现有描述", progress: 45 }) })
+        });
+
+        expect(
+            (getByTestId("detail-description-input") as HTMLTextAreaElement).value
+        ).toBe("现有描述");
+        expect((getByTestId("detail-progress") as HTMLInputElement).value).toBe("45");
+        expect(getByTestId("detail-progress-value").textContent).toContain("45%");
+    });
+
+    it("saves a trimmed description from the save button, not from Enter", async () => {
+        const onSaveDescription = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ onSaveDescription })
+        });
+        const input = getByTestId("detail-description-input") as HTMLTextAreaElement;
+
+        await fireEvent.input(input, { target: { value: "  新的描述  " } });
+        // The description is multi-line: Enter must not submit it.
+        await fireEvent.keyDown(input, { key: "Enter" });
+        expect(onSaveDescription).not.toHaveBeenCalled();
+
+        await fireEvent.click(getByTestId("save-description-button"));
+        expect(onSaveDescription).toHaveBeenCalledWith("新的描述");
+    });
+
+    it("does not resubmit an unchanged description", async () => {
+        const onSaveDescription = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ description: "现有描述" }),
+                onSaveDescription
+            })
+        });
+
+        await fireEvent.click(getByTestId("save-description-button"));
+
+        expect(onSaveDescription).not.toHaveBeenCalled();
+    });
+
+    it("clears the description through the save button", async () => {
+        const onSaveDescription = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ description: "现有描述" }),
+                onSaveDescription
+            })
+        });
+
+        await fireEvent.input(getByTestId("detail-description-input"), {
+            target: { value: "   " }
+        });
+        await fireEvent.click(getByTestId("save-description-button"));
+
+        expect(onSaveDescription).toHaveBeenCalledWith("");
+    });
+
+    it("emits progress changes from the range input", async () => {
+        const onChangeProgress = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ progress: 20 }),
+                onChangeProgress
+            })
+        });
+
+        await fireEvent.change(getByTestId("detail-progress"), {
+            target: { value: "60" }
+        });
+
+        expect(onChangeProgress).toHaveBeenCalledWith(60);
+        expect(getByTestId("detail-progress-value").textContent).toContain("60%");
+    });
+
+    it("disables the progress range and shows 100 for a done task", () => {
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ task: task({ status: "done", progress: 0 }) })
+        });
+
+        const range = getByTestId("detail-progress") as HTMLInputElement;
+        expect(range.disabled).toBe(true);
+        expect(range.value).toBe("100");
+        expect(getByTestId("detail-progress-value").textContent).toContain("100%");
+    });
+
+    it("syncs the description input when the description prop changes", async () => {
+        const { getByTestId, rerender } = render(TaskDetail, {
+            props: baseProps({ task: task({ description: "旧描述" }) })
+        });
+
+        await rerender({ task: task({ description: "外部更新" }) });
+
+        expect(
+            (getByTestId("detail-description-input") as HTMLTextAreaElement).value
+        ).toBe("外部更新");
+    });
+
+    it("keeps an unsaved description draft when other task props update", async () => {
+        const { getByTestId, rerender } = render(TaskDetail, {
+            props: baseProps({ task: task({ description: "现有描述", progress: 10 }) })
+        });
+        const input = getByTestId("detail-description-input") as HTMLTextAreaElement;
+
+        await fireEvent.input(input, { target: { value: "未保存的草稿" } });
+        await rerender({ task: task({ description: "现有描述", progress: 70 }) });
+
+        expect(input.value).toBe("未保存的草稿");
+        expect((getByTestId("detail-progress") as HTMLInputElement).value).toBe("70");
     });
 });
