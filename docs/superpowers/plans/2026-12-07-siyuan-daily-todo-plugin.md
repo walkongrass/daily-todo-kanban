@@ -2175,6 +2175,7 @@ git commit -m "feat: add description actions and migrate descriptions on rebuild
   - TaskDetail props 新增 `onSaveDescription(text: string)`、`onChangeProgress(progress: number)`；描述文本域 + 保存按钮（testid `detail-description-input`、`save-description-button`）；进度滑块（testid `detail-progress`）+ 百分比（`detail-progress-value`）；done 时禁用滑块并显示 100。
   - 新建弹窗新增描述文本域（testid `description-input`），提交 input 带 `description`。
   - KanbanTab 实现两个新回调：保存后 `applyTask` + `scheduleRefresh(3500)`；失败提示。
+  - 修正 Task 20 评审 Minor：状态/日期处理导致任务 ID 变化且详情正打开时，重指 `selectedTaskId` 后清空/重新加载该任务的进展（`logs`、`logsLoading`、`loadTaskLogs(updated.id)`），避免抽屉永久 loading。
   - i18n 新键（两种语言同键集）：`description`、`descriptionPlaceholder`、`saveDescription`、`progress`、`updateDescriptionFailed`、`updateProgressFailed`。
 
 - [ ] **Step 1: 写失败测试**
@@ -2198,6 +2199,7 @@ Expected: FAIL。
   - `handleSaveDescription(text)`：`saveTaskDescription(task, text)` → `applyTask(updated)` + `scheduleRefresh(notebook,3500)`；错误 `updateDescriptionFailed`。
   - `handleChangeProgress(progress)`：`setTaskProgress(task, progress)` → `applyTask(updated)` + `scheduleRefresh`; 错误 `updateProgressFailed`。
   - 传给 TaskDetail。
+  - 在 `handleStatusChange` 与 `handleChangeDates` 的 ID 变化分支中，若详情正选中该任务：重指 id 后 `logs = []`、`logsLoading = true`、`void loadTaskLogs(updated.id)`；旧请求的 stale guard 不应让新选中项卡在 loading。
 - 样式：`.task-card-description`（两行截断）、`.task-card-progress*`、`.task-detail-progress*`、`.task-dialog-field textarea`。
 
 - [ ] **Step 4: 运行并确认通过**
