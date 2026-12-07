@@ -1,0 +1,113 @@
+import { writable } from "svelte/store";
+import { listNotebooksWithDailyNotes } from "@/model/dailyNote";
+import type { Priority } from "@/model/tasks";
+
+export interface Settings {
+    dailyNoteNotebook: string;
+    showCrossDayStrip: boolean;
+    includeDoneInStrip: boolean;
+    autoAdoptDailyNoteTasks: boolean;
+    defaultPriority: Priority;
+}
+
+/**
+ * The subset of the SiYuan `Plugin` instance used for persistence. Kept local
+ * (and structural) so this module can be tested without the `siyuan` package.
+ */
+export interface PluginLike {
+    loadData(name: string): Promise<any>;
+    saveData(name: string, data: any): Promise<any>;
+}
+
+const SETTINGS_FILE = "settings.json";
+
+export const DEFAULT_SETTINGS: Settings = {
+    dailyNoteNotebook: "",
+    showCrossDayStrip: true,
+    includeDoneInStrip: false,
+    autoAdoptDailyNoteTasks: false,
+    defaultPriority: "2"
+};
+
+/** Restores the initial value; loadSettings replaces it with persisted settings. */
+export const settingsStore = writable<Settings>({ ...DEFAULT_SETTINGS });
+
+function isPriority(value: unknown): value is Priority {
+    return value === "0" || value === "1" || value === "2";
+}
+
+function booleanOr(value: unknown, fallback: boolean): boolean {
+    return typeof value === "boolean" ? value : fallback;
+}
+
+/**
+ * Coerces persisted or otherwise untrusted data into a complete `Settings`.
+ *
+ * Missing fields take their default, fields of the wrong type are ignored
+ * (the default is used), and an invalid priority falls back to P2. Never
+ * throws, so a corrupt `settings.json` cannot prevent the plugin from loading.
+ */
+export function normalizeSettings(raw: unknown): Settings {
+    const source =
+        raw !== null && typeof raw === "object" && !Array.isArray(raw)
+            ? (raw as Record<string, unknown>)
+            : {};
+
+    return {
+        dailyNoteNotebook:
+            typeof source.dailyNoteNotebook === "string"
+                ? source.dailyNoteNotebook
+                : DEFAULT_SETTINGS.dailyNoteNotebook,
+        showCrossDayStrip: booleanOr(
+            source.showCrossDayStrip,
+            DEFAULT_SETTINGS.showCrossDayStrip
+        ),
+        includeDoneInStrip: booleanOr(
+            source.includeDoneInStrip,
+            DEFAULT_SETTINGS.includeDoneInStrip
+        ),
+        autoAdoptDailyNoteTasks: booleanOr(
+            source.autoAdoptDailyNoteTasks,
+            DEFAULT_SETTINGS.autoAdoptDailyNoteTasks
+        ),
+        defaultPriority: isPriority(source.defaultPriority)
+            ? source.defaultPriority
+            : DEFAULT_SETTINGS.defaultPriority
+    };
+}
+
+/**
+ * Chooses the daily note notebook automatically, but only when the choice is
+ * unambiguous: exactly one open notebook has a daily note save path. Zero or
+ * several candidates return `""` so the user can pick one in the settings.
+ */
+export async function detectDailyNoteNotebook(): Promise<string> {
+    const infos = await listNotebooksWithDailyNotes();
+    return infos.length === 1 ? infos[0].id : "";
+}
+
+/**
+ * Loads persisted settings, normalizing them over the defaults. On first run
+ * (no notebook configured) it adopts the only detected daily note notebook
+ * and persists that choice. Publishes the result to `settingsStore`.
+ */
+export async function loadSettings(plugin: PluginLike): Promise<Settings> {
+    const raw = await plugin.loadData(SETTINGS_FILE);
+    const settings = normalizeSettings(raw);
+
+    if (settings.dailyNoteNotebook === "") {
+        const detected = await detectDailyNoteNotebook();
+        if (detected !== "") {
+            settings.dailyNoteNotebook = detected;
+            await saveSettings(plugin, settings);
+        }
+    }
+
+    settingsStore.set(settings);
+    return settings;
+}
+
+/** Persists the complete settings object under `settings.json`. */
+export async function saveSettings(plugin: PluginLike, settings: Settings): Promise<void> {
+    await plugin.saveData(SETTINGS_FILE, settings);
+}

@@ -1,0 +1,243 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { get } from "svelte/store";
+import { listNotebooksWithDailyNotes } from "@/model/dailyNote";
+import {
+    DEFAULT_SETTINGS,
+    detectDailyNoteNotebook,
+    loadSettings,
+    normalizeSettings,
+    saveSettings,
+    settingsStore,
+    type PluginLike,
+    type Settings
+} from "@/model/settings";
+
+// The real notebook listing talks to the kernel; detection itself only needs
+// the shape of its result, so it is replaced and asserted directly.
+vi.mock("@/model/dailyNote", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@/model/dailyNote")>();
+    return { ...actual, listNotebooksWithDailyNotes: vi.fn() };
+});
+
+const mockedListNotebooks = vi.mocked(listNotebooksWithDailyNotes);
+
+const EXPECTED_DEFAULTS: Settings = {
+    dailyNoteNotebook: "",
+    showCrossDayStrip: true,
+    includeDoneInStrip: false,
+    autoAdoptDailyNoteTasks: false,
+    defaultPriority: "2"
+};
+
+interface SavedData {
+    name: string;
+    data: any;
+}
+
+function fakePlugin(data: unknown): {
+    plugin: PluginLike;
+    loadData: ReturnType<typeof vi.fn>;
+    saveData: ReturnType<typeof vi.fn>;
+    saves: SavedData[];
+} {
+    const saves: SavedData[] = [];
+    const loadData = vi.fn(async (_name: string): Promise<any> => data);
+    const saveData = vi.fn(async (name: string, value: any): Promise<any> => {
+        saves.push({ name, data: value });
+    });
+    return { plugin: { loadData, saveData }, loadData, saveData, saves };
+}
+
+beforeEach(() => {
+    mockedListNotebooks.mockReset();
+    settingsStore.set({ ...EXPECTED_DEFAULTS });
+});
+
+describe("DEFAULT_SETTINGS", () => {
+    it("uses the documented defaults", () => {
+        expect(DEFAULT_SETTINGS).toEqual(EXPECTED_DEFAULTS);
+    });
+
+    it("starts the exported store at the defaults", () => {
+        expect(get(settingsStore)).toEqual(EXPECTED_DEFAULTS);
+    });
+});
+
+describe("normalizeSettings", () => {
+    it.each([
+        ["undefined", undefined],
+        ["null", null],
+        ["a string", "settings"],
+        ["a number", 1],
+        ["a boolean", true],
+        ["an array", [{ dailyNoteNotebook: "nb" }]]
+    ])("falls back to defaults for %s", (_label, raw) => {
+        expect(normalizeSettings(raw)).toEqual(EXPECTED_DEFAULTS);
+    });
+
+    it("fills missing fields with defaults", () => {
+        expect(normalizeSettings({ dailyNoteNotebook: "nb" })).toEqual({
+            ...EXPECTED_DEFAULTS,
+            dailyNoteNotebook: "nb"
+        });
+    });
+
+    it("rejects fields with the wrong type", () => {
+        expect(
+            normalizeSettings({
+                dailyNoteNotebook: 42,
+                showCrossDayStrip: "false",
+                includeDoneInStrip: 1,
+                autoAdoptDailyNoteTasks: null,
+                defaultPriority: 2
+            })
+        ).toEqual(EXPECTED_DEFAULTS);
+    });
+
+    it("keeps a fully valid settings object", () => {
+        expect(
+            normalizeSettings({
+                dailyNoteNotebook: "nb",
+                showCrossDayStrip: false,
+                includeDoneInStrip: true,
+                autoAdoptDailyNoteTasks: true,
+                defaultPriority: "0"
+            })
+        ).toEqual({
+            dailyNoteNotebook: "nb",
+            showCrossDayStrip: false,
+            includeDoneInStrip: true,
+            autoAdoptDailyNoteTasks: true,
+            defaultPriority: "0"
+        });
+    });
+
+    it.each(["0", "1", "2"] as const)("accepts priority %s", (priority) => {
+        expect(normalizeSettings({ defaultPriority: priority }).defaultPriority).toBe(priority);
+    });
+
+    it.each(["3", "-1", "", "P2", null, 2, true])(
+        "falls back to P2 for invalid priority %j",
+        (priority) => {
+            expect(normalizeSettings({ defaultPriority: priority }).defaultPriority).toBe("2");
+        }
+    );
+
+    it("drops unknown fields", () => {
+        expect(normalizeSettings({ dailyNoteNotebook: "nb", extra: true })).toEqual({
+            ...EXPECTED_DEFAULTS,
+            dailyNoteNotebook: "nb"
+        });
+    });
+
+    it("returns a fresh object and does not mutate the input", () => {
+        const raw = { dailyNoteNotebook: "nb", showCrossDayStrip: "no" };
+        const snapshot = { ...raw };
+
+        const settings = normalizeSettings(raw);
+        settings.dailyNoteNotebook = "changed";
+
+        expect(raw).toEqual(snapshot);
+        expect(normalizeSettings(raw).dailyNoteNotebook).toBe("nb");
+    });
+});
+
+describe("detectDailyNoteNotebook", () => {
+    it("returns the id when exactly one notebook has daily notes", async () => {
+        mockedListNotebooks.mockResolvedValue([
+            { id: "nb-1", name: "日记", dailyNoteSavePath: "/daily/{{now | date \"20060102\"}}" }
+        ]);
+
+        await expect(detectDailyNoteNotebook()).resolves.toBe("nb-1");
+    });
+
+    it("returns an empty string when no notebook has daily notes", async () => {
+        mockedListNotebooks.mockResolvedValue([]);
+
+        await expect(detectDailyNoteNotebook()).resolves.toBe("");
+    });
+
+    it("returns an empty string when several notebooks have daily notes", async () => {
+        mockedListNotebooks.mockResolvedValue([
+            { id: "nb-1", name: "A", dailyNoteSavePath: "/a" },
+            { id: "nb-2", name: "B", dailyNoteSavePath: "/b" }
+        ]);
+
+        await expect(detectDailyNoteNotebook()).resolves.toBe("");
+    });
+});
+
+describe("loadSettings", () => {
+    it("reads the settings file, fills defaults and publishes to the store", async () => {
+        const { plugin, loadData, saveData } = fakePlugin({
+            dailyNoteNotebook: "nb",
+            showCrossDayStrip: false
+        });
+
+        const settings = await loadSettings(plugin);
+
+        expect(loadData).toHaveBeenCalledWith("settings.json");
+        expect(settings).toEqual({
+            ...EXPECTED_DEFAULTS,
+            dailyNoteNotebook: "nb",
+            showCrossDayStrip: false
+        });
+        expect(get(settingsStore)).toEqual(settings);
+        expect(saveData).not.toHaveBeenCalled();
+    });
+
+    it("normalizes malformed data instead of throwing", async () => {
+        mockedListNotebooks.mockResolvedValue([]);
+        const { plugin } = fakePlugin("garbage");
+
+        await expect(loadSettings(plugin)).resolves.toEqual(EXPECTED_DEFAULTS);
+    });
+
+    it("detects and persists the only daily-note notebook when none is configured", async () => {
+        mockedListNotebooks.mockResolvedValue([
+            { id: "nb-daily", name: "日记", dailyNoteSavePath: "/daily" }
+        ]);
+        const { plugin, saves } = fakePlugin(null);
+
+        const settings = await loadSettings(plugin);
+
+        expect(settings.dailyNoteNotebook).toBe("nb-daily");
+        expect(saves).toEqual([{ name: "settings.json", data: settings }]);
+        expect(get(settingsStore)).toEqual(settings);
+    });
+
+    it("does not save when detection finds no unique notebook", async () => {
+        mockedListNotebooks.mockResolvedValue([]);
+        const { plugin, saveData } = fakePlugin({ dailyNoteNotebook: "" });
+
+        const settings = await loadSettings(plugin);
+
+        expect(settings.dailyNoteNotebook).toBe("");
+        expect(saveData).not.toHaveBeenCalled();
+    });
+
+    it("skips detection when a notebook is already configured", async () => {
+        const { plugin, saveData } = fakePlugin({ dailyNoteNotebook: "nb" });
+
+        await loadSettings(plugin);
+
+        expect(mockedListNotebooks).not.toHaveBeenCalled();
+        expect(saveData).not.toHaveBeenCalled();
+    });
+});
+
+describe("saveSettings", () => {
+    it("writes the settings to settings.json through the plugin", async () => {
+        const { plugin, saveData } = fakePlugin(undefined);
+        const settings: Settings = {
+            ...EXPECTED_DEFAULTS,
+            dailyNoteNotebook: "nb",
+            defaultPriority: "1"
+        };
+
+        await expect(saveSettings(plugin, settings)).resolves.toBeUndefined();
+
+        expect(saveData).toHaveBeenCalledTimes(1);
+        expect(saveData).toHaveBeenCalledWith("settings.json", settings);
+    });
+});
