@@ -284,4 +284,24 @@ describe("KanbanBoard", () => {
         });
         expect(onStatusChange).not.toHaveBeenCalled();
     });
+
+    it("moves a card to another column on drop", async () => {
+        const onStatusChange = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: { ...baseProps([task("t1", "todo", "写周报")]), onStatusChange }
+        });
+        await fireEvent.dragStart(getByTestId("task-t1"));
+        await fireEvent.drop(getByTestId("column-doing"));
+        expect(onStatusChange).toHaveBeenCalledWith("t1", "doing");
+    });
+
+    it("ignores a drop on the same column", async () => {
+        const onStatusChange = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: { ...baseProps([task("t1", "todo", "写周报")]), onStatusChange }
+        });
+        await fireEvent.dragStart(getByTestId("task-t1"));
+        await fireEvent.drop(getByTestId("column-todo"));
+        expect(onStatusChange).not.toHaveBeenCalled();
+    });
 });

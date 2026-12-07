@@ -73,6 +73,61 @@
         const testId = card.dataset.testid ?? "";
         onOpenDetail(testId.slice("task-".length));
     }
+
+    // Drag and drop: dragstart is delegated from each column container, while
+    // the dragged id also stays in a local variable as a jsdom fallback (jsdom
+    // does not always provide a DataTransfer on synthetic drag events).
+    let draggingId = "";
+    let dragOverStatus = $state<TaskStatus | null>(null);
+
+    function handleDragStart(event: DragEvent): void {
+        if (!(event.target instanceof Element)) {
+            return;
+        }
+        const card = event.target.closest<HTMLElement>('[data-testid^="task-"]');
+        if (card === null) {
+            return;
+        }
+        draggingId = (card.dataset.testid ?? "").slice("task-".length);
+        event.dataTransfer?.setData("text/plain", draggingId);
+    }
+
+    function handleDragOver(event: DragEvent, status: TaskStatus): void {
+        event.preventDefault();
+        dragOverStatus = status;
+    }
+
+    function handleDragLeave(event: DragEvent, status: TaskStatus): void {
+        // Moving between children of the same column also fires dragleave;
+        // ignore those so the highlight does not flicker.
+        const related = event.relatedTarget;
+        if (related instanceof Node && (event.currentTarget as HTMLElement).contains(related)) {
+            return;
+        }
+        if (dragOverStatus === status) {
+            dragOverStatus = null;
+        }
+    }
+
+    function handleDrop(event: DragEvent, status: TaskStatus): void {
+        event.preventDefault();
+        dragOverStatus = null;
+        const taskId = event.dataTransfer?.getData("text/plain") || draggingId;
+        draggingId = "";
+        if (taskId === "") {
+            return;
+        }
+        const draggedTask = tasks.find((task) => task.id === taskId);
+        if (draggedTask === undefined || draggedTask.status === status) {
+            return;
+        }
+        onStatusChange(taskId, status);
+    }
+
+    function handleDragEnd(): void {
+        draggingId = "";
+        dragOverStatus = null;
+    }
 </script>
 
 <div class="kanban-board">
@@ -162,13 +217,20 @@
 
     <div class="kanban-columns">
         {#each columns as column (column.status)}
-            <!-- Click delegation for the cards inside this column. -->
+            <!-- Card interactions are delegated per column: clicks open the
+                 detail, drags start on a card and drops know their target. -->
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_element_interactions -->
             <section
                 class="kanban-column"
+                class:drag-over={dragOverStatus === column.status}
                 data-testid="column-{column.status}"
                 role="group"
                 onclick={handleColumnClick}
+                ondragstart={handleDragStart}
+                ondragend={handleDragEnd}
+                ondragover={(event) => handleDragOver(event, column.status)}
+                ondragleave={(event) => handleDragLeave(event, column.status)}
+                ondrop={(event) => handleDrop(event, column.status)}
             >
                 <header class="kanban-column-header">
                     <span class="kanban-column-title">{column.label}</span>
@@ -186,3 +248,11 @@
         {/each}
     </div>
 </div>
+
+<style>
+    .kanban-column.drag-over {
+        background: var(--b3-theme-primary-light, #e8f0fe);
+        outline: 2px dashed var(--b3-theme-primary, #3b82f6);
+        outline-offset: -2px;
+    }
+</style>
