@@ -1,0 +1,95 @@
+import { fireEvent, render } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
+import type { CreateTaskInput } from "@/model/taskActions";
+import type { Priority } from "@/model/tasks";
+import CreateTaskDialog from "@/ui/CreateTaskDialog.svelte";
+
+interface DialogProps {
+    open: boolean;
+    today: string;
+    defaultPriority: Priority;
+    onSubmit: (input: CreateTaskInput) => void;
+    onCancel: () => void;
+}
+
+function baseProps(overrides: Partial<DialogProps> = {}): DialogProps {
+    return {
+        open: true,
+        today: "2026-12-07",
+        defaultPriority: "2",
+        onSubmit: vi.fn(),
+        onCancel: vi.fn(),
+        ...overrides
+    };
+}
+
+describe("CreateTaskDialog", () => {
+    it("renders the form with today's date and the default priority", () => {
+        const { getByTestId } = render(CreateTaskDialog, { props: baseProps() });
+
+        expect(getByTestId("title-input")).toBeTruthy();
+        expect((getByTestId("start-input") as HTMLInputElement).value).toBe("2026-12-07");
+        expect((getByTestId("end-input") as HTMLInputElement).value).toBe("");
+        expect((getByTestId("priority-select") as HTMLSelectElement).value).toBe("2");
+        expect(getByTestId("submit-button")).toBeTruthy();
+    });
+
+    it("renders nothing while closed", () => {
+        const { queryByTestId } = render(CreateTaskDialog, {
+            props: baseProps({ open: false })
+        });
+
+        expect(queryByTestId("title-input")).toBeNull();
+        expect(queryByTestId("submit-button")).toBeNull();
+    });
+
+    it("rejects an empty title without calling onSubmit", async () => {
+        const onSubmit = vi.fn();
+        const { getByTestId } = render(CreateTaskDialog, { props: baseProps({ onSubmit }) });
+
+        await fireEvent.click(getByTestId("submit-button"));
+
+        expect(getByTestId("form-error")).toBeTruthy();
+        expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it("submits the exact input for a valid task", async () => {
+        const onSubmit = vi.fn();
+        const { getByTestId, queryByTestId } = render(CreateTaskDialog, {
+            props: baseProps({ onSubmit })
+        });
+
+        await fireEvent.input(getByTestId("title-input"), { target: { value: "写周报" } });
+        await fireEvent.change(getByTestId("priority-select"), { target: { value: "1" } });
+        await fireEvent.click(getByTestId("submit-button"));
+
+        expect(onSubmit).toHaveBeenCalledWith({
+            title: "写周报",
+            start: "2026-12-07",
+            end: "",
+            priority: "1"
+        });
+        expect(queryByTestId("form-error")).toBeNull();
+    });
+
+    it("rejects an end date before the start date", async () => {
+        const onSubmit = vi.fn();
+        const { getByTestId } = render(CreateTaskDialog, { props: baseProps({ onSubmit }) });
+
+        await fireEvent.input(getByTestId("title-input"), { target: { value: "写周报" } });
+        await fireEvent.input(getByTestId("end-input"), { target: { value: "2026-12-06" } });
+        await fireEvent.click(getByTestId("submit-button"));
+
+        expect(getByTestId("form-error")).toBeTruthy();
+        expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it("calls onCancel when cancel is clicked", async () => {
+        const onCancel = vi.fn();
+        const { getByTestId } = render(CreateTaskDialog, { props: baseProps({ onCancel }) });
+
+        await fireEvent.click(getByTestId("cancel-button"));
+
+        expect(onCancel).toHaveBeenCalledTimes(1);
+    });
+});
