@@ -2309,3 +2309,54 @@ Expected: PASS，0 错误。
 git add src/ui/TaskDetail.svelte src/ui/KanbanTab.svelte src/index.scss tests/ui/TaskDetail.test.ts tests/ui/KanbanTab.test.ts
 git commit -m "fix: keep description next to title and autosave on blur" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
 ```
+
+---
+
+### Task 25: 卡片双击打开源日记、未开始列空白处双击新建（验收反馈）
+
+**Files:**
+- Modify: `src/ui/KanbanBoard.svelte`, `src/ui/KanbanTab.svelte`
+- Test: `tests/ui/KanbanBoard.test.ts`, `tests/ui/KanbanTab.test.ts`
+
+**Interfaces:**
+- Consumes: `openTab`（KanbanTab）、现有 `onCreate`/`onOpenDetail`。
+- Produces:
+  - KanbanBoard 新增 prop `onOpenSource(taskId: string): void`。
+  - 单击卡片延迟约 250ms 才打开详情；双击卡片取消该定时器并调用 `onOpenSource`。
+  - 双击「未开始」列的 `.kanban-column-body` 空白处（事件目标不在 `.task-card` 内）调用 `onCreate`；其它列不响应。
+  - KanbanTab 提供 `handleCardOpenSource(taskId)`（按 id 找任务并 `openTab({ app, doc: { id, action: ["cb-get-focus"] } })`），详情里的「打开源日记」复用同一逻辑。
+
+- [ ] **Step 1: 写失败测试**
+
+`tests/ui/KanbanBoard.test.ts`（fake timers）：
+- 单击卡片 → 250ms 前不调用 `onOpenDetail`，推进后调用一次。
+- 双击卡片 → 不调用 `onOpenDetail`，调用 `onOpenSource("t1")`。
+- 双击「未开始」列空白 `kanban-column-body`（无卡片区域）→ 调用 `onCreate`。
+- 双击「进行中」列空白处 / 「未开始」列头 → 不调用 `onCreate`。
+- 双击卡片不会触发 `onCreate`。
+- 拖拽/点击现有行为不回归。
+
+`tests/ui/KanbanTab.test.ts`：双击卡片 → `openTab` 被调用（mock `siyuan`），doc id 为目标任务 id；若测试成本高，至少覆盖 KanbanBoard 回调接线并通过类型检查。
+
+- [ ] **Step 2: 运行并确认失败**
+
+Run: `PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test tests/ui/KanbanBoard.test.ts tests/ui/KanbanTab.test.ts`
+Expected: FAIL。
+
+- [ ] **Step 3: 实现**
+
+- KanbanBoard：`let clickTimer` + `handleColumnClick` 延迟 250ms 调用 `onOpenDetail`；`handleColumnDblClick(event,status)` 先清除 timer：卡片内 → `onOpenSource(id)`；否则当 `status === "todo"` 且事件目标在 `.kanban-column-body` 内 → `onCreate()`。在 `onDestroy` 清理 timer。事件绑在列 `<section>` 的 `ondblclick`。
+- KanbanTab：拆出 `openSource(taskId)`；详情回调 `handleOpenSource()` 调用 `selectedTask.id`；把 `onOpenSource` 传给 KanbanBoard。失败提示沿用 `openSourceFailed`。
+- 不改任务数据/状态逻辑。
+
+- [ ] **Step 4: 运行并确认通过**
+
+Run: `PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test tests/ui/KanbanBoard.test.ts tests/ui/KanbanTab.test.ts && PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm check`
+Expected: PASS，0 错误。
+
+- [ ] **Step 5: 提交**
+
+```bash
+git add src/ui/KanbanBoard.svelte src/ui/KanbanTab.svelte tests/ui/KanbanBoard.test.ts tests/ui/KanbanTab.test.ts
+git commit -m "feat: double-click card opens source and todo blank creates" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
+```
