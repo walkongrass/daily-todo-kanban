@@ -128,6 +128,16 @@ function clearMonthDocMarker(notebook: string, month: string): void {
     }
 }
 
+/** Trims an hpath and removes trailing slashes for comparison. */
+function normalizeHPath(hpath: string): string {
+    const trimmed = hpath.trim();
+    if (trimmed === "") {
+        return "";
+    }
+    const withoutTrailing = trimmed.replace(/\/+$/, "");
+    return withoutTrailing === "" ? "/" : withoutTrailing;
+}
+
 /** Returns true for a valid `YYYY-MM` month string. */
 function isMonthStr(value: string): boolean {
     if (!MONTH_RE.test(value)) {
@@ -296,31 +306,36 @@ export function ensureMonthNote(notebook: string, month: string): Promise<string
 }
 
 async function ensureMonthNoteLocked(notebook: string, month: string): Promise<string> {
-    const marker = readMonthDocMarker(notebook, month);
-    if (marker !== null) {
-        // Do NOT verify with getBlockAttrs: on SiYuan 3.8.3 a missing block id
-        // returns code 0 with empty data, which would keep a deleted monthly
-        // note's marker alive forever. getHPathByID rejects (code -1) for a
-        // missing document, so it genuinely distinguishes existence.
-        let exists = false;
-        try {
-            const hpath = await getHPathByID(marker);
-            exists = typeof hpath === "string" && hpath.trim() !== "";
-        } catch {
-            exists = false;
-        }
-        if (exists) {
-            return marker;
-        }
-        clearMonthDocMarker(notebook, month);
-    }
-
+    // Resolve the current parent target BEFORE trusting the marker. A marker
+    // written by an older build may point at a legacy `YYYY-MM` child
+    // document; accepting it would keep the aggregate in that obsolete document
+    // forever.
     const conf = await getNotebookConf(notebook);
     const template = conf.conf.dailyNoteSavePath ?? "";
     if (!template.trim()) {
         throw new DailyNoteConfigError("daily note save path is empty");
     }
     const path = monthNotePath(template, month);
+
+    const marker = readMonthDocMarker(notebook, month);
+    if (marker !== null) {
+        // Do NOT verify with getBlockAttrs: on SiYuan 3.8.3 a missing block id
+        // returns code 0 with empty data, which would keep a deleted monthly
+        // note's marker alive forever. getHPathByID rejects (code -1) for a
+        // missing document, so it genuinely distinguishes existence.
+        let matches = false;
+        try {
+            const hpath = await getHPathByID(marker);
+            matches = typeof hpath === "string" && normalizeHPath(hpath) === path;
+        } catch {
+            matches = false;
+        }
+        if (matches) {
+            return marker;
+        }
+        // Never delete the old document; just stop targeting it.
+        clearMonthDocMarker(notebook, month);
+    }
 
     const existing = await getIDsByHPath(notebook, path);
     if (existing.length > 0) {

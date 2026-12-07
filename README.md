@@ -160,6 +160,10 @@ daily-note save path configured; otherwise choose it manually.
   tagged `custom-todo-month-section`, `custom-todo-month-day` and
   `custom-todo-month-doc` are maintained by the plugin; it never writes
   monthly aggregation content into daily notes.
+- If the daily-note template puts every note under one shared parent (e.g.
+  `/daily/YYYY-MM-DD` → `/daily`), that parent document's attribute and
+  managed section describe one month at a time. The default year/month
+  template gives each month its own parent and is unaffected.
 
 If the plugin is disabled or removed, tasks and updates remain ordinary,
 readable document content.

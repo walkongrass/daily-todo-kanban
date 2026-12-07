@@ -324,13 +324,14 @@ describe("ensureMonthNote", () => {
         expect(await ensureMonthNote("nb", MONTH)).toBe("m2");
         expect(callsTo("/api/filetree/createDocWithMd")).toHaveLength(1);
         expect(callsTo("/api/filetree/getIDsByHPath")).toHaveLength(1);
-        expect(callsTo("/api/notebook/getNotebookConf")).toHaveLength(1);
+        expect(callsTo("/api/notebook/getNotebookConf")).toHaveLength(2);
         expect(callsTo("/api/filetree/getHPathByID")).toHaveLength(1);
     });
 
-    it("returns a pre-existing marker after verifying the document path", async () => {
+    it("returns a pre-existing marker after verifying it targets the parent path", async () => {
         localStorage.setItem(MARKER_KEY, "m9");
         fakeKernel({
+            "/api/notebook/getNotebookConf": notebookConfRoute(),
             "/api/filetree/getHPathByID": (body) => {
                 expect(body).toEqual({ id: "m9" });
                 return ok(MONTH_PATH);
@@ -338,12 +339,16 @@ describe("ensureMonthNote", () => {
         });
 
         expect(await ensureMonthNote("nb", MONTH)).toBe("m9");
-        expect(urls()).toEqual(["/api/filetree/getHPathByID"]);
+        expect(urls()).toEqual([
+            "/api/notebook/getNotebookConf",
+            "/api/filetree/getHPathByID"
+        ]);
     });
 
     it("trims whitespace around the stored marker before looking it up", async () => {
         localStorage.setItem(MARKER_KEY, "  m9  ");
         fakeKernel({
+            "/api/notebook/getNotebookConf": notebookConfRoute(),
             "/api/filetree/getHPathByID": (body) => {
                 expect(body).toEqual({ id: "m9" });
                 return ok(MONTH_PATH);
@@ -351,6 +356,35 @@ describe("ensureMonthNote", () => {
         });
 
         expect(await ensureMonthNote("nb", MONTH)).toBe("m9");
+    });
+
+    it("drops a legacy YYYY-MM marker and targets the parent document instead", async () => {
+        localStorage.setItem(MARKER_KEY, "legacy");
+        fakeKernel({
+            "/api/notebook/getNotebookConf": notebookConfRoute(),
+            "/api/filetree/getHPathByID": (body) => {
+                expect(body).toEqual({ id: "legacy" });
+                // Marker written by the previous build pointed at the
+                // now-obsolete month-named document.
+                return ok("/daily note/2026/12/2026-12");
+            },
+            "/api/filetree/getIDsByHPath": (body) => {
+                expect(body).toEqual({ notebook: "nb", path: MONTH_PATH });
+                return ok(["parent1"]);
+            },
+            "/api/attr/getBlockAttrs": (body) => {
+                // Only the parent document is inspected; the legacy doc is
+                // never targeted.
+                expect(body).toEqual({ id: "parent1" });
+                return ok({ "custom-todo-month-note": MONTH });
+            }
+        });
+
+        expect(await ensureMonthNote("nb", MONTH)).toBe("parent1");
+        expect(localStorage.getItem(MARKER_KEY)).toBeNull();
+        expect(callsTo("/api/filetree/createDocWithMd")).toHaveLength(0);
+        expect(callsTo("/api/block/deleteBlock")).toHaveLength(0);
+        expect(callsTo("/api/attr/setBlockAttrs")).toHaveLength(0);
     });
 
     it("clears a deleted document's marker even though getBlockAttrs returns empty data", async () => {
