@@ -17,9 +17,12 @@
 - v1 只管理**一个**日记笔记本（设置项 `dailyNoteNotebook`）；任务块必须位于该笔记本的日记文档中，否则不加载、不修改。
 - 任务块必须是 `blocks.type === "i"` 且 markdown 带 task list marker；任务的权威 ID 是列表项块的 ID，不是外层列表块。
 - 块属性名和值必须完全一致：`custom-todo`（`"1"` 受管 / `"0"` 已解除）、`custom-todo-start`、`custom-todo-end`、`custom-todo-status`（`todo`/`doing`/`done`/`cancelled`）、`custom-todo-priority`（`"0"`/`"1"`/`"2"`）、`custom-todo-created`、`custom-todo-log`（`"1"`）。
-- 日期只用 `YYYY-MM-DD` 字符串（本地时区）；复选框 marker 只用 `" "` 与 `"x"`。
+- 日期只用 `YYYY-MM-DD` 字符串（本地时区）；写入 marker 用 `" "` 与 `"x"`，但从 `blocks.markdown` 读取时必须大小写不敏感（内核落库为 `[X]`）。
+- 任务标题取 `blocks.markdown` 第一行去前缀，**不得**用 `blocks.content`（带前导空格且拼接子块文本）。
+- 标题编辑只更新列表项的内层内容段落（`getChildBlocks` → 第一个 `p` → `updateBlock(段落ID, 标题)`）；**绝不**对列表项本身调用 `updateBlock`（会删进展子块并清空 `custom-todo-*`）。
+- SQL 索引有 1.5–3s 延迟：写后立即读取用 `getChildBlocks`/`getBlockAttrs`；看板写后用返回值乐观更新，约 3.5s 后再用 SQL 对账。
 - 任务所在日记的日期是开始日期的真源；`custom-todo-start` 是同步投影。
-- 今天的日记用 `/api/filetree/createDailyNote`；非今天用路径模板 + `/api/filetree/createDocWithMd` + `custom-dailynote-YYYYMMDD` 属性。
+- 今天的日记用 `/api/filetree/createDailyNote`，调用后始终补写 `custom-dailynote-YYYYMMDD`（复用旧文档时内核不补）；非今天用路径模板 + `getIDsByHPath` 查重 + `/api/filetree/createDocWithMd` + 属性。`createDocWithMd` 非幂等。
 - 跨日任务只做虚拟任务条，绝不向文档写嵌入块或影子块。
 - 默认不自动接管日记里的复选框；自动接管只处理不存在 `custom-todo` 属性的任务列表项。
 - 所有 UI 文案来自 `i18n/zh_CN.json` 与 `i18n/en_US.json`；组件不得使用 `{@html}` 渲染任务标题或进展文本。
@@ -836,6 +839,18 @@ describe("normalizeTask", () => {
         expect(r.task.status).toBe("done");
         expect(r.attrWrites["custom-todo-status"]).toBe("done");
     });
+    it("treats the kernel's uppercase [X] marker as checked", () => {
+        const r = normalizeTask({ block: { ...block, markdown: "- [X] Write" }, attrs, docDate: "2026-12-07" })!;
+        expect(r.task.status).toBe("done");
+        expect(r.task.marker).toBe("x");
+    });
+    it("derives the title from markdown, not content", () => {
+        const r = normalizeTask({
+            block: { ...block, content: " Writechild text", markdown: "- [ ] Write" },
+            attrs, docDate: "2026-12-07"
+        })!;
+        expect(r.task.title).toBe("Write");
+    });
     it("reverts done to todo when the checkbox is unchecked", () => {
         const r = normalizeTask({ block, attrs: { ...attrs, "custom-todo-status": "done" }, docDate: "2026-12-07" })!;
         expect(r.task.status).toBe("todo");
@@ -906,7 +921,7 @@ Expected: FAIL。
 
 要点：
 
-- `parseTaskTitle`：`/^\s*[-+*]\s+\[(.)\]\s*/`；marker 为 `" "` 视为未勾选，其余字符（包括 `x`/`X`）视为已勾选；标题取匹配后的剩余文本并 trim；匹配不到返回 null。
+- `parseTaskTitle`：`/^\s*[-+*]\s+\[(.)\]\s*/`；marker 为 `" "` 视为未勾选，其余字符（包括 `x`/`X`）视为已勾选；标题取匹配后的剩余文本并 trim；匹配不到返回 null。标题只从 markdown 取，忽略 `block.content`（它有前导空格且拼接子块文本）。
 - `statusToMarker`：`done` → `"x"`，其余 → `" "`。
 - `normalizeTask`：
   - 先 `parseTaskTitle`；null 返回 null。
@@ -991,7 +1006,7 @@ it("loads only task list items inside daily notes, repairs attrs, and counts log
     fakeKernel({
         taskIds: ["t1", "bad", "foreign"],
         blocks: [
-            { id: "t1", parent_id: "l1", root_id: "d1", box: "nb", path: "/d.sy", type: "i", content: "Write", markdown: "- [x] Write", created: "20261207100000" },
+            { id: "t1", parent_id: "l1", root_id: "d1", box: "nb", path: "/d.sy", type: "i", content: " Writechild text", markdown: "- [x] Write", created: "20261207100000" },
             { id: "bad", parent_id: "l2", root_id: "d1", box: "nb", path: "/d.sy", type: "p", content: "not task", markdown: "not task", created: "1" },
             { id: "foreign", parent_id: "l3", root_id: "d9", box: "nb", path: "/x.sy", type: "i", content: "Foreign", markdown: "- [ ] Foreign", created: "2" }
         ],
@@ -1006,6 +1021,7 @@ it("loads only task list items inside daily notes, repairs attrs, and counts log
     const tasks = await loadTasks("nb");
     expect(tasks.map(t => t.id)).toEqual(["t1"]);
     expect(tasks[0].status).toBe("done");
+    expect(tasks[0].title).toBe("Write");
     expect(tasks[0].start).toBe("2026-12-07");
     expect(tasks[0].logCount).toBe(2);
     expect(batchCalls[0]).toEqual(expect.arrayContaining([
@@ -1096,9 +1112,10 @@ git commit -m "feat: load managed tasks with validation and repairs" -m "Co-Auth
 
 1. `findDailyNote` 命中 → 返回 `d1`；SQL 里包含 `custom-dailynote-20261209` 与 notebook。
 2. `ensureDailyNote` 已存在 → 不调用 `createDailyNote`/`createDocWithMd`。
-3. 今天的日记缺失 → 调用 `createDailyNote {notebook}`，返回 `data.id`；不调用 `getNotebookConf`。
+3. 今天的日记缺失 → 调用 `createDailyNote {notebook}`，返回 `data.id`；不调用 `getNotebookConf`；**仍然调用 `setBlockAttrs` 补写 `custom-dailynote-*`**（内核复用旧文档时不补）。
 4. 非今天缺失：`getNotebookConf` 返回默认模板；`getIDsByHPath` 返回 `[]`；`createDocWithMd` 返回 `"d2"`；最后 `setBlockAttrs("d2", {"custom-dailynote-20261209":"20261209"})`。
 5. 非今天但 hPath 已存在：`getIDsByHPath` 返回 `["d3"]`；不调用 `createDocWithMd`；仍然补属性。
+6. 非今天的查重必须在 `createDocWithMd` 之前：第二次 `ensureDailyNote` 命中属性/`getIDsByHPath` 后不再调用 `createDocWithMd`（该 API 非幂等）。
 6. `dailyNoteSavePath` 为空 → 抛 `DailyNoteConfigError`。
 7. 模板含 `{{now | WeekdayCN}}` → 抛 `UnsupportedTemplateError`（从 dates 透传）。
 8. `getDailyNoteDate("d1")` 从 `getBlockAttrs` 的 `custom-dailynote-*` 解析；`getDocBox` 用 SQL 返回 box；`listNotebooksWithDailyNotes` 过滤出有路径的笔记本。
@@ -1126,7 +1143,9 @@ export async function ensureDailyNote(notebook: string, date: string, today = to
     const existing = await findDailyNote(notebook, date);
     if (existing) return existing;
     if (date === today) {
-        return await createDailyNote(notebook);
+        const id = await createDailyNote(notebook);
+        await setDailyNoteAttr(id, date); // 内核复用旧文档时不补属性
+        return id;
     }
     const conf = await getNotebookConf(notebook);
     const template = conf.conf.dailyNoteSavePath ?? "";
@@ -1137,7 +1156,7 @@ export async function ensureDailyNote(notebook: string, date: string, today = to
         await setDailyNoteAttr(ids[0], date);
         return ids[0];
     }
-    const id = await createDocWithMd(notebook, path, "");
+    const id = await createDocWithMd(notebook, path, ""); // 非幂等：必须先查重
     await setDailyNoteAttr(id, date);
     return id;
 }
@@ -1146,6 +1165,7 @@ export async function ensureDailyNote(notebook: string, date: string, today = to
 `setDailyNoteAttr` 私有函数：`setBlockAttrs(docId, { [name]: value })`。
 `getDailyNoteDate`：`getBlockAttrs(docId)`，找 `custom-dailynote-` 开头的 key，调 `dailyNoteAttrToDate`。
 `getDocBox`：SQL `SELECT box FROM blocks WHERE id='<docId>' AND type='d' LIMIT 1`。
+`findDailyNote` 的 SQL 必须带 `b.type = 'd'`；不要用裸 hpath SQL 查文档（子块会继承 hpath）。`getIDsByHPath` 是文档专用 API，用它做 hpath 查重。
 `listNotebooksWithDailyNotes`：`lsNotebooks()` → 对每个调用 `getNotebookConf`，保留 `dailyNoteSavePath` 非空且未 closed 的。
 
 - [ ] **Step 4: 运行并确认通过**
@@ -1222,10 +1242,10 @@ git commit -m "feat: move task blocks between daily notes preserving ids" -m "Co
 - Produces:
   - `interface CreateTaskInput { title: string; start: DateStr; end: DateStr | ""; priority: Priority }`
   - `createTask(notebook: string, input: CreateTaskInput, now?: Date): Promise<Task>`
-  - `updateTaskTitle(task: Task, title: string): Promise<void>`
-  - `setTaskStatus(task: Task, status: TaskStatus): Promise<void>`
+  - `updateTaskTitle(task: Task, title: string): Promise<Task>`（返回更新后的 Task，供乐观更新）
+  - `setTaskStatus(task: Task, status: TaskStatus): Promise<Task>`
   - `setTaskDates(task: Task, start: DateStr, end: DateStr | "", notebook: string, now?: Date): Promise<Task>`
-  - `setTaskPriority(taskId: string, priority: Priority): Promise<void>`
+  - `setTaskPriority(task: Task, priority: Priority): Promise<Task>`
   - `deleteTask(taskId: string): Promise<void>`
   - `detachTask(taskId: string): Promise<void>`
   - `adoptTask(input: { blockId: string; docDate: DateStr; marker: " " | "x"; priority: Priority; now?: Date }): Promise<void>`
@@ -1238,10 +1258,12 @@ git commit -m "feat: move task blocks between daily notes preserving ids" -m "Co
 
 - `createTask`：`ensureDailyNote`（今天的日记，fake `createDailyNote`）→ `appendBlock` 返回 `l1` → `getChildBlocks` 返回列表项 `t1` → `setBlockAttrs("t1", {...})` 包含全部六个属性，start 正确、status `"todo"`、priority 传入值、created 为 `nowStamp`。
 - 标题为空或含换行 → 抛 `TaskValidationError`。
-- `updateTaskTitle`：`updateBlock` body `{id:"t1", dataType:"markdown", data:"- [x] New title"}`（marker 来自 task）。
-- `setTaskStatus(task,"done")`：先 `setBlockAttrs` status done，再 `setTaskMarker(t1,"x")`；`doing` 时 marker `" "`。
+- `updateTaskTitle`：`getChildBlocks("t1")` 返回内容段落 `p1`（`type:"p"`）和进展段落；只对 `p1` 调 `updateBlock`，body `{id:"p1", dataType:"markdown", data:"New title"}`；**断言没有以 `t1` 为 id 的 `updateBlock` 调用**；返回的 Task.title 为 `New title`。
+- `updateTaskTitle` 在没有内容段落时抛 `TaskValidationError`。
+- `setTaskStatus(task,"done")`：先 `setBlockAttrs` status done，再 `setTaskMarker(t1,"x")`；`doing` 时 marker `" "`；返回 Task 的 status/marker 已更新。
 - `setTaskDates` 同 start：只 `setBlockAttrs` end；end < start 抛错。
 - `setTaskDates` 改 start：`ensureDailyNote(newStart)` → `moveTaskBlock` → `setBlockAttrs(newTaskId, start/end)`；返回新 task。
+- `setTaskPriority`：`setBlockAttrs` priority，返回更新后的 Task。
 - `deleteTask` → `deleteBlock`；`detachTask` → `setBlockAttrs(t1, {"custom-todo":"0"})`。
 - `adoptTask` → `setBlockAttrs` 包含 start=docDate、status 由 marker 推导、priority。
 - `adoptUnmanagedInDoc`：fake SQL 返回两个列表项（一个带 task marker、一个普通列表项）；只对带 marker 的调用 `setBlockAttrs`，返回 `1`；已有 `custom-todo` 属性的块不会被查询到/不会重复接管。
@@ -1258,7 +1280,8 @@ Expected: FAIL。
 
 - `createTask` 的 markdown：`- [ ] ${sanitizeTitle(input.title)}`；标题去首尾空白、把换行压成空格、空则抛。
 - `getChildBlocks(listId)` 取第一个 `type === "i"`；没有则抛。返回 `Task` 时 `created` 取该列表项的 `created`（缺失用空串）。
-- `updateTaskTitle` 的 markdown：`- [${task.marker === "x" ? "x" : " "}] ${title}`（注意 `" "` 时是 `- [ ] `）。
+- `updateTaskTitle`：`getChildBlocks(task.id)` 找第一个 `type === "p"` 的内容段落；没有则抛 `TaskValidationError`。只对该段落 `updateBlockMarkdown(para.id, sanitizeTitle(title))`——**绝不**对列表项 `task.id` 调 `updateBlock`（会删进展子块、清空 `custom-todo-*`）。返回 `{...task, title}`。
+- `setTaskStatus`：写 attrs + marker 后返回 `{...task, status, marker: statusToMarker(status)}`。
 - `setTaskDates`：
   - `end !== "" && end < start` → 抛。
   - `start === task.start` → `setBlockAttrs(task.id, {"custom-todo-end": end || null})`，返回 `{...task, end}`。
@@ -1506,7 +1529,9 @@ git commit -m "feat: add read-only kanban board" -m "Co-Authored-By: Claude Code
 - Produces:
   - `taskState` writable `{ tasks: Task[]; loading: boolean; error: string }`
   - `refreshTasks(notebook: string): Promise<void>`
-  - `scheduleRefresh(notebook: string, delay?: number): void`
+  - `scheduleRefresh(notebook: string, delay?: number): void`（默认 3500ms，覆盖 SQL 索引延迟）
+  - `applyTask(task: Task): void`（按 id upsert，供写后乐观更新）
+  - `removeTask(id: string): void`
   - `CreateTaskDialog` props: `{ open: boolean; today: string; defaultPriority: Priority; onSubmit(input: CreateTaskInput): void; onCancel(): void }`
   - `KanbanTab` 挂载 `KanbanBoard`，管理筛选、弹窗与创建动作；详情抽屉的接入留给 Task 17。
 
@@ -1517,7 +1542,8 @@ git commit -m "feat: add read-only kanban board" -m "Co-Authored-By: Claude Code
 - `vi.mock("@/model/tasks", () => ({ loadTasks: vi.fn() }))`；`refreshTasks("nb")` 后 `get(taskState).tasks` 为 mock 值，loading 从 true 回 false。
 - 失败时 `error` 非空，tasks 保持旧值。
 - `notebook` 为空 → tasks 空、error 为 `"NO_NOTEBOOK"`。
-- `scheduleRefresh` 用 `vi.useFakeTimers()`：连续调用两次只触发一次 `loadTasks`（防抖）。
+- `scheduleRefresh` 用 `vi.useFakeTimers()`：连续调用两次只触发一次 `loadTasks`（防抖）；默认延迟为 3500ms。
+- `applyTask` 对已存在 id 替换、对新 id 追加并保持排序；`removeTask` 删除指定 id。
 
 `tests/ui/CreateTaskDialog.test.ts`：
 
@@ -1538,7 +1564,7 @@ Expected: FAIL。
 
 ```ts
 import { get, writable } from "svelte/store";
-import { loadTasks } from "@/model/tasks";
+import { loadTasks, sortTasks } from "@/model/tasks";
 import type { Task } from "@/model/tasks";
 
 export const taskState = writable<{ tasks: Task[]; loading: boolean; error: string }>({
@@ -1561,9 +1587,20 @@ export async function refreshTasks(notebook: string): Promise<void> {
     }
 }
 
-export function scheduleRefresh(notebook: string, delay = 800): void {
+export function scheduleRefresh(notebook: string, delay = 3500): void {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => { timer = null; void refreshTasks(notebook); }, delay);
+}
+
+export function applyTask(task: Task): void {
+    taskState.update(s => {
+        const rest = s.tasks.filter(t => t.id !== task.id);
+        return { ...s, tasks: sortTasks([...rest, task]) };
+    });
+}
+
+export function removeTask(id: string): void {
+    taskState.update(s => ({ ...s, tasks: s.tasks.filter(t => t.id !== id) }));
 }
 ```
 
@@ -1578,7 +1615,7 @@ export function scheduleRefresh(notebook: string, delay = 800): void {
 - 订阅 `settingsStore` 和 `taskState`；`onMount` 时若有 `dailyNoteNotebook` 则 `refreshTasks`；settings 里的 notebook 变化时再次 `refreshTasks`。
 - 本地筛选状态 `TaskFilter`（默认 all/all/""/todayStr）。
 - 渲染 `KanbanBoard`；`notebookConfigured = !!settings.dailyNoteNotebook`。
-- 动作：`createTask`、`setTaskStatus`、`refreshTasks`；成功后刷新；失败 `showMessage`。
+- 动作：调用 Task 9/10 的动作后，用返回的 Task 调 `applyTask`（创建/改状态/改日期/改标题/改优先级）或 `removeTask`（删除/解除）立即更新；再 `scheduleRefresh(notebook, 3500)` 做 SQL 对账（SQL 索引延迟约 1.5–3s）；失败 `showMessage` 并回滚/刷新。
 - 打开设置：通过 prop `onOpenSettings`（由 index.ts 传入）。
 - 新建弹窗状态；提交调用 `createTask`。
 - 本任务先留一个 `onOpenDetail` 占位（记录选中任务）；Task 17 再把 `TaskDetail` 接进来。
@@ -1822,10 +1859,11 @@ git commit -m "feat: add virtual cross-day task strip" -m "Co-Authored-By: Claud
 6. `onunload`：`removeAllStrips()`；`eventBus.off` 四个事件；移除 window focus；设置面板无需清理。
 
 `KanbanTab.svelte` 补齐：
-- 详情：`onOpenDetail` → 选中任务、`loadLogs`、打开 `TaskDetail`；动作回调调用 Task 9/10 的函数并在成功后刷新/更新选中。
-- 新建：`CreateTaskDialog` 提交 → `createTask`。
-- 拖拽：`onStatusChange` → `setTaskStatus`。
-- 解除/删除：先 `confirm`，再 `detachTask`/`deleteTask`，关闭详情并刷新。
+- 详情：`onOpenDetail` → 选中任务、`loadLogs`、打开 `TaskDetail`；标题/日期/状态/优先级回调分别调用 Task 9 的函数，用返回的 Task `applyTask` 并更新选中；随后 `scheduleRefresh(notebook, 3500)`。
+- 新建：`CreateTaskDialog` 提交 → `createTask` → `applyTask(created)` → `scheduleRefresh`。
+- 拖拽：`onStatusChange` → `setTaskStatus` → `applyTask(updated)` → `scheduleRefresh`。
+- 添加进展：`addLog` → 重新 `loadLogs`；`applyTask({...task, logCount: task.logCount + 1})`；`scheduleRefresh`。
+- 解除/删除：先 `confirm`，再 `detachTask`/`deleteTask`，`removeTask(task.id)`，关闭详情，`scheduleRefresh`。
 - 打开源日记：`openTab({app, doc:{id: task.id, action:["cb-get-focus"]}})`。
 - 未配置笔记本时 `KanbanBoard` 显示横幅，按钮调用 `onOpenSettings`。
 
@@ -1876,7 +1914,7 @@ unzip -l package.zip
 
 - [ ] **Step 2: 在思源 3.8.3 里跑手工验收清单**
 
-使用 `Todo Plugin Test` 笔记本（日记路径已配置）。逐条执行设计文档 16.3 的 14 条：
+使用 `Todo Plugin Test` 笔记本（日记路径已配置）。逐条执行设计文档 16.3 的 17 条：
 
 1. 看板新建任务（今天开始、无结束）→ 今天日记出现原生 `- [ ]` 任务；看板"未开始"有卡片。
 2. 在日记里勾选 → 刷新看板后任务在"已完成"；取消勾选 → 回到"未开始"。
@@ -1892,6 +1930,9 @@ unzip -l package.zip
 12. 多窗口打开看板与日记，修改后另一窗口在 focus/WS 刷新后一致。
 13. 开启自动接管 → 日记里写任务列表项 → 成为受管任务；解除管理后重新打开不会被再次自动接管；"转为任务"可恢复。
 14. 手动把任务块拖到另一天日记 → 刷新看板后开始日期变为新日记日期；拖到普通文档/其他笔记本后看板不再显示该任务。
+15. 修改任务标题 → 任务下的进展子块和 `custom-todo-*` 属性保留，任务仍在看板（标题编辑只更新内层段落）。
+16. 在日记里勾选任务 → `blocks.markdown` 为 `[X]`，看板仍能正确对账。
+17. 创建/拖拽/改日期后看板立即更新（乐观），约 3.5s 后 SQL 对账结果一致；跨日任务条同步。
 
 - [ ] **Step 3: 修复验收问题并提交**
 

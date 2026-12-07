@@ -1,7 +1,7 @@
 # 思源日记任务看板插件设计
 
 - 日期：2026-12-07
-- 状态：待评审
+- 状态：已确认；2026-12-07 按 Task 1 内核探测结果修订（标题编辑路径、marker 大小写、SQL 索引延迟、日记创建幂等性）
 - 工作名：`siyuan-plugin-daily-todo`（暂定，最终名称待定）
 - 目标用户：在思源笔记里用 daily note 记录工作、希望统一管理任务但不想再维护一套独立任务库的用户
 
@@ -102,13 +102,13 @@
 | `custom-todo-priority` | 是 | `"0"` \| `"1"` \| `"2"` | 0=P0 高，1=P1 中，2=P2 低；默认 `2` |
 | `custom-todo-created` | 否 | `YYYY-MM-DD HH:mm` | 接管/创建时间，用于排序兜底 |
 
-任务标题就是列表项自身的文本内容（`blocks.content` / 块 markdown 去掉列表标记和复选框）。
+任务标题取 `blocks.markdown` 第一行去掉列表标记和复选框后的文本。不要用 `blocks.content`：它带前导空格，且会把子块文本无分隔符地拼接进去（Task 1 spike 实测）。
 
 `custom-todo-start` 是任务所在日记日期的同步投影：加载时以日记日期为准，若属性不同则回写（用户手动把块拖到另一天日记时，效果等同改开始日期）。
 
 ### 7.3 状态与复选框映射
 
-- 原生复选框 marker：未勾选为 `" "`，勾选为 `"x"`（通过 `/api/block/updateTaskListItemMarker` 写入，`marker` 必须是单字符）。
+- 原生复选框 marker：API 入参未勾选为 `" "`、勾选为 `"x"`（通过 `/api/block/updateTaskListItemMarker` 写入，`marker` 必须是单字符）。但内核落库/渲染时勾选会变成大写 `[X]`，因此从 `blocks.markdown` 检测时必须大小写不敏感。
 - 四态与 marker 的投影关系：
   - `done` ⇔ marker `x`
   - `todo` / `doing` / `cancelled` ⇒ marker `" "`
@@ -178,7 +178,9 @@ WHERE a.name = 'custom-todo' AND a.value = '1' AND a.box = '<dailyNoteNotebook>'
 1. 在配置的笔记本内查属性 `custom-dailynote-YYYYMMDD`，命中则取该 doc ID。
 2. 若 `D` 是今天：调用 `/api/filetree/createDailyNote`（`notebook = dailyNoteNotebook`）。内核会查找/创建今天的日记、应用日记模板并自动设置 `custom-dailynote-YYYYMMDD`；取返回的 doc ID。失败时直接报错（通常是日记路径未配置），**不静默创建空白文档**。
 3. 若 `D` 不是今天：读取该笔记本 `conf.dailyNoteSavePath`，用目标日期渲染路径模板（8.3），得到 hPath；调 `/api/filetree/createDocWithMd`（`{ notebook, path: hPath, markdown: "" }`）；调 `/api/attr/setBlockAttrs` 设置 `custom-dailynote-YYYYMMDD = YYYYMMDD`；返回 doc ID。
-4. 重复保护：先按属性查；今天的 `createDailyNote` 按 hPath 查找已存在文档；非今天按属性 + 渲染 hPath 双重检查。
+4. 重复保护：先按属性查；今天的 `createDailyNote` 按 hPath 查找已存在文档；非今天先 `getIDsByHPath` 查重，为空才 `createDocWithMd`。`createDocWithMd` **不幂等**（同 hpath 会建出第二份文档），必须由插件显式查重。
+5. `createDailyNote` 复用已有同 hpath 文档时**不会补写** `custom-dailynote-*`；插件在调用后始终再 `setBlockAttrs` 一次（幂等）。
+6. 按 hpath 直接 SQL 查日记文档必须加 `type='d'`：子块会继承文档的 `hpath`，不过滤会把子块当成文档。
 
 内核没有独立的"日记笔记本"概念，日记配置挂在每个笔记本自己的 `DailyNoteSavePath` 上；本插件始终传入配置的 `dailyNoteNotebook`，因此不会和内核的"今天"入口冲突。
 
@@ -205,7 +207,7 @@ v1 支持的子集：
 1. 校验标题非空、start 合法、end 为空或 ≥ start。
 2. `ensureDailyNote(start)` 取目标 doc ID。
 3. `/api/block/appendBlock`，`parentID = docID`，`data = "- [ ] <title>"`，`dataType = "markdown"`。
-4. 从返回 transactions 读操作 ID；若该 ID 对应列表块 `l`，用 `/api/query/sql` 或 `/api/block/getChildBlocks` 找到其第一个列表项 `i` 的 ID，作为任务 ID。
+4. 从返回 transactions 读操作 ID；若该 ID 对应列表块 `l`，用 `/api/block/getChildBlocks` 立即找到其第一个列表项 `i` 的 ID，作为任务 ID。**不要依赖写后 SQL**：实测 `blocks` 索引约 1.5–1.9s、attributes 约 3s 才可见，`getChildBlocks` 约 60ms。
 5. `setBlockAttrs(任务ID, { custom-todo:"1", custom-todo-start:start, custom-todo-end:end, custom-todo-status:"todo", custom-todo-priority:priority, custom-todo-created:now })`。
 6. 刷新看板；可选提示"已写入 X 月 X 日日记"。
 
@@ -264,7 +266,7 @@ v1 支持的子集：
 - 拖拽卡片到另一列：更新 status + marker；`doing`/`todo`/`cancelled` → marker `" "`，`done` → marker `"x"`；失败回滚并提示。
 - 点击卡片：打开右侧详情抽屉。
 - 详情抽屉：
-  - 标题（单行输入，失焦/回车保存；通过 `/api/block/updateBlock` 重写 `- [marker] 标题`）。
+  - 标题（单行输入，失焦/回车保存；先 `getChildBlocks` 取列表项的第一个内容段落，再 `updateBlock(段落ID, 纯标题)`。**不要直接 `updateBlock` 列表项**：实测会删除进展子块并清空 `custom-todo-*` 属性，任务会从看板消失）。
   - 开始日期、结束日期（日期选择器；end 可清空）。
   - 状态下拉（四态）。
   - 优先级下拉（P0/P1/P2）。
@@ -316,17 +318,20 @@ v1 支持的子集：
 
 ### 10.3 刷新
 
-- 插件内维护一个轻量刷新信号（Svelte store / 事件总线）；看板写入后、WS `transactions` 事件后（防抖 800ms）、窗口重新获得焦点时刷新任务条。
+- 插件内维护一个轻量刷新信号（Svelte store / 事件总线）；看板写入后、WS `transactions` 事件后（防抖 3.5s，覆盖 SQL 索引延迟）、窗口重新获得焦点时刷新任务条。
 - 只对当前打开的日记实例生效；多窗口各自监听。
 - 任务条查询失败时静默降级为不显示，并在控制台记录错误，不打断编辑。
 
 ## 11. 同步与刷新
 
 - 任务加载器是唯一数据源：看板、跨日条、详情都通过它取数据。
+- **SQL 索引延迟**（Task 1 实测）：写后 `blocks` 约 1.5–1.9s、`attributes`/markdown 约 3s 才能在 SQL 中看到；`getChildBlocks`/`getBlockAttrs` 立即生效。因此：
+  - 写操作后先用返回值做**乐观更新**（store 的 `applyTask` / `removeTask`），让看板/任务条立即反映；随后安排约 3.5s 后的 SQL 对账刷新。
+  - 需要立即读取某个块/文档时，用直接 API（`getChildBlocks`/`getBlockAttrs`），不要写后立刻 SQL。
 - 刷新触发：
   - 看板打开 / 手动刷新 / 窗口 focus。
-  - 插件自己的写操作完成后。
-  - `ws-main` 且 `data.cmd === "transactions"`（或含 transactions）时防抖刷新；忽略自己刚写入造成的重复刷新（简单防抖即可）。
+  - 插件自己的写操作完成后：乐观更新 + 3.5s 延迟刷新。
+  - `ws-main` 且 `detail.cmd === "transactions"` 时防抖刷新（默认 3.5s，覆盖 SQL 索引延迟）；忽略自己刚写入造成的重复刷新（防抖即可）。
 - 任务对账（7.3）在加载时执行；只看当前加载到的任务，避免全库扫描。
 - 多窗口：每个前端实例独立查询；WS 事件帮助同步；插件私有存储只放设置，不做任务缓存真源。
 
@@ -450,6 +455,9 @@ README.zh-CN.md
 12. 多窗口同时打开看板与日记，修改后另一窗口在 focus/WS 刷新后一致。
 13. 开启自动接管 → 在日记里写一个任务列表项 → 成为受管任务；解除管理后重新打开日记不会被再次自动接管；执行"转为任务"可恢复。
 14. 手动把任务块拖到另一天的日记 → 刷新看板后开始日期变为新日记日期；拖到普通文档/其他笔记本后看板不再显示该任务。
+15. 修改任务标题 → 任务下的进展子块和 `custom-todo-*` 属性保留，任务仍在看板（不得直接 `updateBlock` 列表项）。
+16. 在日记里勾选任务 → `blocks.markdown` 为 `[X]`，刷新看板后状态正确对账。
+17. 创建/拖拽/改日期后看板立即更新（乐观），约 3.5s 后 SQL 对账结果一致；跨日任务条同步。
 
 ## 17. 风险与缓解
 
@@ -460,11 +468,15 @@ README.zh-CN.md
 | 列表项不能直接挂到文档下（Lute 结构限制） | 改期失败 | 已确认限制；移动列表容器，共享列表用目标临时列表中转；最后降级重建 + `transferBlockRef` |
 | DOM 注入位置随思源版本变化 | 跨日条错位/失效 | 只插在可编辑区外；集中封装注入逻辑；失败时降级不显示；可退回 dock 面板 |
 | `appendBlock` 返回容器 ID 而非任务 ID | 属性写到错误块 | spike 确认；统一通过子块查询解析列表项 ID |
-| WS 刷新过于频繁 | 性能/闪烁 | 800ms 防抖；只在看板/任务条可见时刷新；手动刷新兜底 |
+| WS 刷新过于频繁 | 性能/闪烁 | 3.5s 防抖；只在看板/任务条可见时刷新；手动刷新兜底 |
 | 用户误以为所有复选框都是任务 | 期望落差 | 默认不接管；命令 + 可选开关；README 说明 |
 | 自动创建日记与内核"今天"行为重复 | 同一天两篇日记 | 严格按属性查找；路径模板与内核一致；spike 验证当天不会重复创建 |
 | 多窗口设置不同步 | 行为不一致 | 设置变更后各窗口重新 loadData；任务数据不依赖本地缓存 |
 | 任务块被移出日记/笔记本或复选框被移除 | 看板不再管理该块或跳过同步 | 加载器只处理"配置笔记本 + 日记文档 + 任务列表项"；非法块不改写；提供解除/重新接管；README 说明 |
+| 用 `updateBlock` 重写整个列表项 | 进展子块被删、`custom-todo-*` 属性被清空、任务从看板消失 | 标题编辑只更新列表项的内层内容段落（`getChildBlocks` → 第一个 `p`），不重写列表项 |
+| SQL 索引延迟 1.5–3s | 写后立即刷新读到旧数据 | 写后用返回值乐观更新；约 3.5s 后 SQL 对账；立即读取用 `getChildBlocks`/`getBlockAttrs` |
+| 勾选 marker 落库为大写 `[X]` | 状态对账误判 | 解析大小写不敏感（任何非空格 marker 视为已勾选） |
+| `createDocWithMd` 非幂等 | 同一天两篇日记 | 非今天先 `getIDsByHPath` 查重；按 hpath SQL 查文档加 `type='d'`；`createDailyNote` 后补写属性 |
 
 ## 18. 关键 API 清单
 
@@ -512,4 +524,4 @@ Kernel（均通过 `siyuan` 包的 `fetchSyncPost` 调用，自动带 token）�
 
 ## 20. 验收定义
 
-当第 16.3 的 12 条手工验收全部通过、单元测试覆盖日期/属性/筛选核心逻辑、且插件在思源 3.8.3 上可正常加载/卸载时，v1 视为完成。
+当第 16.3 的 17 条手工验收全部通过、单元测试覆盖日期/属性/筛选核心逻辑、且插件在思源 3.8.3 上可正常加载/卸载时，v1 视为完成。
