@@ -51,6 +51,9 @@
 | 任务块形态 | 原生任务列表项（`- [ ]`，块类型 `i`） |
 | 元数据 | 块自定义属性 `custom-todo-*` |
 | 进展明细 | 任务下的段落子块，带 `custom-todo-log=1` 标记 |
+| 任务描述 | 任务下带 `custom-todo-desc=1` 的段落子块；可多行，文档原生可读 |
+| 进度 | 手动百分比 0–100 + 状态联动：`done` 固定 100，切到 `todo` 重置 0 |
+| 提前执行 | 未到开始日期就拖到 `doing`/`done`：开始日期改为今天并移入今天日记；`done` 的结束日期改为今天（实际完成日） |
 | 日期粒度 | 天（YYYY-MM-DD），本地时区 |
 | 任务范围 | v1 只管理配置的日记笔记本内的任务；不支持跨笔记本 |
 | 开始日期真源 | 任务所在日记的日期；`custom-todo-start` 是同步投影 |
@@ -100,9 +103,12 @@
 | `custom-todo-end` | 否 | `YYYY-MM-DD` | 结束日期；缺省/空 = 只覆盖开始当天 |
 | `custom-todo-status` | 是 | `todo` \| `doing` \| `done` \| `cancelled` | 默认 `todo` |
 | `custom-todo-priority` | 是 | `"0"` \| `"1"` \| `"2"` | 0=P0 高，1=P1 中，2=P2 低；默认 `2` |
+| `custom-todo-progress` | 否 | `"0"`–`"100"` 的整数 | 完成百分比；缺失视为 `0`；`done` 固定 `100` |
 | `custom-todo-created` | 否 | `YYYY-MM-DD HH:mm` | 接管/创建时间，用于排序兜底 |
 
 任务标题取 `blocks.markdown` 第一行去掉列表标记和复选框后的文本。不要用 `blocks.content`：它带前导空格，且会把子块文本无分隔符地拼接进去（Task 1 spike 实测）。
+
+任务描述不是任务块属性，而是任务下带 `custom-todo-desc="1"` 的段落子块；多行文本保存在同一段落块内（内核 `getChildBlocks` 的 `markdown` 保留换行）。见 7.4.1。
 
 `custom-todo-start` 是任务所在日记日期的同步投影：加载时以日记日期为准，若属性不同则回写（用户手动把块拖到另一天日记时，效果等同改开始日期）。
 
@@ -117,6 +123,17 @@
   - marker 为 `" "` 且 status = `done` → status 改为 `todo`（用户取消了勾选）。
   - `cancelled` 只由看板/详情设置；用户在文档里勾选一个已取消任务会把它变成 `done`。
 - 看板拖拽 → 先改属性，再调用 marker API；文档勾选 → 内核事务广播 → 防抖后刷新任务并回写属性。
+- 进度与状态联动：
+  - 切到 `done` → `custom-todo-progress = "100"`（固定，详情里的进度控件禁用）。
+  - 切到 `todo` → `custom-todo-progress = "0"`（"退回未开始重置 0"）。
+  - 切到 `doing` / `cancelled` → 保留当前进度，之后可手动改 0–100。
+  - 文档勾选对账：marker `x` 且 status ≠ done → status=done、progress=100；marker 空且 status=done → status=todo、progress=0。其它状态下已有手动进度不被加载器重置。
+  - 看板卡片、详情显示进度条；跨日条显示百分比文本。
+- 状态与日期联动（拖拽/详情改状态时，`today = 本地当天`；文档里直接勾选不触发日期修改）：
+  - 改到 `done`：结束日期改为 `today`（实际完成日，覆盖原计划结束日期）；若开始日期晚于 `today`，先把开始日期改为 `today` 并移动到今天日记，再写 status/marker/progress。
+  - 改到 `doing`：仅当开始日期晚于 `today` 时，把开始日期改为 `today` 并移动到今天日记；结束日期保持不变（若已早于 today，则改为 today）。
+  - 改到 `todo` / `cancelled`：不改日期。
+  - 状态变更可能触发移动/重建并改变任务块 ID，调用方必须移除旧 ID、重指详情选中项。
 
 ### 7.4 进展明细块
 
@@ -126,6 +143,18 @@
 - 排序按块 `created` 升序；详情抽屉按时间线展示。
 - 状态为 `done` / `cancelled` 时，详情里禁用"添加进展"输入；已有进展保留可读。状态改回 `todo` / `doing` 后恢复可编辑。
 - 进展文本视为单行 markdown（用户可加粗等），禁止换行；插件做单行化处理。
+
+### 7.4.1 任务描述块
+
+- 描述是任务块下可选的**一个段落子块**，带 `custom-todo-desc = "1"` 属性，直接位于任务列表项下；在日记文档中原生可读。
+- 允许换行：`appendBlock`/`updateBlock` 的 markdown 中单个换行保留在同一段落块内（2026-12-07 内核实测 `getChildBlocks` 的 `markdown` 为 `line one\nline two`，仍是一个 `p` 块）。
+- 描述按纯文本规范化：CRLF→LF、去首尾空白、去掉每行行尾空白、删除空行后以 `\n` 连接（连续空行折叠）。内核实测空行会把 markdown 拆成多个段落、行首 `- ` 会生成列表块；因此**拒绝行首块级 Markdown 标记**（`-`/`+`/`*`/`>`/`#`/围栏代码/表格/有序列表），抛出校验错误并提示用户，保证描述始终是一个 `p` 块。
+- 读取：任务加载器用一条带显式 `LIMIT` 的 SQL 把带 `custom-todo-desc=1` 的子段落按 `parent_id` 映射到任务；SQL 索引延迟期间看板用乐观值，约 3.5s 后对账。
+- 新建：`appendBlock(任务ID, 描述)` → 对返回的段落 ID `setBlockAttrs({ "custom-todo-desc": "1" })`。
+- 编辑：`updateBlock(段落ID, 描述)` 后**必须重新写 `custom-todo-desc=1`**：内核实测 `updateBlock` 会清空该段落的块属性。若更新后属性写入失败，报错并保留可读文本（下次加载器扫描不到该描述，需重试保存）。
+- 清空描述：删除该描述段落块。
+- 删除任务时描述随任务级联删除；移动任务时描述随列表/列表项移动；重建降级路径必须像进展日志一样用即时 API 枚举并迁移描述子块，任一标记子块迁移失败或残留则不删除旧任务。
+- 卡片显示描述摘要（最多两行）；详情抽屉提供多行编辑框；新建任务弹窗可选填描述。
 
 ### 7.5 受管任务的识别与校验
 
@@ -153,9 +182,13 @@ LIMIT 1000000;
    - start 缺失/非法 → 用所在日记日期；
    - end 非法 → 清空；
    - status 缺失/非法 → 由 marker 推导（x→done，否则 todo）；
-   - priority 缺失/非法 → `"2"`。
+   - priority 缺失/非法 → `"2"`；
+   - progress 缺失/非法 → `0`（仅当属性存在但非法时回写 `"0"`）；
+   - status=done → 强制 progress=`"100"` 并回写（文档勾选对账同样置 100）；
+   - marker 取消勾选使 done→todo 时，progress 置 `"0"` 并回写。
 6. 对账 start 投影与 marker/status（7.3），必要时批量回写属性。
 7. 进展计数：查 `custom-todo-log` 的块及其 `parent_id`，按任务聚合。
+8. 描述：`SELECT b.parent_id AS task_id, b.markdown FROM blocks b WHERE b.parent_id IN (...) AND b.id IN (SELECT block_id FROM attributes WHERE name='custom-todo-desc' AND value='1') LIMIT 1000000`，按任务聚合；多段落用换行拼接。
 
 标识符列表规模按个人工作空间估计在几百到几千，分步查询 + 内存组装足够；如遇 SQLite 变量上限，按 500 个一批。
 
@@ -211,8 +244,9 @@ v1 支持的子集：
 2. `ensureDailyNote(start)` 取目标 doc ID。
 3. `/api/block/appendBlock`，`parentID = docID`，`data = "- [ ] <title>"`，`dataType = "markdown"`。
 4. 从返回 transactions 读操作 ID；若该 ID 对应列表块 `l`，用 `/api/block/getChildBlocks` 立即找到其第一个列表项 `i` 的 ID，作为任务 ID。**不要依赖写后 SQL**：实测 `blocks` 索引约 1.5–1.9s、attributes 约 3s 才可见，`getChildBlocks` 约 60ms。
-5. `setBlockAttrs(任务ID, { custom-todo:"1", custom-todo-start:start, custom-todo-end:end, custom-todo-status:"todo", custom-todo-priority:priority, custom-todo-created:now })`。
-6. 刷新看板；可选提示"已写入 X 月 X 日日记"。
+5. `setBlockAttrs(任务ID, { custom-todo:"1", custom-todo-start:start, custom-todo-end:end, custom-todo-status:"todo", custom-todo-priority:priority, custom-todo-progress:"0", custom-todo-created:now })`。
+6. 描述非空时：`appendBlock(任务ID, 描述)` → 对返回段落 `setBlockAttrs({ "custom-todo-desc": "1" })`。
+7. 刷新看板；可选提示"已写入 X 月 X 日日记"。
 
 **改开始日期**
 
@@ -224,7 +258,11 @@ v1 支持的子集：
 - 移动完成后再写 `custom-todo-start`。`moveBlock` 服务端会 reload 两端 doc，打开的日记会自动刷新。
 - 移动失败时不改属性，向用户报错，保持数据一致。
 
-**改结束日期 / 状态 / 优先级**：只写属性；看板与跨日条在刷新后更新。
+**改结束日期 / 状态 / 优先级**
+
+- 改结束日期/优先级：只写属性；看板与跨日条在刷新后更新。
+- 改状态按 7.3 的"状态与日期联动"：`done` 写 end=today、progress=100；`todo` 写 progress=0；提前到 `doing`/`done` 时先改开始日期并移动（可能改变任务 ID）。状态与 marker 最后写，确保移动重建时旧任务仍带原 marker。
+- 描述编辑：见 7.4.1；改描述只更新描述段落，不触碰任务块本身。
 
 **删除任务**：确认后 `/api/block/deleteBlock {id: 任务ID}`。验证内核是否级联删除子块（进展）；若未级联，先删子块再删任务。
 
@@ -260,7 +298,7 @@ v1 支持的子集：
 ```
 
 - 四列固定：未开始 / 进行中 / 已完成 / 已取消；列头显示数量。
-- 卡片：左侧 priority 色条（P0 红、P1 橙、P2 蓝灰）、标题、日期范围（`MM-DD → MM-DD`，单日只显示一个日期；逾期红色）、进展条数、来源日记日期。
+- 卡片：左侧 priority 色条（P0 红、P1 橙、P2 蓝灰）、标题、描述摘要（最多两行）、进度条 + 百分比、日期范围（`MM-DD → MM-DD`，单日只显示一个日期；逾期红色）、进展条数、来源日记日期。
 - 排序：优先级升序（P0 先）、开始日期升序、创建时间升序。列内不支持手动拖拽排序（v1）。
 - 空列显示空状态。
 
@@ -270,15 +308,17 @@ v1 支持的子集：
 - 点击卡片：打开右侧详情抽屉。
 - 详情抽屉：
   - 标题（单行输入，失焦/回车保存；先 `getChildBlocks` 取列表项的第一个内容段落，再 `updateBlock(段落ID, 纯标题)`。**不要直接 `updateBlock` 列表项**：实测会删除进展子块并清空 `custom-todo-*` 属性，任务会从看板消失。回车保存前必须忽略输入法组合态：`event.isComposing` 或 `keyCode === 229` 时直接返回）。
+  - 描述（多行文本域 + 保存按钮；空内容删除描述段落；保存后重新给描述段落写 `custom-todo-desc=1`）。
   - 开始日期、结束日期（日期选择器；end 可清空）。
-  - 状态下拉（四态）。
+  - 状态下拉（四态；改状态按 7.3 联动日期与进度）。
+  - 进度滑块 0–100 + 百分比；`done` 时禁用并固定 100。
   - 优先级下拉（P0/P1/P2）。
   - "打开源日记"：`openTab({ app, doc: { id: 任务ID, action: ["cb-get-focus"] } })`。
   - 进展时间线：按时间升序；每条显示时间戳 + 文本。
   - 添加进展输入框（done/cancelled 时禁用并提示"任务已完成/已取消"）。
   - 解除任务管理（保留块，二次确认；设 `custom-todo="0"`）。
   - 删除任务（二次确认）。
-- 新建任务弹窗/抽屉：标题、开始日期（默认今天）、结束日期（可选）、优先级（默认 P2）；提交后创建并刷新。
+- 新建任务弹窗/抽屉：标题、描述（可选、多行）、开始日期（默认今天）、结束日期（可选）、优先级（默认 P2）；提交后创建并刷新。
 - 顶部筛选：日期范围（全部 / 今天 / 本周 / 逾期）、优先级（全部 / P0 / P1 / P2）、标题搜索（客户端过滤）。筛选是纯前端，不改数据。
 - 刷新按钮；加载失败显示错误和重试。
 
@@ -440,9 +480,11 @@ README.zh-CN.md
 ### 16.2 单元测试
 
 - `dates.ts`：Go layout 渲染（默认路径、年/月/日、无表达式、非法表达式）。
-- `tasks.ts`：属性映射、marker/status 对账、筛选（今天/本周/逾期）、排序。
-- SQL 构造与批次拆分。
+- `tasks.ts`：属性映射、marker/status 对账、进度归一化、描述聚合、筛选（今天/本周/逾期）、排序。
+- SQL 构造与批次拆分（含描述查询的显式 LIMIT）。
 - 进展块文本时间戳格式。
+- 状态动作：done/todo 的进度联动、提前 doing/done 的开始/结束日期修正与移动、任务 ID 变化。
+- 描述动作：新建/更新/清空、`updateBlock` 后重写 `custom-todo-desc`、重建时迁移描述。
 
 ### 16.3 手工验收清单
 
@@ -463,6 +505,9 @@ README.zh-CN.md
 15. 修改任务标题 → 任务下的进展子块和 `custom-todo-*` 属性保留，任务仍在看板（不得直接 `updateBlock` 列表项）。
 16. 在日记里勾选任务 → `blocks.markdown` 为 `[X]`，刷新看板后状态正确对账。
 17. 创建/拖拽/改日期后看板立即更新（乐观），约 3.5s 后 SQL 对账结果一致；跨日任务条同步。
+18. 新建任务填写描述 → 日记任务下出现可读的描述段落；看板卡片显示摘要；详情可改多行、清空；刷新后仍保留。
+19. 详情拖动进度到 45% → 卡片进度条/百分比更新；拖到"已完成" → 进度变 100 且滑块禁用；文档勾选/取消勾选 → 100/0 对账。
+20. 创建开始日期为未来的任务 → 直接拖到"进行中"：任务移动到今天的日记，开始日期为今天，结束日期保留；再拖到"已完成"：结束日期为今天、进度 100；两块 ID 变化时详情不重复、不丢失。
 
 ## 17. 风险与缓解
 
@@ -485,6 +530,10 @@ README.zh-CN.md
 | 接管已受管块 | doing/cancelled 被重置为 todo、P0/P1 被重置 | 接管前 `getBlockAttrs`；`custom-todo === "1"` 则跳过不覆盖；自动接管查询排除任何 `custom-todo` |
 | 勾选 marker 落库为大写 `[X]` | 状态对账误判 | 解析大小写不敏感（任何非空格 marker 视为已勾选） |
 | `createDocWithMd` 非幂等 | 同一天两篇日记 | 非今天先 `getIDsByHPath` 查重；按 hpath SQL 查文档加 `type='d'`；`createDailyNote` 后补写属性 |
+| `updateBlock` 清空描述段落的块属性 | 保存后描述从加载器/看板消失 | 更新后立即重写 `custom-todo-desc=1`；失败时向用户报错；加载器只读带标记段落 |
+| 提前完成覆盖计划结束日期 | 原计划日期丢失 | 这是已确认的"以实际发生为准"语义；README/帮助说明，用户仍可在详情手动改回 |
+| 状态变更触发移动/重建导致任务 ID 变化 | 详情/看板出现重复或悬空选中项 | 状态动作返回新 Task；容器移除旧 ID、重指详情、乐观更新后 3.5s 对账 |
+| 重建时只迁移日志、漏掉描述 | 描述子块随旧任务级联删除 | 用即时 API 枚举 `custom-todo-log` 与 `custom-todo-desc` 子块；任一移动失败或残留则不删除旧任务 |
 
 ## 18. 关键 API 清单
 

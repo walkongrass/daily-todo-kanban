@@ -16,11 +16,14 @@
 - 插件名（也是开发目录软链名）：`siyuan-plugin-daily-todo`。
 - v1 只管理**一个**日记笔记本（设置项 `dailyNoteNotebook`）；任务块必须位于该笔记本的日记文档中，否则不加载、不修改。
 - 任务块必须是 `blocks.type === "i"` 且 markdown 带 task list marker；任务的权威 ID 是列表项块的 ID，不是外层列表块。
-- 块属性名和值必须完全一致：`custom-todo`（`"1"` 受管 / `"0"` 已解除）、`custom-todo-start`、`custom-todo-end`、`custom-todo-status`（`todo`/`doing`/`done`/`cancelled`）、`custom-todo-priority`（`"0"`/`"1"`/`"2"`）、`custom-todo-created`、`custom-todo-log`（`"1"`）。
+- 块属性名和值必须完全一致：`custom-todo`（`"1"` 受管 / `"0"` 已解除）、`custom-todo-start`、`custom-todo-end`、`custom-todo-status`（`todo`/`doing`/`done`/`cancelled`）、`custom-todo-priority`（`"0"`/`"1"`/`"2"`）、`custom-todo-progress`（`"0"`–`"100"` 整数）、`custom-todo-created`、`custom-todo-log`（`"1"`）、`custom-todo-desc`（描述段落上的 `"1"`）。
 - 日期只用 `YYYY-MM-DD` 字符串（本地时区）；写入 marker 用 `" "` 与 `"x"`，但从 `blocks.markdown` 读取时必须大小写不敏感（内核落库为 `[X]`）。
 - 任务标题取 `blocks.markdown` 第一行去前缀，**不得**用 `blocks.content`（带前导空格且拼接子块文本）。
-- 标题编辑只更新列表项的内层内容段落（`getChildBlocks` → 第一个 `p` → `updateBlock(段落ID, 标题)`）；**绝不**对列表项本身调用 `updateBlock`（会删进展子块并清空 `custom-todo-*`）。
-- SQL 索引有 1.5–3s 延迟：写后立即读取用 `getChildBlocks`/`getBlockAttrs`；看板写后用返回值乐观更新，约 3.5s 后再用 SQL 对账。
+- 标题编辑只更新列表项的内层内容段落（`getChildBlocks` → 第一个 `p` → `updateBlock(段落ID, 标题)`）；**绝不**对列表项本身调用 `updateBlock`（会删进展子块并清空 `custom-todo-*`）。描述编辑更新带 `custom-todo-desc=1` 的独立段落，且**必须在 `updateBlock` 后重写 `custom-todo-desc=1`**（内核实测会清空块属性）。
+- 描述是任务下可选的单个段落子块，允许多行（同一 `p` 块内 `\n`）；空描述删除该段落。描述按纯文本规范化（删空行、去行尾空白），并拒绝行首块级 Markdown（列表/标题/引用/代码/表格/有序列表），否则内核会拆块。
+- 进度是 0–100 整数：`done` 固定 100；切到 `todo` 重置 0；`doing`/`cancelled` 保留手动值；文档勾选/取消勾选对账时分别置 100/0。
+- 拖拽/详情改状态时：改到 `done` 把结束日期改为今天；改到 `done`/`doing` 时若开始日期晚于今天，先把开始日期改为今天并移动到今天日记，再写状态/marker/进度。移动可能改变任务 ID，调用方必须移除旧 ID 并重指详情。文档里直接勾选只对账状态/进度，不改日期。
+- SQL 索引有 1.5–3s 延迟：写后立即读取用 `getChildBlocks`/`getBlockAttrs`；看板写后用返回值乐观更新，约 3.5s 后再用 SQL 对账。描述读取是 SQL（带显式 LIMIT），保存后乐观更新；描述的即时枚举用 `getChildBlocks` + `getBlockAttrs`。
 - 所有无界 SQL SELECT 必须显式 `LIMIT 1000000`（或分页合并）：内核 `/api/query/sql` 会给无 LIMIT 的 SELECT 自动追加搜索条数上限（默认 64），十几个任务后就会静默截断属性/日志，导致状态/优先级被重置或任务消失。
 - 任务所在日记的日期是开始日期的真源；`custom-todo-start` 是同步投影。
 - 今天的日记用 `/api/filetree/createDailyNote`，调用后始终补写 `custom-dailynote-YYYYMMDD`（复用旧文档时内核不补）；非今天用路径模板 + `getIDsByHPath` 查重 + `/api/filetree/createDocWithMd` + 属性。`createDocWithMd` 非幂等。
@@ -1969,3 +1972,287 @@ git commit -m "fix: address acceptance findings" -m "Co-Authored-By: Claude Code
 ```
 
 （若无修改则跳过提交。）
+
+---
+
+## 追加需求（2026-12-07 确认）
+
+设计补充：任务描述（任务下 `custom-todo-desc=1` 段落，可多行）、进度百分比与进度条、提前拖到 `doing`/`done` 时按实际发生修正开始/完成日期与进度。设计文档 §5、§7.2、§7.3、§7.4.1、§7.5、§8.4、§9.2、§9.3、§16、§17 已更新。
+
+### Task 19: 任务模型扩展（描述与进度）
+
+**Files:**
+- Modify: `src/model/tasks.ts`
+- Test: `tests/model/tasks.test.ts`, `tests/model/taskLoader.test.ts`
+
+**Interfaces:**
+- Consumes: `normalizeTask`, `loadTasks`（Task 5/6）。
+- Produces:
+  - `Task` 新增 `progress: number`（0–100）与 `description: string`。
+  - `normalizeTask(input)` 的 input 新增可选 `description?: string`；返回值 `task.progress`/`task.description`，进度修复写入 `attrWrites["custom-todo-progress"]`。
+  - `loadTasks` 新增描述 SQL；返回的任务带描述。
+
+- [ ] **Step 1: 写失败测试**
+
+`normalizeTask`（attrs 为 `custom-todo` 受管任务）：
+- 无 `custom-todo-progress` → `progress === 0`，且 `attrWrites` 不含 progress。
+- status `done` 且 progress `"45"` → `progress === 100`，`attrWrites["custom-todo-progress"] === "100"`。
+- status `todo` 且 progress `"45"` → 保留 45（手动进度），不写 progress。
+- status `todo`、progress `"abc"` → `progress === 0`，写入 `"0"`。
+- marker `x`、status `todo` → status done 且 progress 100、写入 `"100"`。
+- marker `" "`、status `done` → status todo 且 progress 0、写入 `"0"`。
+- 传入 `description: "第一行\n第二行"` → 原样保留。
+
+`loadTasks`：
+- fake SQL 对描述查询返回 `{task_id:"t1", markdown:"line1\nline2"}` → `Task.description === "line1\nline2"`。
+- 无描述行 → `description === ""`。
+- 断言描述 SQL 含 `custom-todo-desc` 与 `LIMIT 1000000`；任务/属性/日志/描述四类 SELECT 都有显式 LIMIT。
+- 多个描述段落的行按 SQL 返回顺序用 `\n` 拼接。
+
+- [ ] **Step 2: 运行并确认失败**
+
+Run: `PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test tests/model/tasks.test.ts tests/model/taskLoader.test.ts`
+Expected: FAIL（类型/字段/查询断言缺失）。
+
+- [ ] **Step 3: 实现**
+
+- `Task` 加 `progress: number`、`description: string`。
+- 进度解析：仅接受 `/^\d+$/` 且 0–100；缺失 → 0 不写；存在但非法 → 0 并写入 `"0"`；合法前导零按数值规范化（如 `"050"` → 50，写入 `"50"`）。`status === "done"` 强制 100；由 marker 对账触发 `done→todo` 时强制 0。
+- 加载器新增：
+  ```sql
+  SELECT b.parent_id AS task_id, b.markdown FROM blocks b
+  WHERE b.parent_id IN (<taskIds>)
+    AND b.id IN (SELECT block_id FROM attributes WHERE name = 'custom-todo-desc' AND value = '1')
+  ORDER BY b.created LIMIT 1000000;
+  ```
+  按 `task_id` 聚合，多个描述段落按返回顺序以 `\n` 拼接；`normalizeTask` 接收 `description`。
+- 更新所有受 `Task` 类型影响的测试 fixture（补 `progress: 0`、`description: ""`）。
+
+- [ ] **Step 4: 运行并确认通过**
+
+Run: `PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test tests/model/tasks.test.ts tests/model/taskLoader.test.ts`
+Expected: PASS。
+
+- [ ] **Step 5: 提交**
+
+```bash
+git add src/model/tasks.ts tests/model/tasks.test.ts tests/model/taskLoader.test.ts
+git commit -m "feat: add task progress and description to model and loader" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
+```
+
+---
+
+### Task 20: 进度动作与状态/日期联动
+
+**Files:**
+- Modify: `src/model/taskActions.ts`, `src/ui/KanbanTab.svelte`, `src/index.ts`
+- Test: `tests/model/taskActions.test.ts`
+
+**Interfaces:**
+- Consumes: `setTaskDates`、`statusToMarker`、`todayStr`、`compareDates`。
+- Produces:
+  - `setTaskProgress(task: Task, progress: number): Promise<Task>`：四舍五入并夹在 0–100；`done` 强制 100；写 `custom-todo-progress`，返回更新后的 Task。
+  - `setTaskStatus(task: Task, status: TaskStatus, notebook: string, now?: Date): Promise<Task>`：签名新增 `notebook`/`now`；返回的 Task 可能带新 `id`/`docId`/`docDate`/`start`/`end`/`progress`。
+  - 既有调用方（KanbanTab、index 的跨日条 toggle）改为传 notebook，并在返回 ID 变化时 `removeTask(oldId)` 后 `applyTask(updated)`。
+
+- [ ] **Step 1: 写失败测试**
+
+用固定 `NOW = new Date(2026, 11, 7, 10, 0)`（today = `2026-12-07`）与 mock 的 `ensureDailyNote`/`moveTaskBlock`：
+- `setTaskProgress(TASK, 45.6)` → 写 `"46"`，返回 progress 46；`-5` → `"0"`；`150` → `"100"`；done 任务传 40 → 写 `"100"`。
+- `setTaskStatus(task, "done", "nb", NOW)`（start 12-07）→ 写 `custom-todo-end:"2026-12-07"`、status done、progress 100；marker 写 `x`。
+- start 12-10 的 todo → done：先 `ensureDailyNote("nb","2026-12-07",...)` + `moveTaskBlock`（目标今天），再在新 ID 上写 start/end/status/progress，marker `x`；返回新 ID/docId/docDate/start/end。
+- start 12-10 的 todo → doing：移动到今天，start 今天，end 原值（若 end 为空保持空；若 end 早于今天改为今天），status doing，progress 保留（0），marker 不写（已是 `" "`）。
+- start 12-07 → doing：不移动、不改日期、progress 保留。
+- `todo`：progress 0、日期不变、marker `" "`。
+- `cancelled`：progress 保留、日期不变。
+- done 任务（start 12-07，end 12-20）→ doing：不移动，end 不变，progress 保留 100。
+- 若 `task.marker` 已是目标 marker，不调用 `setTaskMarker`。
+
+`KanbanTab` 的状态回调在 mock 返回新 ID 时移除旧任务并应用新任务（如可在现有组件测试中覆盖，否则至少以类型检查保证调用签名）。
+
+- [ ] **Step 2: 运行并确认失败**
+
+Run: `PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test tests/model/taskActions.test.ts`
+Expected: FAIL。
+
+- [ ] **Step 3: 实现**
+
+- `setTaskProgress` 用 `Math.round` + `Math.min/max`；done 直接 100。
+- `setTaskStatus`：
+  1. `today = todayStr(now)`。
+  2. `start = compareDates(task.start, today) > 0 ? today : task.start`。
+  3. `end = status === "done" ? today : task.end`；doing 且 `start !== task.start` 且 end 早于 today 时 `end = today`。
+  4. 若 `start !== task.start`：`setTaskDates(task, start, end, notebook, now)`（内部创建今天日记并移动）；否则若 end 变化：`setBlockAttrs(task.id, {"custom-todo-end": end})`。
+  5. 在结果任务 ID 上写 `{ "custom-todo-status": status }`；`done` 加 `custom-todo-progress:"100"`，`todo` 加 `"0"`。
+  6. 目标 marker 与当前不同才写 marker；返回合并后的 Task。
+- KanbanTab `handleStatusChange`：传 notebook；`updated.id !== task.id` 时 `removeTask(task.id)`，若详情正选中旧 ID 则 `selectedTaskId = updated.id`；再 `applyTask(updated)` + `scheduleRefresh(notebook, 3500)`。
+- index `toggleStripTask`：传配置的 notebook；同样处理 ID 变化（`removeTask`）。
+
+- [ ] **Step 4: 运行并确认通过**
+
+Run: `PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test tests/model/taskActions.test.ts && PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm check`
+Expected: PASS，0 错误。
+
+- [ ] **Step 5: 提交**
+
+```bash
+git add src/model/taskActions.ts src/ui/KanbanTab.svelte src/index.ts tests/model/taskActions.test.ts
+git commit -m "feat: link status transitions to actual dates and progress" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
+```
+
+---
+
+### Task 21: 描述动作与移动/重建迁移
+
+**Files:**
+- Modify: `src/model/taskActions.ts`, `src/model/dailyNote.ts`
+- Test: `tests/model/taskActions.test.ts`, `tests/model/taskMove.test.ts`
+
+**Interfaces:**
+- Consumes: `appendBlock`（返回新块 ID）、`getChildBlocks`、`getBlockAttrs`、`updateBlockMarkdown`、`deleteBlock`、`moveBlock`。
+- Produces:
+  - `CreateTaskInput` 新增可选 `description?: string`；`createTask` 创建描述段落并返回 `Task.description`。
+  - `saveTaskDescription(task: Task, text: string): Promise<Task>`：空/纯空白删除描述段落；已有则更新并重写 `custom-todo-desc=1`；没有则追加并打标记。
+  - `adoptTask` 写 `custom-todo-progress`（marker x → 100，否则 0）。
+  - `moveTaskBlock` 重建路径迁移 `custom-todo-desc` 子块，并复制 `custom-todo-progress`/`custom-todo-created`。
+
+- [ ] **Step 1: 写失败测试**
+
+`createTask`：
+- 带 `description:"第一行\n第二行"` → 任务创建后 `appendBlock(taskId, ...)`，返回段落 ID，`setBlockAttrs(descId,{"custom-todo-desc":"1"})`；返回 Task.description 为该文本。
+- 描述空/仅空白 → 不调用描述 append。
+
+`saveTaskDescription`：
+- 无描述、文本非空 → `appendBlock(task.id, text)` + 写 `custom-todo-desc=1`；返回 Task.description。
+- 已有描述 → `updateBlock(descId, 新文本)` **之后** `setBlockAttrs(descId, {"custom-todo-desc":"1"})`；断言调用顺序。
+- 文本为空 → 删除描述段落，返回 `description:""`；没有描述时为空操作。
+- 多行文本保留单换行；连续空行折叠为一个换行，行尾空白删除；行首 `- ` / `# ` / `> ` 等块级 Markdown 抛 `TaskValidationError`，不写入。
+
+`adoptTask`：写 `custom-todo-progress` `"100"`（marker x）或 `"0"`。
+
+`moveTaskBlock` 重建：
+- `getChildBlocks` 返回日志 + 描述子块；两者都被 `moveBlock` 到新任务；描述子块移动失败 → 抛错、不 transfer/delete。
+- 移动后仍有 `custom-todo-desc` 子块残留 → 抛错、不 transfer/delete。
+- 新任务 `setBlockAttrs` 含 `custom-todo-progress` 与 `custom-todo-created`（=task.created）。
+
+- [ ] **Step 2: 运行并确认失败**
+
+Run: `PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test tests/model/taskActions.test.ts tests/model/taskMove.test.ts`
+Expected: FAIL。
+
+- [ ] **Step 3: 实现**
+
+- `createTask`：在任务属性写入后，若描述 trim 非空则 `appendBlock(item.id, description)` → `setBlockAttrs(descId, {"custom-todo-desc":"1"})`；无描述不写。属性写入加 `"custom-todo-progress":"0"`。
+- `saveTaskDescription`：规范化 `\r\n`→`\n`、逐行去行尾空白、删除空行后用 `\n` 连接；若任一行以块级 Markdown 开头（`-+*>`、`#`、围栏代码、表格、`1.`/`1)`）抛 `TaskValidationError`。`getChildBlocks(task.id)` + 每个子块 `getBlockAttrs` 找 `custom-todo-desc==="1"`；空文本删除全部描述子块；有描述则更新第一个并**重写属性**，再删除多余描述子块；无描述则 append + 属性。返回 `{...task, description}`。`createTask` 的描述使用同一规范化函数。
+- `adoptTask` 属性写入加 progress。
+- `dailyNote.ts`：把 `findLogChildIds` 泛化为 `findMarkedChildIds(taskId, attrName)`；重建时分别枚举/移动 `custom-todo-log` 与 `custom-todo-desc`，错误信息带类别；移动后分别重查两类，任一残留则抛错；新任务属性加 `custom-todo-progress: String(task.progress)` 与 `custom-todo-created: task.created`。
+
+- [ ] **Step 4: 运行并确认通过**
+
+Run: `PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test tests/model/taskActions.test.ts tests/model/taskMove.test.ts`
+Expected: PASS。
+
+- [ ] **Step 5: 提交**
+
+```bash
+git add src/model/taskActions.ts src/model/dailyNote.ts tests/model/taskActions.test.ts tests/model/taskMove.test.ts
+git commit -m "feat: add description actions and migrate descriptions on rebuild" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
+```
+
+---
+
+### Task 22: 看板/详情/新建弹窗的描述与进度 UI
+
+**Files:**
+- Modify: `src/ui/TaskCard.svelte`, `src/ui/TaskDetail.svelte`, `src/ui/CreateTaskDialog.svelte`, `src/ui/KanbanTab.svelte`, `src/index.scss`
+- Modify: `i18n/zh_CN.json`, `i18n/en_US.json`
+- Test: `tests/ui/KanbanBoard.test.ts`, `tests/ui/TaskDetail.test.ts`, `tests/ui/CreateTaskDialog.test.ts`
+
+**Interfaces:**
+- Consumes: `Task.progress`/`Task.description`（Task 19）、`setTaskProgress`/`saveTaskDescription`（Tasks 20/21）。
+- Produces:
+  - 卡片：描述摘要（非空时），进度条 + `{progress}%`；testid `task-progress-{id}`、`task-description-{id}`。
+  - TaskDetail props 新增 `onSaveDescription(text: string)`、`onChangeProgress(progress: number)`；描述文本域 + 保存按钮（testid `detail-description-input`、`save-description-button`）；进度滑块（testid `detail-progress`）+ 百分比（`detail-progress-value`）；done 时禁用滑块并显示 100。
+  - 新建弹窗新增描述文本域（testid `description-input`），提交 input 带 `description`。
+  - KanbanTab 实现两个新回调：保存后 `applyTask` + `scheduleRefresh(3500)`；失败提示。
+  - i18n 新键（两种语言同键集）：`description`、`descriptionPlaceholder`、`saveDescription`、`progress`、`updateDescriptionFailed`、`updateProgressFailed`。
+
+- [ ] **Step 1: 写失败测试**
+
+- TaskCard/KanbanBoard：带 description 的任务渲染摘要；空描述不渲染；卡片显示 `45%` 且进度条宽度/属性正确。
+- TaskDetail：修改描述并点击保存 → `onSaveDescription` 收到文本；进度滑块 `onchange` → `onChangeProgress(60)`；status done 时滑块 disabled 且值为 100；描述 prop 变化时输入框同步。
+- CreateTaskDialog：填写描述提交 → `onSubmit` 的 input 含 `description`；重新打开表单清空。
+- i18n 键集一致性（如现有测试）。
+
+- [ ] **Step 2: 运行并确认失败**
+
+Run: `PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test tests/ui/KanbanBoard.test.ts tests/ui/TaskDetail.test.ts tests/ui/CreateTaskDialog.test.ts`
+Expected: FAIL。
+
+- [ ] **Step 3: 实现**
+
+- TaskCard 在标题后渲染 `{#if task.description}` 摘要（CSS 两行截断）；进度行用 `style="width: {task.progress}%"`，始终显示百分比。
+- TaskDetail：`description = $state(untrack(() => task.description))`、`savedDescription`、`progress = $state(untrack(() => task.progress))`；`$effect` 在任务切换/外部更新时同步；保存按钮在 trim 后与 savedDescription 不同时调用 `onSaveDescription`；进度滑块 `type="range" min="0" max="100" step="1"`，done 禁用，`onchange` 调 `onChangeProgress(Number(...))`。
+- CreateTaskDialog：`description` state、重置、textarea、提交。
+- KanbanTab：
+  - `handleSaveDescription(text)`：`saveTaskDescription(task, text)` → `applyTask(updated)` + `scheduleRefresh(notebook,3500)`；错误 `updateDescriptionFailed`。
+  - `handleChangeProgress(progress)`：`setTaskProgress(task, progress)` → `applyTask(updated)` + `scheduleRefresh`; 错误 `updateProgressFailed`。
+  - 传给 TaskDetail。
+- 样式：`.task-card-description`（两行截断）、`.task-card-progress*`、`.task-detail-progress*`、`.task-dialog-field textarea`。
+
+- [ ] **Step 4: 运行并确认通过**
+
+Run: `PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test tests/ui/KanbanBoard.test.ts tests/ui/TaskDetail.test.ts tests/ui/CreateTaskDialog.test.ts && PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm check`
+Expected: PASS，0 错误。
+
+- [ ] **Step 5: 提交**
+
+```bash
+git add src/ui src/index.scss i18n tests/ui
+git commit -m "feat: show and edit task description and progress in the UI" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
+```
+
+---
+
+### Task 23: 跨日条进度、README 与最终验收
+
+**Files:**
+- Modify: `src/ui/Strip.svelte`, `README.md`, `README.zh-CN.md`
+- Test: `tests/ui/Strip.test.ts`
+
+**Interfaces:**
+- Consumes: 全部前置任务。
+- Produces: 跨日条显示进度百分比；README 覆盖描述/进度/提前执行语义；最终构建与验收。
+
+- [ ] **Step 1: 写失败测试**
+
+`tests/ui/Strip.test.ts`：任务 progress 45 → 行内出现 `45%`（testid `strip-progress-{id}`）。
+
+- [ ] **Step 2: 运行并确认失败**
+
+Run: `PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test tests/ui/Strip.test.ts`
+Expected: FAIL。
+
+- [ ] **Step 3: 实现与文档**
+
+- Strip 行内增加 `<span data-testid="strip-progress-{id}">{task.progress}%</span>`。
+- README（中英）：功能列表加描述/进度；使用说明加新建/详情编辑描述、进度滑块、done=100/todo=0；数据存储加 `custom-todo-desc` 段落与 `custom-todo-progress`；"提前拖到进行中/已完成"的日期修正语义与"done 会覆盖计划结束日期"的说明；v1 限制更新。
+- 设计 §16.3 的第 18–20 条加入验收清单（若未加）。
+
+- [ ] **Step 4: 全量验证并提交**
+
+Run:
+```bash
+PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm check
+PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm test
+PATH=/Users/apple/workspace/node/global/bin:$PATH pnpm build
+PATH=/Users/apple/workspace/node/global/bin:$PATH NODE_ENV=development pnpm exec vite build
+```
+Expected: check 0/0；全部测试通过；`dist/`、`package.zip`、`dev/` 重建。
+
+```bash
+git add -A
+git commit -m "feat: show progress in the cross-day strip and document new features" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
+```
+
+手工验收（在 6807 测试工作区）：在原有 17 条之外执行设计 §16.3 的 18–20 条；重点检查描述保存后刷新仍可见、进度条/对账、未来任务提前拖动的日期与任务 ID 处理。
