@@ -258,7 +258,7 @@ const updateChains = new Map<string, Promise<unknown>>();
  * Cross-window safety uses three layers:
  * 1. a named Web Lock (when available) serializes ensure across windows;
  * 2. a storage marker (`daily-todo-month-doc:<notebook>:<month>`) caches the
- *    document id, verified with `getBlockAttrs` and cleared when stale;
+ *    document id, verified with `getHPathByID` and cleared when stale;
  * 3. inside the lock, `getIDsByHPath` is consulted before the non-idempotent
  *    `createDocWithMd`, and a reused document is backfilled with
  *    `custom-todo-month-note` when that attribute is missing.

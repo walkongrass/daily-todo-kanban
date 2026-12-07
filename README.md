@@ -1,6 +1,6 @@
 # Daily Todo Kanban
 
-**Version V1.0.1** · Requires SiYuan 3.8.3 or later (desktop, including the browser desktop UI)
+**Version V1.1.0** · Requires SiYuan 3.8.3 or later (desktop, including the browser desktop UI)
 
 A SiYuan plugin that gathers the task checkboxes scattered across your daily
 notes into one kanban board. Tasks stay in your documents as native
@@ -55,6 +55,7 @@ priority. The task is appended to the daily note of its start date.
 - Start/end dates, priority (P0/P1/P2) and timestamped updates.
 - Optional multi-line description, manual 0–100 progress and progress bars.
 - A virtual cross-day strip above daily notes, listing tasks that span the day.
+- Monthly-note aggregation: the month note embeds every daily note of that month; open it with the **Open this month's note** command.
 - Adopt existing checkbox list items with a command, or automatically.
 - Filters for today / this week / overdue, by priority, and title search.
 - Chinese and English UI; tasks remain readable when the plugin is disabled.
@@ -104,6 +105,12 @@ daily-note save path configured; otherwise choose it manually.
   click the title or ↗ to open the source note, and use the arrow at the
   top-right to collapse/expand it. Toggling writes to the task's own daily
   note and may trigger the early-completion date correction.
+- **Monthly note**: run **Open this month's note** to open/create the month
+  note for the current daily-note month. The plugin maintains a
+  "Monthly notes (auto-generated)" managed section at the end, embedding each
+  daily note of the month by date. Daily-note content stays live; reopening
+  the month note adds newly appeared days, and user content outside the
+  managed section is preserved.
 - **Description and progress**: the description box sits directly under the
   title and saves automatically when it loses focus; the **Save description**
   button is also available. A failed save keeps the draft for another try;
@@ -147,6 +154,10 @@ daily-note save path configured; otherwise choose it manually.
 - The cross-day strip is rendered by the plugin and copies no task content
   into other notes; toggling its checkbox updates the task in its own daily
   note (and may move the task when completed early).
+- The monthly note is a separate document (default path `YYYY-MM` under the
+  daily-note folder). Blocks tagged `custom-todo-month-section`,
+  `custom-todo-month-day` and `custom-todo-month-doc` are maintained by the
+  plugin; it never writes monthly aggregation content into daily notes.
 
 If the plugin is disabled or removed, tasks and updates remain ordinary,
 readable document content.
@@ -167,3 +178,6 @@ readable document content.
   block-level Markdown line starts are rejected, inline Markdown is rendered,
   and untagged child blocks are not part of it. Rich or multi-block content
   must be edited directly in the document.
+- A monthly note's whole-note embeds grow with the month and render more
+  heavily than a normal document; do not nest personal content inside the
+  managed section, since it is moved out or rebuilt on update.
