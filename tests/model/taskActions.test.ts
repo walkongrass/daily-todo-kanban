@@ -1,0 +1,511 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { configureApi } from "@/api";
+import { moveTaskBlock } from "@/model/dailyNote";
+import { TaskValidationError } from "@/model/errors";
+import type { Task } from "@/model/tasks";
+import {
+    adoptTask,
+    adoptUnmanagedInDoc,
+    createTask,
+    deleteTask,
+    detachTask,
+    setTaskDates,
+    setTaskPriority,
+    setTaskStatus,
+    updateTaskTitle,
+    type CreateTaskInput
+} from "@/model/taskActions";
+
+// The move strategies themselves are covered by taskMove.test.ts. Here
+// moveTaskBlock is mocked so setTaskDates' contract with it (target doc,
+// new start, and the possibly-changed task id) can be asserted directly.
+vi.mock("@/model/dailyNote", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@/model/dailyNote")>();
+    return { ...actual, moveTaskBlock: vi.fn() };
+});
+
+interface RecordedCall {
+    url: string;
+    body: any;
+}
+
+let calls: RecordedCall[] = [];
+
+beforeEach(() => {
+    calls = [];
+    vi.mocked(moveTaskBlock).mockReset();
+});
+
+function fakeKernel(routes: Record<string, (body: any) => any>): void {
+    configureApi(async (url, body) => {
+        calls.push({ url, body });
+        const handler = routes[url];
+        if (!handler) {
+            throw new Error(`unexpected kernel call: ${url}`);
+        }
+        return handler(body);
+    });
+}
+
+const ok = (data: any) => ({ code: 0, msg: "", data });
+const appendOk = (id: string) => ok([{ doOperations: [{ id }] }]);
+const urls = (): string[] => calls.map((call) => call.url);
+const callsTo = (url: string): RecordedCall[] => calls.filter((call) => call.url === url);
+
+const TODAY = "2026-12-07";
+const NOW = new Date(2026, 11, 7, 14, 30);
+const NOW_STAMP = "2026-12-07 14:30";
+
+const TASK: Task = {
+    id: "t1",
+    title: "Write report",
+    start: "2026-12-07",
+    end: "2026-12-09",
+    status: "doing",
+    priority: "1",
+    created: "20261207090000-abcdefg",
+    docId: "d1",
+    docDate: "2026-12-07",
+    logCount: 2,
+    marker: " "
+};
+
+const BASE_INPUT: CreateTaskInput = {
+    title: "Write report",
+    start: TODAY,
+    end: "",
+    priority: "1"
+};
+
+interface CreateRoutes {
+    children?: any[];
+    onTaskAttrs?: (body: any) => any;
+    onAppend?: (body: any) => any;
+}
+
+/** Routes for createTask when today's daily note has to be created. */
+function createTaskRoutes(options: CreateRoutes = {}): Record<string, (body: any) => any> {
+    return {
+        "/api/query/sql": () => ok([]),
+        "/api/filetree/createDailyNote": (body) => {
+            expect(body).toEqual({ notebook: "nb" });
+            return ok({ id: "d1" });
+        },
+        "/api/attr/setBlockAttrs": (body) => {
+            // ensureDailyNote backfills the daily-note attribute first.
+            if (body.id === "d1") {
+                return ok(null);
+            }
+            return options.onTaskAttrs ? options.onTaskAttrs(body) : ok(null);
+        },
+        "/api/block/appendBlock": options.onAppend ?? (() => appendOk("l1")),
+        "/api/block/getChildBlocks": () =>
+            ok(
+                options.children ?? [
+                    {
+                        id: "t1",
+                        type: "i",
+                        markdown: "- [ ] Write report",
+                        created: "20261207143000-abc"
+                    }
+                ]
+            )
+    };
+}
+
+describe("createTask", () => {
+    it("creates the task in today's daily note and writes all six attributes", async () => {
+        const attrsBodies: any[] = [];
+        fakeKernel(
+            createTaskRoutes({
+                onTaskAttrs: (body) => {
+                    attrsBodies.push(body);
+                    return ok(null);
+                }
+            })
+        );
+
+        const task = await createTask("nb", BASE_INPUT, NOW);
+
+        expect(task).toEqual({
+            id: "t1",
+            title: "Write report",
+            start: TODAY,
+            end: "",
+            status: "todo",
+            priority: "1",
+            created: "20261207143000-abc",
+            docId: "d1",
+            docDate: TODAY,
+            logCount: 0,
+            marker: " "
+        });
+        expect(callsTo("/api/block/appendBlock")[0].body).toEqual({
+            parentID: "d1",
+            dataType: "markdown",
+            data: "- [ ] Write report"
+        });
+        expect(callsTo("/api/block/getChildBlocks")[0].body).toEqual({ id: "l1" });
+        expect(attrsBodies).toEqual([
+            {
+                id: "t1",
+                attrs: {
+                    "custom-todo": "1",
+                    "custom-todo-start": TODAY,
+                    "custom-todo-end": null,
+                    "custom-todo-status": "todo",
+                    "custom-todo-priority": "1",
+                    "custom-todo-created": NOW_STAMP
+                }
+            }
+        ]);
+        // No SQL read-back after the writes: the task is built from the
+        // immediate getChildBlocks result (the SQL index lags behind).
+        expect(urls()).toEqual([
+            "/api/query/sql",
+            "/api/filetree/createDailyNote",
+            "/api/attr/setBlockAttrs",
+            "/api/block/appendBlock",
+            "/api/block/getChildBlocks",
+            "/api/attr/setBlockAttrs"
+        ]);
+    });
+
+    it("trims the title and folds line breaks into spaces", async () => {
+        fakeKernel(createTaskRoutes());
+
+        const task = await createTask(
+            "nb",
+            { ...BASE_INPUT, title: "  Line one\nLine two  " },
+            NOW
+        );
+
+        expect(callsTo("/api/block/appendBlock")[0].body.data).toBe("- [ ] Line one Line two");
+        expect(task.title).toBe("Line one Line two");
+    });
+
+    it.each(["", "   ", "\n", " \n "])(
+        "rejects a blank title without touching the kernel (%j)",
+        async (title) => {
+            fakeKernel({});
+
+            await expect(
+                createTask("nb", { ...BASE_INPUT, title }, NOW)
+            ).rejects.toBeInstanceOf(TaskValidationError);
+            expect(calls).toHaveLength(0);
+        }
+    );
+
+    it("throws when the appended list has no list item", async () => {
+        fakeKernel(createTaskRoutes({ children: [] }));
+
+        await expect(createTask("nb", BASE_INPUT, NOW)).rejects.toThrow(
+            "task list item not found"
+        );
+        // Only the daily note's own attribute was written.
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body.id)).toEqual(["d1"]);
+    });
+});
+
+describe("updateTaskTitle", () => {
+    it("updates only the inner content paragraph, never the list item", async () => {
+        fakeKernel({
+            "/api/block/getChildBlocks": (body) => {
+                expect(body).toEqual({ id: "t1" });
+                return ok([
+                    { id: "p1", type: "p", markdown: "Write report" },
+                    { id: "p2", type: "p", markdown: "2026-12-07 09:00 · progress" }
+                ]);
+            },
+            "/api/block/updateBlock": (body) => {
+                expect(body).toEqual({ id: "p1", dataType: "markdown", data: "New title" });
+                return ok(null);
+            }
+        });
+
+        const updated = await updateTaskTitle(TASK, "  New title  ");
+
+        expect(updated).toEqual({ ...TASK, title: "New title" });
+        expect(callsTo("/api/block/updateBlock").map((call) => call.body.id)).toEqual(["p1"]);
+        expect(callsTo("/api/block/updateBlock").some((call) => call.body.id === "t1")).toBe(false);
+    });
+
+    it("throws TaskValidationError when there is no content paragraph", async () => {
+        fakeKernel({
+            "/api/block/getChildBlocks": () => ok([{ id: "l2", type: "l" }])
+        });
+
+        await expect(updateTaskTitle(TASK, "New title")).rejects.toBeInstanceOf(
+            TaskValidationError
+        );
+        expect(callsTo("/api/block/updateBlock")).toHaveLength(0);
+    });
+
+    it("rejects a blank title without touching the document", async () => {
+        fakeKernel({});
+
+        await expect(updateTaskTitle(TASK, "   ")).rejects.toBeInstanceOf(TaskValidationError);
+        expect(calls).toHaveLength(0);
+    });
+});
+
+describe("setTaskStatus", () => {
+    it("writes the status attribute before checking the box", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "t1", attrs: { "custom-todo-status": "done" } });
+                return ok(null);
+            },
+            "/api/block/updateTaskListItemMarker": (body) => {
+                expect(body).toEqual({ id: "t1", marker: "x" });
+                return ok(null);
+            }
+        });
+
+        const updated = await setTaskStatus(TASK, "done");
+
+        expect(updated.status).toBe("done");
+        expect(updated.marker).toBe("x");
+        expect(urls()).toEqual([
+            "/api/attr/setBlockAttrs",
+            "/api/block/updateTaskListItemMarker"
+        ]);
+    });
+
+    it("unchecks the box when moving a done task back to doing", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "t1", attrs: { "custom-todo-status": "doing" } });
+                return ok(null);
+            },
+            "/api/block/updateTaskListItemMarker": (body) => {
+                expect(body).toEqual({ id: "t1", marker: " " });
+                return ok(null);
+            }
+        });
+
+        const updated = await setTaskStatus({ ...TASK, status: "done", marker: "x" }, "doing");
+
+        expect(updated.status).toBe("doing");
+        expect(updated.marker).toBe(" ");
+    });
+
+    it("does not rewrite an already-correct marker", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": () => ok(null)
+        });
+
+        const updated = await setTaskStatus(TASK, "doing");
+
+        expect(updated.status).toBe("doing");
+        expect(updated.marker).toBe(" ");
+        expect(callsTo("/api/block/updateTaskListItemMarker")).toHaveLength(0);
+    });
+});
+
+describe("setTaskDates", () => {
+    it("only updates the end attribute when the start date is unchanged", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "t1", attrs: { "custom-todo-end": "2026-12-10" } });
+                return ok(null);
+            }
+        });
+
+        const updated = await setTaskDates(TASK, TASK.start, "2026-12-10", "nb");
+
+        expect(updated).toEqual({ ...TASK, end: "2026-12-10" });
+        expect(urls()).toEqual(["/api/attr/setBlockAttrs"]);
+    });
+
+    it("clears the end attribute with null", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "t1", attrs: { "custom-todo-end": null } });
+                return ok(null);
+            }
+        });
+
+        const updated = await setTaskDates(TASK, TASK.start, "", "nb");
+
+        expect(updated).toEqual({ ...TASK, end: "" });
+        expect(callsTo("/api/block/moveBlock")).toHaveLength(0);
+    });
+
+    it("rejects an end date before the start date", async () => {
+        fakeKernel({});
+
+        await expect(
+            setTaskDates(TASK, "2026-12-09", "2026-12-08", "nb")
+        ).rejects.toBeInstanceOf(TaskValidationError);
+        expect(calls).toHaveLength(0);
+    });
+
+    it("moves the task to the new daily note and writes dates on the resulting id", async () => {
+        const moveMock = vi.mocked(moveTaskBlock);
+        let moved = false;
+        moveMock.mockImplementation(async () => {
+            moved = true;
+            return { strategy: "rebuild", taskId: "newId" };
+        });
+
+        fakeKernel({
+            "/api/query/sql": (body) => {
+                expect(body.stmt).toContain("custom-dailynote-20261209");
+                expect(body.stmt).toContain("'nb'");
+                return ok([{ id: "d2" }]);
+            },
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(moved).toBe(true);
+                expect(body).toEqual({
+                    id: "newId",
+                    attrs: {
+                        "custom-todo-start": "2026-12-09",
+                        "custom-todo-end": "2026-12-10"
+                    }
+                });
+                return ok(null);
+            }
+        });
+
+        const updated = await setTaskDates(TASK, "2026-12-09", "2026-12-10", "nb", NOW);
+
+        expect(moveMock).toHaveBeenCalledTimes(1);
+        expect(moveMock).toHaveBeenCalledWith(TASK, "d2", "2026-12-09");
+        expect(updated).toEqual({
+            ...TASK,
+            id: "newId",
+            start: "2026-12-09",
+            end: "2026-12-10",
+            docId: "d2",
+            docDate: "2026-12-09"
+        });
+        expect(callsTo("/api/attr/setBlockAttrs")).toHaveLength(1);
+    });
+});
+
+describe("setTaskPriority", () => {
+    it("writes the priority attribute and returns the updated task", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "t1", attrs: { "custom-todo-priority": "0" } });
+                return ok(null);
+            }
+        });
+
+        const updated = await setTaskPriority(TASK, "0");
+
+        expect(updated).toEqual({ ...TASK, priority: "0" });
+        expect(urls()).toEqual(["/api/attr/setBlockAttrs"]);
+    });
+});
+
+describe("deleteTask and detachTask", () => {
+    it("deletes the task block", async () => {
+        fakeKernel({
+            "/api/block/deleteBlock": (body) => {
+                expect(body).toEqual({ id: "t1" });
+                return ok(null);
+            }
+        });
+
+        await deleteTask("t1");
+
+        expect(urls()).toEqual(["/api/block/deleteBlock"]);
+    });
+
+    it("detaches a task by marking custom-todo as 0", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "t1", attrs: { "custom-todo": "0" } });
+                return ok(null);
+            }
+        });
+
+        await detachTask("t1");
+
+        expect(urls()).toEqual(["/api/attr/setBlockAttrs"]);
+    });
+});
+
+describe("adoptTask", () => {
+    it.each([
+        ["x", "done"],
+        [" ", "todo"]
+    ] as const)("maps marker %j to status %s", async (marker, status) => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({
+                    id: "t1",
+                    attrs: {
+                        "custom-todo": "1",
+                        "custom-todo-start": TODAY,
+                        "custom-todo-status": status,
+                        "custom-todo-priority": "0",
+                        "custom-todo-created": NOW_STAMP
+                    }
+                });
+                return ok(null);
+            }
+        });
+
+        await adoptTask({ blockId: "t1", docDate: TODAY, marker, priority: "0", now: NOW });
+
+        expect(urls()).toEqual(["/api/attr/setBlockAttrs"]);
+    });
+});
+
+describe("adoptUnmanagedInDoc", () => {
+    it("adopts only task list items without a custom-todo attribute", async () => {
+        fakeKernel({
+            "/api/query/sql": (body) => {
+                const stmt: string = body.stmt;
+                expect(stmt).toContain("SELECT b.id, b.markdown FROM blocks b");
+                expect(stmt).toContain("b.root_id = 'd1'");
+                expect(stmt).toContain("b.type = 'i'");
+                // Any existing custom-todo attribute ("0" or "1") excludes the block.
+                expect(stmt).toContain(
+                    "NOT IN (SELECT block_id FROM attributes WHERE name = 'custom-todo')"
+                );
+                return ok([
+                    { id: "t1", markdown: "- [X] Ship release" },
+                    { id: "t2", markdown: "- ordinary bullet" }
+                ]);
+            },
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({
+                    id: "t1",
+                    attrs: {
+                        "custom-todo": "1",
+                        "custom-todo-start": TODAY,
+                        "custom-todo-status": "done",
+                        "custom-todo-priority": "2",
+                        "custom-todo-created": expect.stringMatching(
+                            /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/
+                        )
+                    }
+                });
+                return ok(null);
+            }
+        });
+
+        await expect(adoptUnmanagedInDoc("d1", TODAY, "2")).resolves.toBe(1);
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body.id)).toEqual(["t1"]);
+    });
+
+    it("returns 0 and writes nothing when there are no task markers", async () => {
+        fakeKernel({
+            "/api/query/sql": () =>
+                ok([
+                    { id: "b1", markdown: "- ordinary bullet" },
+                    { id: "b2", markdown: "1. numbered item" }
+                ]),
+            "/api/attr/setBlockAttrs": () => {
+                throw new Error("must not adopt non-task list items");
+            }
+        });
+
+        await expect(adoptUnmanagedInDoc("d1", TODAY, "2")).resolves.toBe(0);
+        expect(calls).toHaveLength(1);
+    });
+});

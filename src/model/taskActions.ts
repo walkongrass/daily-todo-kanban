@@ -1,0 +1,240 @@
+import {
+    appendBlock,
+    deleteBlock,
+    getChildBlocks,
+    setBlockAttrs,
+    setTaskMarker,
+    sql,
+    updateBlockMarkdown
+} from "@/api";
+import { compareDates, nowStamp, todayStr, type DateStr } from "@/model/dates";
+import { ensureDailyNote, moveTaskBlock } from "@/model/dailyNote";
+import { TaskValidationError } from "@/model/errors";
+import {
+    parseTaskTitle,
+    statusToMarker,
+    type Priority,
+    type Task,
+    type TaskStatus
+} from "@/model/tasks";
+
+export interface CreateTaskInput {
+    title: string;
+    start: DateStr;
+    end: DateStr | "";
+    priority: Priority;
+}
+
+export interface AdoptTaskInput {
+    blockId: string;
+    docDate: DateStr;
+    marker: " " | "x";
+    priority: Priority;
+    now?: Date;
+}
+
+interface UnmanagedItemRow {
+    id: string;
+    markdown: string;
+}
+
+/**
+ * Normalizes a user-entered title into a single line.
+ *
+ * Surrounding whitespace is removed and line breaks are folded into spaces, so
+ * a pasted multi-line title can never break the list-item markdown. A title
+ * that is blank after normalization is a validation error.
+ */
+function sanitizeTitle(title: string): string {
+    const singleLine = title.replace(/\r?\n/g, " ").trim();
+    if (singleLine === "") {
+        throw new TaskValidationError("Task title cannot be empty");
+    }
+    return singleLine;
+}
+
+function throwIfEndBeforeStart(start: DateStr, end: DateStr | ""): void {
+    if (end !== "" && compareDates(end, start) < 0) {
+        throw new TaskValidationError("Task end date cannot be before its start date");
+    }
+}
+
+/**
+ * Creates a managed task in the daily note for `input.start`.
+ *
+ * The new list item is resolved with `getChildBlocks` immediately after the
+ * append: the SQL index lags behind writes by seconds, so the returned `Task`
+ * is constructed from the kernel's append/child responses instead of a
+ * re-read.
+ */
+export async function createTask(
+    notebook: string,
+    input: CreateTaskInput,
+    now?: Date
+): Promise<Task> {
+    const title = sanitizeTitle(input.title);
+    const docId = await ensureDailyNote(notebook, input.start, todayStr(now));
+    const listId = await appendBlock(docId, `- [ ] ${title}`);
+
+    const children = await getChildBlocks(listId);
+    const item = children.find((child) => child.type === "i");
+    if (!item) {
+        throw new Error("task list item not found");
+    }
+
+    await setBlockAttrs(item.id, {
+        "custom-todo": "1",
+        "custom-todo-start": input.start,
+        "custom-todo-end": input.end || null,
+        "custom-todo-status": "todo",
+        "custom-todo-priority": input.priority,
+        "custom-todo-created": nowStamp(now)
+    });
+
+    return {
+        id: item.id,
+        title,
+        start: input.start,
+        end: input.end,
+        status: "todo",
+        priority: input.priority,
+        created: item.created ?? "",
+        docId,
+        docDate: input.start,
+        logCount: 0,
+        marker: " "
+    };
+}
+
+/**
+ * Renames a task by rewriting only its inner content paragraph.
+ *
+ * `updateBlock` on the list item itself would delete the progress child
+ * blocks and wipe the `custom-todo-*` attributes (Task 1 kernel finding), so
+ * the first paragraph child is the only block that may be touched.
+ */
+export async function updateTaskTitle(task: Task, title: string): Promise<Task> {
+    const singleLine = sanitizeTitle(title);
+    const children = await getChildBlocks(task.id);
+    const paragraph = children.find((child) => child.type === "p");
+    if (!paragraph) {
+        throw new TaskValidationError("task content paragraph not found");
+    }
+    await updateBlockMarkdown(paragraph.id, singleLine);
+    return { ...task, title: singleLine };
+}
+
+/**
+ * Writes the four-state status, then projects it onto the document checkbox.
+ * An already-correct marker is not rewritten (the attribute still is).
+ */
+export async function setTaskStatus(task: Task, status: TaskStatus): Promise<Task> {
+    await setBlockAttrs(task.id, { "custom-todo-status": status });
+    const marker = statusToMarker(status);
+    if (task.marker !== marker) {
+        await setTaskMarker(task.id, marker);
+    }
+    return { ...task, status, marker };
+}
+
+/**
+ * Changes the task's date range.
+ *
+ * When only the end date changes, a single attribute write is enough. When
+ * the start date changes, the block must physically move to the daily note of
+ * the new start (the containing note is the source of truth for `start`);
+ * `moveTaskBlock` may rebuild the task under a new block id, so the final
+ * attribute write targets `result.taskId`.
+ */
+export async function setTaskDates(
+    task: Task,
+    start: DateStr,
+    end: DateStr | "",
+    notebook: string,
+    now?: Date
+): Promise<Task> {
+    throwIfEndBeforeStart(start, end);
+
+    if (start === task.start) {
+        await setBlockAttrs(task.id, { "custom-todo-end": end || null });
+        return { ...task, end };
+    }
+
+    const targetDocId = await ensureDailyNote(notebook, start, todayStr(now));
+    const result = await moveTaskBlock(task, targetDocId, start);
+    await setBlockAttrs(result.taskId, {
+        "custom-todo-start": start,
+        "custom-todo-end": end || null
+    });
+    return {
+        ...task,
+        id: result.taskId,
+        start,
+        end,
+        docId: targetDocId,
+        docDate: start
+    };
+}
+
+/** Writes the priority attribute and returns the updated task. */
+export async function setTaskPriority(task: Task, priority: Priority): Promise<Task> {
+    await setBlockAttrs(task.id, { "custom-todo-priority": priority });
+    return { ...task, priority };
+}
+
+/** Deletes the task list item (the kernel cascades its child blocks). */
+export async function deleteTask(taskId: string): Promise<void> {
+    await deleteBlock(taskId);
+}
+
+/** Stops managing the block while keeping it in the document. */
+export async function detachTask(taskId: string): Promise<void> {
+    await setBlockAttrs(taskId, { "custom-todo": "0" });
+}
+
+/** Marks an existing task list item as managed by the plugin. */
+export async function adoptTask(input: AdoptTaskInput): Promise<void> {
+    await setBlockAttrs(input.blockId, {
+        "custom-todo": "1",
+        "custom-todo-start": input.docDate,
+        "custom-todo-status": input.marker === "x" ? "done" : "todo",
+        "custom-todo-priority": input.priority,
+        "custom-todo-created": nowStamp(input.now)
+    });
+}
+
+/**
+ * Auto-adopts every unmanaged task list item in a daily note and returns the
+ * adopted count.
+ *
+ * The SQL excludes any block that already has a `custom-todo` attribute, so
+ * both managed tasks (`"1"`) and explicitly detached ones (`"0"`) are left
+ * alone. Plain list items (no checkbox marker) are filtered in memory.
+ */
+export async function adoptUnmanagedInDoc(
+    docId: string,
+    docDate: DateStr,
+    priority: Priority
+): Promise<number> {
+    const rows = await sql<UnmanagedItemRow>(
+        `SELECT b.id, b.markdown FROM blocks b ` +
+            `WHERE b.root_id = '${docId}' AND b.type = 'i' ` +
+            `AND b.id NOT IN (SELECT block_id FROM attributes WHERE name = 'custom-todo');`
+    );
+
+    let adopted = 0;
+    for (const row of rows) {
+        const parsed = parseTaskTitle(row.markdown);
+        if (parsed === null) {
+            continue;
+        }
+        await adoptTask({
+            blockId: row.id,
+            docDate,
+            marker: parsed.marker,
+            priority
+        });
+        adopted++;
+    }
+    return adopted;
+}
