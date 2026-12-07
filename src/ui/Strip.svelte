@@ -89,6 +89,9 @@
                     <span class="todo-strip-priority priority-{task.priority}">
                         {priorityLabel(task)}
                     </span>
+                    <span class="todo-strip-progress" data-testid="strip-progress-{task.id}"
+                        >{task.progress}%</span
+                    >
                     <span class="todo-strip-logs">{task.logCount} {t("logs")}</span>
                     <button
                         type="button"
@@ -179,9 +182,14 @@
     }
 
     .todo-strip-dates,
+    .todo-strip-progress,
     .todo-strip-logs {
         color: var(--b3-theme-on-surface, #6b7280);
         white-space: nowrap;
+    }
+
+    .todo-strip-progress {
+        font-variant-numeric: tabular-nums;
     }
 
     .todo-strip-priority {

@@ -23,6 +23,14 @@ describe("locale files", () => {
             expect(emptyKeys, `${name} has empty values`).toEqual([]);
         }
     });
+
+    it("uses a distinct English label for progress entries and progress values", () => {
+        const en_US = loadLocale("en_US.json");
+        // The progress slider is "Progress"; the timestamped entries are
+        // "Updates", so a card can show "3 Updates" next to its progress bar.
+        expect(en_US.logs).toBe("Updates");
+        expect(en_US.logs).not.toBe(en_US.progress);
+    });
 });
 
 describe("i18n", () => {

@@ -88,6 +88,20 @@ describe("Strip", () => {
         expect(getByTestId("strip-task-t2").textContent).toContain("P0 高");
     });
 
+    it("renders each task's progress percentage", () => {
+        const { getByTestId } = render(Strip, {
+            props: baseProps({
+                tasks: [
+                    task("t1", { title: "写季度总结", progress: 45 }),
+                    task("t2", { title: "准备评审", progress: 0 })
+                ]
+            })
+        });
+
+        expect(getByTestId("strip-progress-t1").textContent).toBe("45%");
+        expect(getByTestId("strip-progress-t2").textContent).toBe("0%");
+    });
+
     it("calls onOpenTask when a task title is clicked", async () => {
         const onOpenTask = vi.fn();
         const { getByText } = render(Strip, { props: baseProps({ onOpenTask }) });

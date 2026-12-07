@@ -14,6 +14,9 @@ Requires SiYuan 3.8.3 or later (desktop, including the browser desktop UI).
 - Tasks live in the daily note of their start date as native task list items.
 - Start/end dates, priority (P0/P1/P2) and timestamped progress entries kept
   in block attributes and child blocks.
+- Optional plain-text description and a manual 0–100 progress value per task;
+  cards show a progress bar, the detail drawer a slider, and the cross-day
+  strip the percentage.
 - A virtual cross-day strip above the editor in daily notes lists tasks that
   span the current day; nothing extra is written into the document.
 - Adopt existing checkbox list items with a command, or automatically.
@@ -52,13 +55,27 @@ daily-note save path configured; otherwise choose it manually.
 ## Usage
 
 - Open the board from the top bar icon or the **Open task kanban** command.
-- **New task**: title, start date (default today), optional end date and
-  priority. The task is appended to the daily note of the start date.
+- **New task**: title, optional multi-line description, start date (default
+  today), optional end date and priority. The task is appended to the daily
+  note of the start date.
 - **Drag** a card to another column to change status. Dropping on Done checks
   the checkbox; other columns uncheck it.
-- **Click** a card to edit title, dates, status and priority, add progress
-  entries, open the source daily note, detach the task from management, or
-  delete it.
+- **Click** a card to edit title, description, dates, status, priority and
+  progress, add progress updates, open the source daily note, detach the task
+  from management, or delete it.
+- **Description and progress**: edit the description in the detail drawer's
+  text area and click **Save description** (Enter inserts a newline); saving
+  an empty value removes it. Drag the 0–100 slider to set progress.
+  Completion is binary: Done sets progress to 100 and disables the slider,
+  and moving a task back to To do resets progress to 0. In progress and
+  Cancelled tasks keep the manual value.
+- **Early start/completion**: dragging a task whose start date is in the
+  future straight to In progress first moves it to today's daily note and
+  sets its start date to today (an end date before today is raised to
+  today). Dragging it to Done does the same, sets progress to 100, and sets
+  the end date to today — the actual completion date — overwriting any
+  planned end date. The planned end date can be set again in the detail
+  drawer.
 - **Adopt a checkbox**: place the cursor in a task list item in a daily note
   and run **Convert current block to task**. Detaching keeps the block and
   sets `custom-todo="0"`; run the command again to re-adopt it.
@@ -72,9 +89,15 @@ daily-note save path configured; otherwise choose it manually.
 
 - A task is a native task list item (`- [ ] title`) in the start date's daily
   note with `custom-todo-*` block attributes (status, start, end, priority,
-  created).
+  created, progress).
+- The manual progress value is the `custom-todo-progress` block attribute,
+  an integer from 0 to 100; a done task always stores 100.
 - Progress entries are paragraph child blocks under the task, marked with
   `custom-todo-log=1` and prefixed with a timestamp.
+- An optional description is a paragraph child block marked
+  `custom-todo-desc=1`. It is plain text kept in a single paragraph: blank
+  lines are dropped, and a line that starts with block-level Markdown (such
+  as a list marker, heading, blockquote, table or code fence) is rejected.
 - Other daily notes are not modified: the cross-day strip is plugin UI only.
 
 If the plugin is disabled or removed, tasks and progress remain ordinary,
@@ -103,3 +126,6 @@ pnpm build         # production build into dist/ and package.zip
 - Task titles and progress entries are single-line markdown: line breaks are
   folded into spaces and blank values are rejected. Edit complex or
   multi-line content directly in the document.
+- Descriptions are plain text in a single paragraph: blank lines are folded,
+  and a line that starts with block-level Markdown is rejected. Rich or
+  multi-block content must be edited directly in the document.

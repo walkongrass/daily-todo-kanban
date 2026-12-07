@@ -269,6 +269,7 @@
         <input
             class="task-detail-progress-range"
             data-testid="detail-progress"
+            aria-label={t("progress")}
             type="range"
             min="0"
             max="100"

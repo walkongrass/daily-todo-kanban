@@ -280,6 +280,7 @@ describe("TaskDetail", () => {
         ).toBe("现有描述");
         expect((getByTestId("detail-progress") as HTMLInputElement).value).toBe("45");
         expect(getByTestId("detail-progress-value").textContent).toContain("45%");
+        expect(getByTestId("detail-progress").getAttribute("aria-label")).toBe("进度");
     });
 
     it("saves a trimmed description from the save button, not from Enter", async () => {
