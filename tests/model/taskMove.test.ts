@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { configureApi } from "@/api";
+import { configureApi, type BlockRow } from "@/api";
 import { moveTaskBlock } from "@/model/dailyNote";
-import type { Task } from "@/model/tasks";
+import { normalizeTask, type Task } from "@/model/tasks";
 
 interface RecordedCall {
     url: string;
@@ -149,10 +149,11 @@ describe("moveTaskBlock", () => {
             "/api/block/getChildBlocks": (body) =>
                 body.id === "l2" ? ok([{ id: "ph1", type: "i" }]) : ok([{ id: "newId", type: "i" }]),
             "/api/block/moveBlock": (body) => {
-                if (body.id === "l1" || body.id === "t1" || body.id === "log2") {
+                if (body.id === "l1" || body.id === "t1") {
                     throw new Error(`move failed: ${body.id}`);
                 }
-                expect(body).toEqual({ id: "log1", parentID: "newId" });
+                expect(body.parentID).toBe("newId");
+                expect(["log1", "log2"]).toContain(body.id);
                 return ok(null);
             },
             "/api/block/deleteBlock": () => ok(null),
@@ -184,7 +185,7 @@ describe("moveTaskBlock", () => {
         expect(callsTo("/api/block/appendBlock").map((call) => call.body.data)).toContain(
             "- [ ] Write report"
         );
-        // Both log blocks are moved; the second failure is ignored.
+        // Both log blocks are moved before the old task is deleted.
         expect(callsTo("/api/block/moveBlock").map((call) => call.body.id)).toEqual([
             "l1",
             "t1",
@@ -196,6 +197,207 @@ describe("moveTaskBlock", () => {
         expect(
             callsTo("/api/query/sql").some((call) => call.body.stmt.includes("custom-todo-log"))
         ).toBe(true);
+    });
+
+    it("rejects before deleting the old task when a progress log cannot be moved", async () => {
+        fakeKernel({
+            "/api/query/sql": (body) => {
+                const stmt: string = body.stmt;
+                if (stmt.includes("custom-todo-log")) {
+                    return ok([{ id: "log1" }, { id: "log2" }]);
+                }
+                if (stmt.includes("COUNT(*)")) {
+                    return ok([{ count: 1 }]);
+                }
+                return ok([{ parent_id: "l1" }]);
+            },
+            "/api/block/appendBlock": (body) =>
+                body.data === "- [ ] Write report" ? appendOk("l3") : appendOk("l2"),
+            "/api/block/getChildBlocks": (body) =>
+                body.id === "l2" ? ok([{ id: "ph1", type: "i" }]) : ok([{ id: "newId", type: "i" }]),
+            "/api/block/moveBlock": (body) => {
+                if (body.id === "l1" || body.id === "t1" || body.id === "log2") {
+                    throw new Error(`move failed: ${body.id}`);
+                }
+                expect(body).toEqual({ id: "log1", parentID: "newId" });
+                return ok(null);
+            },
+            "/api/block/deleteBlock": () => ok(null),
+            "/api/attr/setBlockAttrs": () => ok(null),
+            "/api/block/transferBlockRef": () => ok(null)
+        });
+
+        // The failed log must surface and the old task (with the failed log)
+        // must survive; references are not transferred and nothing is deleted.
+        await expect(moveTaskBlock(TASK, "d2", "2026-12-09")).rejects.toThrow(/log2/);
+        expect(callsTo("/api/block/moveBlock").map((call) => call.body.id)).toEqual([
+            "l1",
+            "t1",
+            "log1",
+            "log2"
+        ]);
+        expect(callsTo("/api/block/transferBlockRef")).toHaveLength(0);
+        expect(callsTo("/api/block/deleteBlock").map((call) => call.body.id)).toEqual(["ph1"]);
+    });
+
+    it("keeps a done task checked when rebuilding so the loader does not reopen it", async () => {
+        const doneTask: Task = {
+            ...TASK,
+            title: "Ship release",
+            status: "done",
+            marker: "x",
+            end: ""
+        };
+        fakeKernel({
+            "/api/query/sql": (body) => {
+                const stmt: string = body.stmt;
+                if (stmt.includes("custom-todo-log")) {
+                    return ok([]);
+                }
+                if (stmt.includes("COUNT(*)")) {
+                    return ok([{ count: 1 }]);
+                }
+                return ok([{ parent_id: "l1" }]);
+            },
+            "/api/block/appendBlock": (body) =>
+                body.data === "- [x] Ship release" ? appendOk("l3") : appendOk("l2"),
+            "/api/block/getChildBlocks": (body) =>
+                body.id === "l2" ? ok([{ id: "ph1", type: "i" }]) : ok([{ id: "newId", type: "i" }]),
+            "/api/block/moveBlock": (body) => {
+                if (body.id === "l1" || body.id === "t1") {
+                    throw new Error(`move failed: ${body.id}`);
+                }
+                return ok(null);
+            },
+            "/api/block/deleteBlock": () => ok(null),
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({
+                    id: "newId",
+                    attrs: {
+                        "custom-todo": "1",
+                        "custom-todo-start": "2026-12-09",
+                        "custom-todo-end": null,
+                        "custom-todo-status": "done",
+                        "custom-todo-priority": "1"
+                    }
+                });
+                return ok(null);
+            },
+            "/api/block/transferBlockRef": () => ok(null)
+        });
+
+        await expect(moveTaskBlock(doneTask, "d2", "2026-12-09")).resolves.toEqual({
+            strategy: "rebuild",
+            taskId: "newId"
+        });
+        expect(callsTo("/api/block/appendBlock").map((call) => call.body.data)).toContain(
+            "- [x] Ship release"
+        );
+
+        // The loader must see the rebuilt item as done, with no status repair.
+        const created: BlockRow = {
+            id: "newId",
+            parent_id: "l3",
+            root_id: "d2",
+            box: "nb",
+            path: "/daily/2026-12-09",
+            type: "i",
+            content: " Ship release",
+            markdown: "- [x] Ship release",
+            created: "20261207120000-abcdefg"
+        };
+        const normalized = normalizeTask({
+            block: created,
+            attrs: {
+                "custom-todo": "1",
+                "custom-todo-start": "2026-12-09",
+                "custom-todo-status": "done",
+                "custom-todo-priority": "1"
+            },
+            docDate: "2026-12-09"
+        });
+        expect(normalized?.task.status).toBe("done");
+        expect(normalized?.attrWrites["custom-todo-status"]).toBeUndefined();
+    });
+
+    it("deletes only the placeholder when the target list has other items", async () => {
+        fakeKernel({
+            "/api/query/sql": (body) =>
+                body.stmt.includes("COUNT(*)") ? ok([{ count: 2 }]) : ok([{ parent_id: "l1" }]),
+            "/api/block/appendBlock": (body) => {
+                expect(body.data).toBe("- [ ] __daily_todo_placeholder__");
+                return appendOk("l2");
+            },
+            "/api/block/getChildBlocks": (body) => {
+                expect(body).toEqual({ id: "l2" });
+                return ok([
+                    { id: "sib1", type: "i", content: " sibling", markdown: "- [ ] sibling" },
+                    {
+                        id: "ph1",
+                        type: "i",
+                        content: " __daily_todo_placeholder__",
+                        markdown: "- [ ] __daily_todo_placeholder__"
+                    }
+                ]);
+            },
+            "/api/block/moveBlock": (body) => {
+                expect(body).toEqual({ id: "t1", parentID: "l2" });
+                return ok(null);
+            },
+            "/api/block/deleteBlock": () => ok(null)
+        });
+
+        await expect(moveTaskBlock(TASK, "d2", "2026-12-09")).resolves.toEqual({
+            strategy: "shared-list",
+            taskId: "t1"
+        });
+        // The sibling item must never be deleted.
+        expect(callsTo("/api/block/deleteBlock").map((call) => call.body.id)).toEqual(["ph1"]);
+    });
+
+    it("writes attrs to the appended item, not a sibling, when the rebuild list is merged", async () => {
+        fakeKernel({
+            "/api/query/sql": (body) => {
+                const stmt: string = body.stmt;
+                if (stmt.includes("custom-todo-log")) {
+                    return ok([]);
+                }
+                if (stmt.includes("COUNT(*)")) {
+                    return ok([{ count: 1 }]);
+                }
+                return ok([{ parent_id: "l1" }]);
+            },
+            "/api/block/appendBlock": (body) =>
+                body.data === "- [ ] Write report" ? appendOk("l3") : appendOk("l2"),
+            "/api/block/getChildBlocks": (body) => {
+                if (body.id === "l2") {
+                    return ok([{ id: "ph1", type: "i" }]);
+                }
+                return ok([
+                    { id: "sib1", type: "i", markdown: "- [ ] Existing sibling" },
+                    { id: "newId", type: "i", markdown: "- [ ] Write report" }
+                ]);
+            },
+            "/api/block/moveBlock": (body) => {
+                if (body.id === "l1" || body.id === "t1") {
+                    throw new Error(`move failed: ${body.id}`);
+                }
+                return ok(null);
+            },
+            "/api/block/deleteBlock": () => ok(null),
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body.id).toBe("newId");
+                return ok(null);
+            },
+            "/api/block/transferBlockRef": () => ok(null)
+        });
+
+        await expect(moveTaskBlock(TASK, "d2", "2026-12-09")).resolves.toEqual({
+            strategy: "rebuild",
+            taskId: "newId"
+        });
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body.id)).toEqual(["newId"]);
+        expect(callsTo("/api/block/deleteBlock").map((call) => call.body.id)).toEqual(["ph1", "t1"]);
     });
 
     it("throws when the task list parent cannot be found", async () => {

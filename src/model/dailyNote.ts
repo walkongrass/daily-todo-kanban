@@ -21,7 +21,7 @@ import {
     todayStr,
     type DateStr
 } from "@/model/dates";
-import type { Task } from "@/model/tasks";
+import { parseTaskTitle, type Task } from "@/model/tasks";
 
 const DAILY_NOTE_ATTR_PREFIX = "custom-dailynote-";
 
@@ -140,7 +140,8 @@ export interface MoveResult {
     taskId: string;
 }
 
-const PLACEHOLDER_MARKDOWN = "- [ ] __daily_todo_placeholder__";
+const PLACEHOLDER_TEXT = "__daily_todo_placeholder__";
+const PLACEHOLDER_MARKDOWN = `- [ ] ${PLACEHOLDER_TEXT}`;
 
 interface ParentRow {
     parent_id: string;
@@ -154,8 +155,26 @@ interface IdRow {
     id: string;
 }
 
-function firstListItemId(children: ChildBlock[]): string | null {
-    return children.find((child) => child.type === "i")?.id ?? null;
+/**
+ * Resolves the list item created by an `appendBlock` of a single task line.
+ *
+ * The kernel returns the new list block and, as probed, appends a NEW list
+ * even when the document already ends with one, so that block holds exactly
+ * the appended item. If a kernel instead merges the line into an existing
+ * list, match the item by title (or unique placeholder text) rather than
+ * guessing, and treat an ambiguous match as a failure so a sibling is never
+ * modified.
+ */
+function resolveAppendedItemId(children: ChildBlock[], title: string): string | null {
+    const items = children.filter((child) => child.type === "i");
+    if (items.length === 1) {
+        return items[0].id;
+    }
+    const matches = items.filter((item) => {
+        const parsed = parseTaskTitle(item.markdown ?? "");
+        return parsed !== null && parsed.title === title;
+    });
+    return matches.length === 1 ? matches[0].id : null;
 }
 
 /**
@@ -171,9 +190,11 @@ function firstListItemId(children: ChildBlock[]): string | null {
  *    valid), then delete the placeholder. Siblings stay behind, IDs and
  *    attributes are preserved.
  * 3. `rebuild` — last resort when both moves fail: recreate the task item in
- *    the target document, copy its attributes, move its progress logs,
- *    transfer block references, and delete the old item. This changes the
- *    task ID.
+ *    the target document with the same checkbox marker (a done task must not
+ *    look unchecked to the loader), copy its attributes, move its progress
+ *    logs, transfer block references, and delete the old item. If any log
+ *    cannot be moved, the rebuild aborts BEFORE the old item is deleted so
+ *    its remaining logs survive. This changes the task ID.
  *
  * The caller is responsible for creating the target daily note and for
  * writing the final `custom-todo-start`/`custom-todo-end` attributes.
@@ -209,7 +230,10 @@ export async function moveTaskBlock(
     let placeholderItemId: string | null = null;
     try {
         const targetListId = await appendBlock(targetDocId, PLACEHOLDER_MARKDOWN);
-        placeholderItemId = firstListItemId(await getChildBlocks(targetListId));
+        placeholderItemId = resolveAppendedItemId(
+            await getChildBlocks(targetListId),
+            PLACEHOLDER_TEXT
+        );
         if (!placeholderItemId) {
             throw new Error("placeholder list item not found");
         }
@@ -228,10 +252,12 @@ export async function moveTaskBlock(
         }
     }
 
-    // 4. Rebuild in the target document. The task ID changes, so references
-    // are transferred and the old item (and its children) is deleted.
-    const newListId = await appendBlock(targetDocId, `- [ ] ${task.title}`);
-    const newTaskId = firstListItemId(await getChildBlocks(newListId));
+    // 4. Rebuild in the target document. The checkbox marker is preserved so
+    // a done task is not read back as a user "uncheck". The task ID changes,
+    // so references are transferred and the old item is deleted.
+    const marker = task.marker === "x" ? "x" : " ";
+    const newListId = await appendBlock(targetDocId, `- [${marker}] ${task.title}`);
+    const newTaskId = resolveAppendedItemId(await getChildBlocks(newListId), task.title);
     if (!newTaskId) {
         throw new Error("new task list item not found");
     }
@@ -247,12 +273,18 @@ export async function moveTaskBlock(
         `SELECT id FROM blocks WHERE parent_id='${task.id}' ` +
             `AND id IN (SELECT block_id FROM attributes WHERE name='custom-todo-log' AND value='1')`
     );
+    const failedLogIds: string[] = [];
     for (const row of logRows) {
         try {
             await moveBlock(row.id, newTaskId);
         } catch {
-            // A single failed log move must not abort the rebuild.
+            failedLogIds.push(row.id);
         }
+    }
+    if (failedLogIds.length > 0) {
+        // Deleting the old task would cascade-delete the logs that could not
+        // be migrated, so abort before touching references or the old task.
+        throw new Error(`failed to move progress logs: ${failedLogIds.join(", ")}`);
     }
 
     await transferBlockRef(task.id, newTaskId);
