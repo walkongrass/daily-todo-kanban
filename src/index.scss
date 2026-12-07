@@ -2,3 +2,237 @@
 :root {
     --daily-todo-accent: #409eba;
 }
+
+/* Kanban board */
+.kanban-board {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: 100%;
+    padding: 12px 16px;
+    box-sizing: border-box;
+    color: var(--b3-theme-on-background, #1f2328);
+}
+
+.kanban-topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.kanban-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.kanban-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.kanban-select,
+.kanban-search,
+.kanban-button {
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--b3-border-color, #d7dae0);
+    border-radius: 4px;
+    background: var(--b3-theme-background, #fff);
+    color: inherit;
+    font-size: 12px;
+}
+
+.kanban-search {
+    min-width: 160px;
+}
+
+.kanban-button {
+    cursor: pointer;
+}
+
+.kanban-button:disabled {
+    cursor: default;
+    opacity: 0.55;
+}
+
+.kanban-button-primary {
+    border-color: var(--daily-todo-accent);
+    background: var(--daily-todo-accent);
+    color: #fff;
+}
+
+.notebook-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    border: 1px solid #e0b252;
+    border-radius: 6px;
+    background: #fff6dd;
+    color: #6b5200;
+    font-size: 13px;
+}
+
+.board-status {
+    padding: 8px 12px;
+    border-radius: 6px;
+    background: var(--b3-theme-surface, #f2f3f5);
+    font-size: 12px;
+}
+
+.board-status-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: #fdecea;
+    color: #a4262c;
+}
+
+.kanban-columns {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(200px, 1fr));
+    gap: 12px;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+}
+
+.kanban-column {
+    display: flex;
+    flex-direction: column;
+    min-height: 160px;
+    padding: 8px;
+    border-radius: 8px;
+    background: var(--b3-theme-surface, #f2f3f5);
+}
+
+.kanban-column-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 4px 8px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.kanban-column-count {
+    min-width: 20px;
+    padding: 0 6px;
+    border-radius: 10px;
+    background: var(--b3-theme-background, #fff);
+    color: var(--b3-theme-on-surface, #6b7280);
+    font-size: 11px;
+    font-weight: 500;
+    text-align: center;
+}
+
+.kanban-column-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow-y: auto;
+}
+
+.kanban-column-empty {
+    padding: 16px 0;
+    color: var(--b3-theme-on-surface, #8a8f98);
+    font-size: 12px;
+    text-align: center;
+}
+
+/* Task card */
+.task-card {
+    display: flex;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--b3-theme-background, #fff);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+    cursor: pointer;
+}
+
+.task-card-priority-bar {
+    flex: 0 0 4px;
+    width: 4px;
+    background: #6b8cae;
+}
+
+.task-card.priority-0 .task-card-priority-bar {
+    background: #e5534b;
+}
+
+.task-card.priority-1 .task-card-priority-bar {
+    background: #e8a33d;
+}
+
+.task-card.priority-2 .task-card-priority-bar {
+    background: #6b8cae;
+}
+
+.task-card-content {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 8px 10px;
+}
+
+.task-card-heading {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+}
+
+.task-card-priority-label {
+    color: #6b8cae;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.task-card.priority-0 .task-card-priority-label {
+    color: #e5534b;
+}
+
+.task-card.priority-1 .task-card-priority-label {
+    color: #e8a33d;
+}
+
+.task-card.priority-2 .task-card-priority-label {
+    color: #6b8cae;
+}
+
+.task-card-title {
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.task-card-dates {
+    color: var(--b3-theme-on-surface, #6b7280);
+    font-size: 12px;
+}
+
+.task-card-dates.overdue {
+    color: #e5534b;
+    font-weight: 500;
+}
+
+.task-card-meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--b3-theme-on-surface, #8a8f98);
+    font-size: 11px;
+}
