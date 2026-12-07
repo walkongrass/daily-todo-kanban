@@ -21,6 +21,7 @@
 - 任务标题取 `blocks.markdown` 第一行去前缀，**不得**用 `blocks.content`（带前导空格且拼接子块文本）。
 - 标题编辑只更新列表项的内层内容段落（`getChildBlocks` → 第一个 `p` → `updateBlock(段落ID, 标题)`）；**绝不**对列表项本身调用 `updateBlock`（会删进展子块并清空 `custom-todo-*`）。
 - SQL 索引有 1.5–3s 延迟：写后立即读取用 `getChildBlocks`/`getBlockAttrs`；看板写后用返回值乐观更新，约 3.5s 后再用 SQL 对账。
+- 所有无界 SQL SELECT 必须显式 `LIMIT 1000000`（或分页合并）：内核 `/api/query/sql` 会给无 LIMIT 的 SELECT 自动追加搜索条数上限（默认 64），十几个任务后就会静默截断属性/日志，导致状态/优先级被重置或任务消失。
 - 任务所在日记的日期是开始日期的真源；`custom-todo-start` 是同步投影。
 - 今天的日记用 `/api/filetree/createDailyNote`，调用后始终补写 `custom-dailynote-YYYYMMDD`（复用旧文档时内核不补）；非今天用路径模板 + `getIDsByHPath` 查重 + `/api/filetree/createDocWithMd` + 属性。`createDocWithMd` 非幂等。
 - 跨日任务只做虚拟任务条，绝不向文档写嵌入块或影子块。
@@ -1050,20 +1051,24 @@ SQL（按顺序；ID 列表用单引号包裹，个人规模不分批）：
 ```sql
 SELECT a.block_id AS id
 FROM attributes a JOIN blocks b ON b.id = a.block_id
-WHERE a.name = 'custom-todo' AND a.value = '1' AND b.box = '<notebook>';
+WHERE a.name = 'custom-todo' AND a.value = '1' AND b.box = '<notebook>'
+LIMIT 1000000;
 
 SELECT id, parent_id, root_id, box, path, type, content, markdown, created
-FROM blocks WHERE id IN ('<id1>','<id2>');
+FROM blocks WHERE id IN ('<id1>','<id2>')
+LIMIT 1000000;
 
 SELECT block_id, name, value FROM attributes
 WHERE block_id IN ('<task ids and root doc ids>') 
-  AND (name LIKE 'custom-todo%' OR name LIKE 'custom-dailynote-%');
+  AND (name LIKE 'custom-todo%' OR name LIKE 'custom-dailynote-%')
+LIMIT 1000000;
 
 SELECT b.parent_id AS task_id, COUNT(*) AS count
 FROM blocks b
 WHERE b.parent_id IN ('<task ids>')
   AND b.id IN (SELECT block_id FROM attributes WHERE name = 'custom-todo-log' AND value = '1')
-GROUP BY b.parent_id;
+GROUP BY b.parent_id
+LIMIT 1000000;
 ```
 
 实现流程：
@@ -1216,7 +1221,7 @@ Expected: FAIL。
 1. SQL `SELECT parent_id FROM blocks WHERE id='<task.id>' AND type='i'` 取列表块；查不到 → 抛 `Error("task list parent not found")`。
 2. SQL 数该列表下的 `type='i'` 子块。等于 1 → `moveBlock(listId, targetDocId)`；成功返回 `{strategy:"list", taskId: task.id}`；失败继续。
 3. 在目标文档 append `- [ ] __daily_todo_placeholder__` 得到目标列表块；`getChildBlocks` 找到占位列表项 ID；`moveBlock(task.id, 目标列表块ID)`；`deleteBlock(占位列表项ID)`；返回 `{strategy:"shared-list", taskId: task.id}`。任何一步失败：尽力 `deleteBlock(占位列表项ID)`，继续。
-4. 重建：在目标文档 append `- [${task.marker === "x" ? "x" : " "}] <task.title>`（**保留勾选状态**，避免 done 任务重建后被加载器当成"用户取消勾选"而回到 todo）得到新列表块；`getChildBlocks` 找新列表项 ID（找不到抛错；若内核把列表并入已有列表，按返回的事务/唯一占位内容解析新项，不能盲取第一个）；`setBlockAttrs(newTaskId, {"custom-todo":"1","custom-todo-start":newStart,"custom-todo-end":task.end||null,"custom-todo-status":task.status,"custom-todo-priority":task.priority})`；SQL 取旧任务 `custom-todo-log` 子块并逐个 `moveBlock(logId,newTaskId)`；**收集失败 ID：若有任何失败，在删除旧任务前抛错（旧任务与未移动日志保留，不得静默吞掉）**；全部成功后才 `transferBlockRef(task.id,newTaskId)`、`deleteBlock(task.id)`、返回 `{strategy:"rebuild", taskId:newTaskId}`。
+4. 重建：在目标文档 append `- [${task.marker === "x" ? "x" : " "}] <task.title>`（**保留勾选状态**，避免 done 任务重建后被加载器当成"用户取消勾选"而回到 todo）得到新列表块；`getChildBlocks` 找新列表项 ID（找不到抛错；若内核把列表并入已有列表，按返回的事务/唯一占位内容解析新项，不能盲取第一个）；`setBlockAttrs(newTaskId, {"custom-todo":"1","custom-todo-start":newStart,"custom-todo-end":task.end||null,"custom-todo-status":task.status,"custom-todo-priority":task.priority})`；用 `getChildBlocks(task.id)` + 每个子块的 `getBlockAttrs` **即时**找出 `custom-todo-log="1"` 的子块（不要用有索引延迟的 SQL）并逐个 `moveBlock(logId,newTaskId)`；**收集失败 ID：若有任何失败，在删除旧任务前抛错（旧任务与未移动日志保留，不得静默吞掉）**；移动后再次 `getChildBlocks(task.id)` 检查是否仍有 log 子块，若有残留也抛错；全部成功后才 `transferBlockRef(task.id,newTaskId)`、`deleteBlock(task.id)`、返回 `{strategy:"rebuild", taskId:newTaskId}`。
 
 - [ ] **Step 4: 运行并确认通过**
 
@@ -1287,13 +1292,14 @@ Expected: FAIL。
   - `end !== "" && end < start` → 抛。
   - `start === task.start` → `setBlockAttrs(task.id, {"custom-todo-end": end || null})`，返回 `{...task, end}`。
   - 否则 `targetDocId = await ensureDailyNote(notebook, start)`；`result = await moveTaskBlock(task, targetDocId, start)`；`setBlockAttrs(result.taskId, {"custom-todo-start": start, "custom-todo-end": end || null})`；返回 `{...task, id: result.taskId, start, end, docId: targetDocId, docDate: start}`。
-- `adoptTask`：写 `custom-todo:"1"`、start、status（marker x→done，否则 todo）、priority、created。
+- `adoptTask`：先 `getBlockAttrs(blockId)`；若 `custom-todo` 已存在（`"1"` 或 `"0"`），**不覆盖 status/priority/created，直接跳过**（防止显式命令或索引延迟期间的自动接管重置已有元数据）。否则写 `custom-todo:"1"`、start、status（marker x→done，否则 todo）、priority、created。
 - `adoptUnmanagedInDoc`：
   - SQL 取该文档里所有列表项及其 markdown：
     ```sql
     SELECT b.id, b.markdown FROM blocks b
     WHERE b.root_id = '<docId>' AND b.type = 'i'
-      AND b.id NOT IN (SELECT block_id FROM attributes WHERE name = 'custom-todo');
+      AND b.id NOT IN (SELECT block_id FROM attributes WHERE name = 'custom-todo')
+    LIMIT 1000000;
     ```
   - 用 `parseTaskTitle` 过滤掉非任务列表项；对每个命中的块调用 `adoptTask({ blockId, docDate, marker, priority })`；返回接管数量。
   - 注意：查询条件用 `NOT IN (SELECT ... name='custom-todo')` 排除 `"0"` 和 `"1"`，所以自动接管不会覆盖已解除管理的块。
@@ -1351,7 +1357,8 @@ SELECT b.id, b.content, b.created
 FROM blocks b
 WHERE b.parent_id = '<taskId>'
   AND b.id IN (SELECT block_id FROM attributes WHERE name = 'custom-todo-log' AND value = '1')
-ORDER BY b.created ASC;
+ORDER BY b.created ASC
+LIMIT 1000000;
 ```
 
 - `addLog` 用 `appendBlock(taskId, line)`（段落），再打 log 属性。
@@ -1735,7 +1742,7 @@ Expected: FAIL。
 
 组件：
 
-- 顶部标题可编辑输入（`data-testid="detail-title-input"`），回车或失焦提交（非空）。
+- 顶部标题可编辑输入（`data-testid="detail-title-input"`），回车或失焦提交（非空）；回车提交前若 `event.isComposing` 或 `keyCode === 229`（输入法组合态）必须直接返回，避免保存半截中文标题。
 - 日期输入 `type="date"`（`detail-start`/`detail-end`），end 可清空；变更时调用 `onChangeDates`（由容器校验/移动）。
 - 状态下拉 `detail-status`；优先级 `detail-priority`。
 - 进展时间线：每条 `data-testid="log-entry"`，显示 `content`。

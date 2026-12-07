@@ -134,11 +134,14 @@
 - `custom-todo-start` 是所在日记日期的投影（见 7.2）。
 
 ```sql
--- 候选任务 ID（再按 box 过滤）
+-- 候选任务 ID（再按 box 过滤；必须显式 LIMIT）
 SELECT a.block_id FROM attributes a
 JOIN blocks b ON b.id = a.block_id
-WHERE a.name = 'custom-todo' AND a.value = '1' AND a.box = '<dailyNoteNotebook>';
+WHERE a.name = 'custom-todo' AND a.value = '1' AND a.box = '<dailyNoteNotebook>'
+LIMIT 1000000;
 ```
+
+**SQL 行数上限（Task 18 最终评审发现）**：思源 `/api/query/sql` 会给所有没有 `LIMIT` 的 SELECT 自动追加 `LIMIT = 设置里的搜索条数上限`（默认 64）。插件所有无界 SELECT（任务 ID、blocks、attrs、日志计数、loadLogs、unmanaged 查询）必须显式写 `LIMIT 1000000`（或分页合并），否则十几个任务后查询会被静默截断，属性缺失会被当成损坏并"修复"，导致状态/优先级被重置或任务消失。
 
 任务加载分步（避免复杂 SQL join 的兼容性风险）：
 
@@ -217,7 +220,7 @@ v1 支持的子集：
 - 否则 `ensureDailyNote(newStart)` 取目标 doc ID，然后移动。**已确认内核的结构规则：文档块不能直接包含列表项**（Lute `CanContain`：`NodeDocument` 不接受 `NodeListItem`），所以不能把任务列表项直接 move 到文档下；列表块（`l`）可以挂在文档下。移动流程：
   1. 任务所在的列表容器只有这一个列表项（插件创建的任务都是这种形态）：移动列表块，`/api/block/moveBlock { id: 列表块ID, parentID: 目标docID }`。任务列表项及其进展子块随列表一起移动，块 ID 不变。
   2. 任务在共享列表中：在目标文档 append 一个临时任务列表项 → 拿到目标列表块 ID → `moveBlock { id: 任务ID, parentID: 目标列表块ID }` 把任务移入目标列表（列表项挂到列表下是合法结构）→ 删除临时项 → 完成。任务列表项 ID 及其进展子块保持不变。
-  3. 若上述两条都失败，降级为重建：在新文档创建同标题、**同勾选状态**的任务（done 用 `- [x]`，其余 `- [ ]`）、复制属性、移动进展子块、`/api/block/transferBlockRef` 转移引用、删除旧块；**若任一进展子块移动失败，不删除旧任务并报错**（避免级联删除丢日志）；记录日志并提示"任务 ID 已变化"。
+  3. 若上述两条都失败，降级为重建：在新文档创建同标题、**同勾选状态**的任务（done 用 `- [x]`，其余 `- [ ]`）、复制属性、移动进展子块、`/api/block/transferBlockRef` 转移引用、删除旧块。**进展子块必须用 `getChildBlocks` + `getBlockAttrs` 即时枚举**（不要用有 1.5–3s 索引延迟的 SQL）；**若任一进展子块移动失败，或移动后仍有 `custom-todo-log` 子块残留，不删除旧任务并报错**（避免级联删除丢日志）；记录日志并提示"任务 ID 已变化"。
 - 移动完成后再写 `custom-todo-start`。`moveBlock` 服务端会 reload 两端 doc，打开的日记会自动刷新。
 - 移动失败时不改属性，向用户报错，保持数据一致。
 
@@ -266,7 +269,7 @@ v1 支持的子集：
 - 拖拽卡片到另一列：更新 status + marker；`doing`/`todo`/`cancelled` → marker `" "`，`done` → marker `"x"`；失败回滚并提示。
 - 点击卡片：打开右侧详情抽屉。
 - 详情抽屉：
-  - 标题（单行输入，失焦/回车保存；先 `getChildBlocks` 取列表项的第一个内容段落，再 `updateBlock(段落ID, 纯标题)`。**不要直接 `updateBlock` 列表项**：实测会删除进展子块并清空 `custom-todo-*` 属性，任务会从看板消失）。
+  - 标题（单行输入，失焦/回车保存；先 `getChildBlocks` 取列表项的第一个内容段落，再 `updateBlock(段落ID, 纯标题)`。**不要直接 `updateBlock` 列表项**：实测会删除进展子块并清空 `custom-todo-*` 属性，任务会从看板消失。回车保存前必须忽略输入法组合态：`event.isComposing` 或 `keyCode === 229` 时直接返回）。
   - 开始日期、结束日期（日期选择器；end 可清空）。
   - 状态下拉（四态）。
   - 优先级下拉（P0/P1/P2）。
@@ -343,6 +346,7 @@ v1 支持的子集：
 - 命令"将当前块转为任务"（`addCommand`）：
   - 作用于当前光标/选区所在的任务列表项；必须是 task list item（带复选框）。
   - 默认属性：`custom-todo="1"`、start = 所在日记日期、status 由 marker 推导（x→done，否则 todo）、priority = 设置里的默认优先级（P2）、created=now。
+  - 接管前先 `getBlockAttrs(blockId)` 读取即时属性；若 `custom-todo` 已存在（`"1"` 或 `"0"`），**不覆盖 status/priority/created**（已受管块直接跳过；显式命令可提示"已是任务"）。这同时防止属性索引延迟期间自动接管重复处理刚接管的块。
   - 对已有 `custom-todo="0"`（已解除管理）的块，显式执行本命令会重新设为 `"1"`（用户明确意图）。
   - 多个选中块时可批量处理（v1 可只处理第一个）。
 - 设置 `autoAdoptDailyNoteTasks`（默认 false）：打开日记时，把该文档里 **不存在 `custom-todo` 属性**、但带 task marker 的列表项自动接管（start = 日记日期）。便于"直接写日记"的用户，但可能误伤清单，默认关闭；已有属性（包括 `"0"`）一律不覆盖。
@@ -476,6 +480,9 @@ README.zh-CN.md
 | 任务块被移出日记/笔记本或复选框被移除 | 看板不再管理该块或跳过同步 | 加载器只处理"配置笔记本 + 日记文档 + 任务列表项"；非法块不改写；提供解除/重新接管；README 说明 |
 | 用 `updateBlock` 重写整个列表项 | 进展子块被删、`custom-todo-*` 属性被清空、任务从看板消失 | 标题编辑只更新列表项的内层内容段落（`getChildBlocks` → 第一个 `p`），不重写列表项 |
 | SQL 索引延迟 1.5–3s | 写后立即刷新读到旧数据 | 写后用返回值乐观更新；约 3.5s 后 SQL 对账；立即读取用 `getChildBlocks`/`getBlockAttrs` |
+| `/api/query/sql` 对无 LIMIT 的 SELECT 默认截断为搜索条数上限（64） | 十几个任务后属性/日志查询被截断，状态/优先级被"修复"重置，任务消失，重建可能级联删日志 | 所有无界 SELECT 显式 `LIMIT 1000000`（或分页）；测试断言 LIMIT；重建日志用即时 API |
+| 回车保存标题遇到输入法组合态 | 保存半截中文标题，blur 不再保存 | `isComposing`/keyCode 229 时忽略 Enter |
+| 接管已受管块 | doing/cancelled 被重置为 todo、P0/P1 被重置 | 接管前 `getBlockAttrs`；已存在 `custom-todo` 则跳过不覆盖 |
 | 勾选 marker 落库为大写 `[X]` | 状态对账误判 | 解析大小写不敏感（任何非空格 marker 视为已勾选） |
 | `createDocWithMd` 非幂等 | 同一天两篇日记 | 非今天先 `getIDsByHPath` 查重；按 hpath SQL 查文档加 `type='d'`；`createDailyNote` 后补写属性 |
 
