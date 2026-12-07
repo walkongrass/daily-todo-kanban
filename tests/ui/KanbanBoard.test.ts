@@ -171,6 +171,28 @@ describe("KanbanBoard", () => {
         expect(onOpenSource).toHaveBeenCalledWith("t1");
     });
 
+    it("opens the source note from a double-click on a nested card element", async () => {
+        const onOpenDetail = vi.fn();
+        const onOpenSource = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "todo", "写周报", { description: "描述" })]),
+                onOpenDetail,
+                onOpenSource
+            }
+        });
+        const nested = getByTestId("task-description-t1");
+        // Real browser order: mousedown/mouseup/click twice, then dblclick.
+        // The double-click must still resolve the enclosing card.
+        await fireEvent.click(nested);
+        await fireEvent.click(nested);
+        await fireEvent.dblClick(nested);
+        vi.advanceTimersByTime(OPEN_DELAY_MS * 2);
+        expect(onOpenDetail).not.toHaveBeenCalled();
+        expect(onOpenSource).toHaveBeenCalledTimes(1);
+        expect(onOpenSource).toHaveBeenCalledWith("t1");
+    });
+
     it("does not create a task when a card is double-clicked", async () => {
         const onCreate = vi.fn();
         const onOpenSource = vi.fn();
@@ -184,6 +206,21 @@ describe("KanbanBoard", () => {
         await fireEvent.dblClick(getByTestId("task-t1"));
         expect(onCreate).not.toHaveBeenCalled();
         expect(onOpenSource).toHaveBeenCalledWith("t1");
+    });
+
+    it("calls onCreate on double-clicking the empty state of the todo column", async () => {
+        const onCreate = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "doing", "评审")]),
+                onCreate
+            }
+        });
+        const todoColumn = getByTestId("column-todo");
+        const empty = todoColumn.querySelector(".kanban-column-empty") as HTMLElement;
+        expect(empty).not.toBeNull();
+        await fireEvent.dblClick(empty);
+        expect(onCreate).toHaveBeenCalledTimes(1);
     });
 
     it("calls onCreate on double-clicking blank space in the todo column body", async () => {
