@@ -1,6 +1,7 @@
 {
   "openKanban": "Open task kanban",
   "adoptTask": "Convert current block to task",
+  "openMonthNote": "Open monthly note",
   "kanbanTitle": "Daily Todo Kanban",
   "topBarTitle": "Daily Todo Kanban",
   "newTask": "New task",
@@ -77,5 +78,8 @@
   "adoptNotTaskItem": "Only task list items can be converted to tasks",
   "adoptNotDailyNote": "Only tasks inside daily notes can be adopted",
   "adoptNotInNotebook": "This block is not in the configured daily note notebook",
-  "adoptFailed": "Failed to adopt task"
+  "adoptFailed": "Failed to adopt task",
+  "monthNoteTitle": "Monthly notes",
+  "monthNoteEmpty": "No daily notes this month",
+  "monthNoteFailed": "Failed to update the monthly note"
 }

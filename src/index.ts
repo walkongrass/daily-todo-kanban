@@ -16,6 +16,8 @@ import type { Notebook } from "@/api";
 import { setMessages, t } from "@/i18n";
 import { getDocBox, listNotebooksWithDailyNotes } from "@/model/dailyNote";
 import type { NotebookInfo } from "@/model/dailyNote";
+import { todayStr } from "@/model/dates";
+import { getMonthNoteInfo, monthOfDate, updateMonthNote } from "@/model/monthNote";
 import { parseTaskTitle } from "@/model/tasks";
 import type { Priority } from "@/model/tasks";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, settingsStore } from "@/model/settings";
@@ -122,6 +124,12 @@ export default class DailyTodoPlugin extends Plugin {
                 void this.adoptCurrentBlock(protyle);
             }
         });
+        this.addCommand({
+            langKey: "openMonthNote",
+            editorCallback: (protyle) => {
+                void this.openMonthNote(protyle);
+            }
+        });
         this.registerTab();
         await this.setupSettingsPanel();
 
@@ -209,6 +217,26 @@ export default class DailyTodoPlugin extends Plugin {
             return;
         }
 
+        // Monthly notes only aggregate daily notes; refresh their managed
+        // section and never inject a cross-day strip.
+        if (settings.dailyNoteNotebook !== "") {
+            try {
+                const monthInfo = await getMonthNoteInfo(protyle, settings.dailyNoteNotebook);
+                if (monthInfo !== null) {
+                    await updateMonthNote(
+                        settings.dailyNoteNotebook,
+                        monthInfo.month,
+                        monthInfo.docId
+                    );
+                    return;
+                }
+            } catch (error) {
+                // A failed monthly-note check must not prevent normal
+                // daily-note handling (adoption and strip) from running.
+                console.error("[daily-todo] failed to handle monthly note", error);
+            }
+        }
+
         const info = await resolveDailyNoteInfo(protyle);
         if (info === null) {
             if (protyle.block?.rootID) {
@@ -237,6 +265,15 @@ export default class DailyTodoPlugin extends Plugin {
             removeStrip(docId);
             return;
         }
+
+        // Keep the month's aggregate in sync without delaying the strip:
+        // opening a daily note must stay responsive even when the monthly
+        // note is large. Failures are logged only.
+        void updateMonthNote(settings.dailyNoteNotebook, monthOfDate(info.date)).catch(
+            (error) => {
+                console.error("[daily-todo] failed to update monthly note", error);
+            }
+        );
 
         if (settings.autoAdoptDailyNoteTasks) {
             try {
@@ -314,6 +351,45 @@ export default class DailyTodoPlugin extends Plugin {
             });
         } catch (error) {
             showMessage(`${t("openSourceFailed")}: ${String(error)}`, 5000, "error");
+        }
+    }
+
+    /**
+     * Opens the monthly note for the current daily note's month. When the
+     * command runs from a non-daily document, an already-open monthly note
+     * keeps its month; otherwise the current month is used. The note is
+     * created and reconciled before it is opened.
+     */
+    private async openMonthNote(protyle: IProtyle): Promise<void> {
+        const settings = get(settingsStore);
+        if (settings.dailyNoteNotebook === "") {
+            showMessage(t("notebookNotConfigured"), 4000, "error");
+            return;
+        }
+
+        try {
+            let month = monthOfDate(todayStr());
+            const info = await resolveDailyNoteInfo(protyle);
+            if (info !== null) {
+                month = monthOfDate(info.date);
+            } else {
+                const monthInfo = await getMonthNoteInfo(
+                    protyle,
+                    settings.dailyNoteNotebook
+                );
+                if (monthInfo !== null) {
+                    month = monthInfo.month;
+                }
+            }
+
+            const monthDocId = await updateMonthNote(settings.dailyNoteNotebook, month);
+            await openTab({
+                app: this.app,
+                doc: { id: monthDocId, action: ["cb-get-focus"] }
+            });
+        } catch (error) {
+            console.error("[daily-todo] failed to open monthly note", error);
+            showMessage(`${t("monthNoteFailed")}: ${String(error)}`, 5000, "error");
         }
     }
 

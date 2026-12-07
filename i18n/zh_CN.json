@@ -1,6 +1,7 @@
 {
   "openKanban": "打开任务看板",
   "adoptTask": "将当前块转为任务",
+  "openMonthNote": "打开月份笔记",
   "kanbanTitle": "日记任务看板",
   "topBarTitle": "日记任务看板",
   "newTask": "新建任务",
@@ -77,5 +78,8 @@
   "adoptNotTaskItem": "仅任务列表项可以转为任务",
   "adoptNotDailyNote": "只能接管日记文档中的任务",
   "adoptNotInNotebook": "该块不在已配置的日记笔记本中",
-  "adoptFailed": "接管任务失败"
+  "adoptFailed": "接管任务失败",
+  "monthNoteTitle": "月度日记",
+  "monthNoteEmpty": "本月暂无日记",
+  "monthNoteFailed": "更新月份笔记失败"
 }
