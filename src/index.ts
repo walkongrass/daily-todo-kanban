@@ -1,8 +1,508 @@
-import { Plugin } from "siyuan";
+import { mount, unmount } from "svelte";
+import { get } from "svelte/store";
+import {
+    Plugin,
+    Setting,
+    fetchSyncPost,
+    openTab,
+    showMessage,
+    type Custom,
+    type IProtyle,
+    type IWebSocketData
+} from "siyuan";
 import "./index.scss";
+import { configureApi, lsNotebooks, sql } from "@/api";
+import type { Notebook } from "@/api";
+import { setMessages, t } from "@/i18n";
+import { getDocBox, listNotebooksWithDailyNotes } from "@/model/dailyNote";
+import type { NotebookInfo } from "@/model/dailyNote";
+import { parseTaskTitle } from "@/model/tasks";
+import type { Priority } from "@/model/tasks";
+import { DEFAULT_SETTINGS, loadSettings, saveSettings, settingsStore } from "@/model/settings";
+import type { Settings } from "@/model/settings";
+import { adoptTask, adoptUnmanagedInDoc, setTaskStatus } from "@/model/taskActions";
+import { getDailyNoteInfo, injectStrip, removeAllStrips, removeStrip } from "@/strip";
+import { applyTask, refreshTasks, scheduleRefresh, taskState } from "@/stores/taskStore";
+import KanbanTab from "@/ui/KanbanTab.svelte";
+
+const TAB_TYPE = "todoKanban";
+const ICON_SVG = `<symbol id="iconTodo" viewBox="0 0 32 32">
+<path fill="currentColor" d="M6 3h20a3 3 0 0 1 3 3v20a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zm0 2a1 1 0 0 0-1 1v20a1 1 0 0 0 1 1h20a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1H6zm4 4h3v3h-3V9zm5 0h8v3h-8V9zm-5 6h3v3h-3v-3zm5 0h8v3h-8v-3zm-5 6h3v3h-3v-3zm5 0h8v3h-8v-3z"/>
+</symbol>`;
+
+const HTML_ESCAPES: Record<string, string> = {
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+};
+
+function escapeHtml(value: string): string {
+    return value.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char]);
+}
+
+/**
+ * Resolves the block id under the editor selection. The cursor usually sits in
+ * the inner paragraph of a list item, so the enclosing list item is preferred:
+ * only its markdown starts with the `- [ ]` task marker.
+ */
+function selectionBlockId(): string {
+    const selection = window.getSelection();
+    const anchor = selection?.anchorNode ?? null;
+    const element = anchor instanceof Element ? anchor : anchor?.parentElement ?? null;
+    if (!element) {
+        return "";
+    }
+    const listItem = element.closest<HTMLElement>('[data-node-id][data-type="NodeListItem"]');
+    if (listItem?.dataset.nodeId) {
+        return listItem.dataset.nodeId;
+    }
+    const block = element.closest<HTMLElement>("[data-node-id]");
+    return block?.dataset.nodeId ?? "";
+}
 
 export default class DailyTodoPlugin extends Plugin {
+    /** Per-session strip collapsed state, keyed by document id. */
+    private readonly collapseMap = new Map<string, boolean>();
+    /** Svelte component handles for each open kanban tab. */
+    private readonly mountedTabs = new WeakMap<Custom, Record<string, any>>();
+
+    private readonly onProtyle = (event: CustomEvent<{ protyle: IProtyle }>): void => {
+        void this.handleProtyle(event.detail.protyle);
+    };
+
+    private readonly onDestroyProtyle = (event: CustomEvent<{ protyle: IProtyle }>): void => {
+        const docId = event.detail.protyle.block?.rootID;
+        if (docId) {
+            removeStrip(docId);
+        }
+    };
+
+    private readonly onWsMain = (event: CustomEvent<IWebSocketData>): void => {
+        if (event.detail?.cmd === "transactions") {
+            scheduleRefresh(get(settingsStore).dailyNoteNotebook);
+        }
+    };
+
+    private readonly onWindowFocus = (): void => {
+        scheduleRefresh(get(settingsStore).dailyNoteNotebook);
+    };
+
     async onload(): Promise<void> {
-        console.log("daily-todo loaded");
+        configureApi((url, body) => fetchSyncPost(url, body));
+        setMessages(this.i18n as Record<string, string>);
+
+        // R17: a transient kernel/settings error must not abort plugin startup.
+        let settings: Settings;
+        try {
+            settings = await loadSettings(this);
+        } catch (error) {
+            console.error("[daily-todo] failed to load settings, using defaults", error);
+            settings = { ...DEFAULT_SETTINGS };
+        }
+        settingsStore.set(settings);
+
+        this.addIcons(ICON_SVG);
+        this.addTopBar({
+            icon: "iconTodo",
+            title: t("topBarTitle"),
+            callback: () => this.openKanban()
+        });
+        this.addCommand({ langKey: "openKanban", callback: () => this.openKanban() });
+        this.addCommand({
+            langKey: "adoptTask",
+            editorCallback: (protyle) => {
+                void this.adoptCurrentBlock(protyle);
+            }
+        });
+        this.registerTab();
+        await this.setupSettingsPanel();
+
+        this.eventBus.on("loaded-protyle-static", this.onProtyle);
+        this.eventBus.on("switch-protyle", this.onProtyle);
+        this.eventBus.on("destroy-protyle", this.onDestroyProtyle);
+        this.eventBus.on("ws-main", this.onWsMain);
+        window.addEventListener("focus", this.onWindowFocus);
+    }
+
+    onunload(): void {
+        removeAllStrips();
+        this.eventBus.off("loaded-protyle-static", this.onProtyle);
+        this.eventBus.off("switch-protyle", this.onProtyle);
+        this.eventBus.off("destroy-protyle", this.onDestroyProtyle);
+        this.eventBus.off("ws-main", this.onWsMain);
+        window.removeEventListener("focus", this.onWindowFocus);
+    }
+
+    private openKanban(): void {
+        void openTab({
+            app: this.app,
+            custom: {
+                id: this.name + TAB_TYPE,
+                icon: "iconTodo",
+                title: t("kanbanTitle")
+            }
+        }).catch((error) => {
+            console.error("[daily-todo] failed to open kanban tab", error);
+        });
+    }
+
+    private registerTab(): void {
+        const plugin = this;
+        this.addTab({
+            type: TAB_TYPE,
+            init(custom: Custom) {
+                const component = mount(KanbanTab, {
+                    target: custom.element,
+                    props: {
+                        app: plugin.app,
+                        onOpenSettings: () => plugin.openSetting()
+                    }
+                });
+                plugin.mountedTabs.set(custom, component);
+            },
+            destroy(this: Custom) {
+                const component = plugin.mountedTabs.get(this);
+                if (component) {
+                    void unmount(component);
+                    plugin.mountedTabs.delete(this);
+                }
+            }
+        });
+    }
+
+    /**
+     * Injects the cross-day strip for a loaded daily note. The strip is
+     * removed first so a re-injected document never shows a duplicate, and it
+     * is only injected for wysiwyg editors inside the configured notebook.
+     */
+    async handleProtyle(protyle: IProtyle): Promise<void> {
+        try {
+            await this.handleProtyleInner(protyle);
+        } catch (error) {
+            console.error("[daily-todo] failed to handle protyle", error);
+            const docId = protyle.block?.rootID;
+            if (docId) {
+                removeStrip(docId);
+            }
+        }
+    }
+
+    private async handleProtyleInner(protyle: IProtyle): Promise<void> {
+        const info = getDailyNoteInfo(protyle);
+        const settings = get(settingsStore);
+        const mode = protyle.options?.mode ?? "wysiwyg";
+
+        if (mode !== "wysiwyg" || info === null) {
+            if (info) {
+                removeStrip(info.docId);
+            } else if (protyle.block?.rootID) {
+                removeStrip(protyle.block.rootID);
+            }
+            return;
+        }
+
+        const docId = info.docId;
+        if (settings.dailyNoteNotebook === "") {
+            removeStrip(docId);
+            return;
+        }
+
+        let box = protyle.options?.notebookId ?? protyle.notebookId ?? "";
+        if (box === "") {
+            try {
+                box = (await getDocBox(docId)) ?? "";
+            } catch (error) {
+                console.error("[daily-todo] failed to resolve document notebook", error);
+                removeStrip(docId);
+                return;
+            }
+        }
+        if (box !== settings.dailyNoteNotebook) {
+            removeStrip(docId);
+            return;
+        }
+
+        if (settings.autoAdoptDailyNoteTasks) {
+            try {
+                const adopted = await adoptUnmanagedInDoc(
+                    docId,
+                    info.date,
+                    settings.defaultPriority
+                );
+                if (adopted > 0) {
+                    void refreshTasks(settings.dailyNoteNotebook);
+                }
+            } catch (error) {
+                console.error("[daily-todo] failed to auto-adopt daily note tasks", error);
+            }
+        }
+
+        if (!settings.showCrossDayStrip) {
+            removeStrip(docId);
+            return;
+        }
+
+        // The document may have been destroyed while a kernel call was in flight.
+        if (!protyle.wysiwyg?.element?.isConnected) {
+            removeStrip(docId);
+            return;
+        }
+
+        removeStrip(docId);
+        injectStrip({
+            protyle,
+            info,
+            includeDone: settings.includeDoneInStrip,
+            collapsed: this.collapseMap.get(docId) ?? false,
+            onToggleCollapse: () => {
+                this.collapseMap.set(docId, !(this.collapseMap.get(docId) ?? false));
+            },
+            onToggleDone: (taskId, done) => {
+                void this.toggleStripTask(taskId, done);
+            },
+            onOpenTask: (taskId) => {
+                void this.openTaskBlock(taskId);
+            }
+        });
+        // StripHost subscribes to the store; the refresh makes new data arrive.
+        scheduleRefresh(settings.dailyNoteNotebook);
+    }
+
+    private async toggleStripTask(taskId: string, done: boolean): Promise<void> {
+        const task = get(taskState).tasks.find((item) => item.id === taskId);
+        if (!task) {
+            return;
+        }
+        try {
+            const updated = await setTaskStatus(task, done ? "done" : "todo");
+            applyTask(updated);
+            const notebook = get(settingsStore).dailyNoteNotebook;
+            if (notebook) {
+                void refreshTasks(notebook);
+            }
+        } catch (error) {
+            showMessage(`${t("statusChangeFailed")}: ${String(error)}`, 5000, "error");
+        }
+    }
+
+    private async openTaskBlock(taskId: string): Promise<void> {
+        try {
+            await openTab({
+                app: this.app,
+                doc: { id: taskId, action: ["cb-get-focus"] }
+            });
+        } catch (error) {
+            showMessage(`${t("openSourceFailed")}: ${String(error)}`, 5000, "error");
+        }
+    }
+
+    /** Converts the task list item under the cursor into a managed task. */
+    async adoptCurrentBlock(protyle: IProtyle): Promise<void> {
+        const settings = get(settingsStore);
+        if (settings.dailyNoteNotebook === "") {
+            showMessage(t("notebookNotConfigured"), 4000, "error");
+            return;
+        }
+
+        const info = getDailyNoteInfo(protyle);
+        if (info === null) {
+            showMessage(t("adoptNotDailyNote"), 4000, "error");
+            return;
+        }
+
+        const blockId = selectionBlockId();
+        if (blockId === "") {
+            showMessage(t("adoptNotTaskItem"), 4000, "error");
+            return;
+        }
+
+        try {
+            const escapedId = blockId.replace(/'/g, "''");
+            const rows = await sql<{ markdown: string }>(
+                `SELECT markdown FROM blocks WHERE id = '${escapedId}' LIMIT 1;`
+            );
+            const parsed = parseTaskTitle(rows[0]?.markdown ?? "");
+            if (parsed === null) {
+                showMessage(t("adoptNotTaskItem"), 4000, "error");
+                return;
+            }
+
+            let box = protyle.options?.notebookId ?? protyle.notebookId ?? "";
+            if (box === "") {
+                box = (await getDocBox(info.docId)) ?? "";
+            }
+            if (box !== settings.dailyNoteNotebook) {
+                showMessage(t("adoptNotInNotebook"), 4000, "error");
+                return;
+            }
+
+            await adoptTask({
+                blockId,
+                docDate: info.date,
+                marker: parsed.marker,
+                priority: settings.defaultPriority
+            });
+            void refreshTasks(settings.dailyNoteNotebook);
+            showMessage(t("adoptSuccess"), 3000, "info");
+        } catch (error) {
+            console.error("[daily-todo] failed to adopt task", error);
+            showMessage(`${t("adoptFailed")}: ${String(error)}`, 5000, "error");
+        }
+    }
+
+    /**
+     * Builds the plugin settings panel. Notebook options come from the kernel;
+     * a kernel error degrades to an empty list instead of blocking startup.
+     * Rebuilt after saving so the path hint and option labels stay fresh.
+     */
+    private async setupSettingsPanel(): Promise<void> {
+        let notebooks: Notebook[] = [];
+        let withPath: NotebookInfo[] = [];
+        try {
+            notebooks = await lsNotebooks();
+        } catch (error) {
+            console.error("[daily-todo] failed to list notebooks", error);
+        }
+        try {
+            withPath = await listNotebooksWithDailyNotes();
+        } catch (error) {
+            console.error("[daily-todo] failed to list daily note notebooks", error);
+        }
+
+        const pathById = new Map(withPath.map((info) => [info.id, info.dailyNoteSavePath]));
+        const choices = notebooks.map((notebook) => ({
+            value: notebook.id,
+            label: pathById.has(notebook.id)
+                ? notebook.name
+                : `${notebook.name} (${t("settingsDailyNotePath")}: -)`
+        }));
+        const configured = get(settingsStore).dailyNoteNotebook;
+        if (configured !== "" && !choices.some((choice) => choice.value === configured)) {
+            choices.unshift({ value: configured, label: configured });
+        }
+
+        const pathDetail = (notebookId: string): string => {
+            const path = pathById.get(notebookId);
+            return path
+                ? `${t("settingsDailyNotePath")}: ${path}`
+                : t("settingsDailyNotePathMissing");
+        };
+
+        const pathHintId = `todo-settings-path-${Math.random().toString(36).slice(2)}`;
+        const notebookDescription = `${t("settingsNotebookDesc")} · <span id="${pathHintId}">${escapeHtml(
+            pathDetail(configured)
+        )}</span>`;
+
+        // Re-created on every panel open, so controls always show saved values.
+        let draft: Settings = { ...get(settingsStore) };
+
+        const buildNotebookSelect = (): HTMLSelectElement => {
+            const current = get(settingsStore);
+            draft.dailyNoteNotebook = current.dailyNoteNotebook;
+            const select = document.createElement("select");
+            select.className = "b3-select fn__size200";
+            for (const choice of choices) {
+                const option = document.createElement("option");
+                option.value = choice.value;
+                option.textContent = choice.label;
+                select.append(option);
+            }
+            if (
+                current.dailyNoteNotebook !== "" &&
+                !choices.some((choice) => choice.value === current.dailyNoteNotebook)
+            ) {
+                const option = document.createElement("option");
+                option.value = current.dailyNoteNotebook;
+                option.textContent = current.dailyNoteNotebook;
+                select.append(option);
+            }
+            select.value = current.dailyNoteNotebook;
+            select.addEventListener("change", () => {
+                draft.dailyNoteNotebook = select.value;
+                const hint = document.getElementById(pathHintId);
+                if (hint) {
+                    hint.textContent = pathDetail(select.value);
+                }
+            });
+            return select;
+        };
+
+        const buildSwitch = (
+            key: "showCrossDayStrip" | "includeDoneInStrip" | "autoAdoptDailyNoteTasks",
+            value: boolean
+        ): HTMLInputElement => {
+            draft[key] = value;
+            const input = document.createElement("input");
+            input.type = "checkbox";
+            input.className = "b3-switch fn__flex-center";
+            input.checked = value;
+            input.addEventListener("change", () => {
+                draft[key] = input.checked;
+            });
+            return input;
+        };
+
+        const buildPrioritySelect = (): HTMLSelectElement => {
+            const current = get(settingsStore);
+            draft.defaultPriority = current.defaultPriority;
+            const select = document.createElement("select");
+            select.className = "b3-select fn__size200";
+            for (const priority of ["0", "1", "2"] as const) {
+                const option = document.createElement("option");
+                option.value = priority;
+                option.textContent = t(`priority${priority}`);
+                select.append(option);
+            }
+            select.value = current.defaultPriority;
+            select.addEventListener("change", () => {
+                draft.defaultPriority = select.value as Priority;
+            });
+            return select;
+        };
+
+        const setting = new Setting({
+            confirmCallback: async () => {
+                const next: Settings = { ...draft };
+                try {
+                    await saveSettings(this, next);
+                } catch (error) {
+                    console.error("[daily-todo] failed to save settings", error);
+                    showMessage(`${t("settingsSaveFailed")}: ${String(error)}`, 5000, "error");
+                }
+                settingsStore.set(next);
+                void refreshTasks(next.dailyNoteNotebook);
+                // Refresh option labels and the path hint for the next open.
+                await this.setupSettingsPanel();
+            }
+        });
+
+        setting.addItem({
+            title: t("settingsNotebook"),
+            description: notebookDescription,
+            createActionElement: buildNotebookSelect
+        });
+        setting.addItem({
+            title: t("settingsShowStrip"),
+            createActionElement: () =>
+                buildSwitch("showCrossDayStrip", get(settingsStore).showCrossDayStrip)
+        });
+        setting.addItem({
+            title: t("settingsIncludeDone"),
+            createActionElement: () =>
+                buildSwitch("includeDoneInStrip", get(settingsStore).includeDoneInStrip)
+        });
+        setting.addItem({
+            title: t("settingsAutoAdopt"),
+            createActionElement: () =>
+                buildSwitch("autoAdoptDailyNoteTasks", get(settingsStore).autoAdoptDailyNoteTasks)
+        });
+        setting.addItem({
+            title: t("settingsDefaultPriority"),
+            createActionElement: buildPrioritySelect
+        });
+
+        this.setting = setting;
     }
 }

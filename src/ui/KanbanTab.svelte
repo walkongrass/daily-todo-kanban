@@ -1,18 +1,36 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { get } from "svelte/store";
-    import { showMessage } from "siyuan";
+    import { confirm, openTab, showMessage } from "siyuan";
+    import type { App } from "siyuan";
     import { t } from "@/i18n";
-    import { todayStr } from "@/model/dates";
+    import { compareDates, isDateStr, todayStr } from "@/model/dates";
+    import { addLog, loadLogs } from "@/model/logs";
+    import type { LogEntry } from "@/model/logs";
     import { settingsStore } from "@/model/settings";
-    import { createTask, setTaskStatus } from "@/model/taskActions";
+    import {
+        createTask,
+        deleteTask,
+        detachTask,
+        setTaskDates,
+        setTaskPriority,
+        setTaskStatus,
+        updateTaskTitle
+    } from "@/model/taskActions";
     import type { CreateTaskInput } from "@/model/taskActions";
-    import type { TaskFilter, TaskStatus } from "@/model/tasks";
-    import { applyTask, refreshTasks, scheduleRefresh, taskState } from "@/stores/taskStore";
+    import type { Priority, TaskFilter, TaskStatus } from "@/model/tasks";
+    import {
+        applyTask,
+        refreshTasks,
+        removeTask,
+        scheduleRefresh,
+        taskState
+    } from "@/stores/taskStore";
     import CreateTaskDialog from "@/ui/CreateTaskDialog.svelte";
     import KanbanBoard from "@/ui/KanbanBoard.svelte";
+    import TaskDetail from "@/ui/TaskDetail.svelte";
 
-    let { onOpenSettings }: { onOpenSettings: () => void } = $props();
+    let { app, onOpenSettings }: { app: App; onOpenSettings: () => void } = $props();
 
     let settings = $state(get(settingsStore));
     let board = $state(get(taskState));
@@ -25,14 +43,23 @@
     let dialogOpen = $state(false);
     let submitting = $state(false);
 
-    // Placeholder selection until Task 17 mounts the TaskDetail drawer.
     let selectedTaskId = $state<string | null>(null);
+    let logs = $state<LogEntry[]>([]);
+    let logsLoading = $state(false);
+
+    const selectedTask = $derived(
+        selectedTaskId === null
+            ? null
+            : board.tasks.find((task) => task.id === selectedTaskId) ?? null
+    );
 
     onMount(() => {
         const unsubscribeSettings = settingsStore.subscribe((value) => {
             const previousNotebook = settings.dailyNoteNotebook;
             settings = value;
             if (value.dailyNoteNotebook !== previousNotebook) {
+                // A task selected from another notebook must not stay open.
+                closeDetail();
                 // Empty notebook falls through to refreshTasks(""), which clears
                 // the board; KanbanBoard shows the setup banner.
                 void refreshTasks(value.dailyNoteNotebook);
@@ -116,9 +143,187 @@
         dialogOpen = false;
     }
 
+    function closeDetail(): void {
+        selectedTaskId = null;
+        logs = [];
+        logsLoading = false;
+    }
+
+    async function loadTaskLogs(taskId: string): Promise<void> {
+        try {
+            const entries = await loadLogs(taskId);
+            if (selectedTaskId === taskId) {
+                logs = entries;
+            }
+        } catch (err) {
+            if (selectedTaskId === taskId) {
+                logs = [];
+                showMessage(`${t("loadLogsFailed")}: ${String(err)}`, 5000, "error");
+            }
+        } finally {
+            if (selectedTaskId === taskId) {
+                logsLoading = false;
+            }
+        }
+    }
+
     function handleOpenDetail(taskId: string): void {
-        // Task 17 replaces this with loading logs and opening TaskDetail.
+        if (!board.tasks.some((task) => task.id === taskId)) {
+            return;
+        }
         selectedTaskId = taskId;
+        logs = [];
+        logsLoading = true;
+        void loadTaskLogs(taskId);
+    }
+
+    async function handleSaveTitle(title: string): Promise<void> {
+        const task = selectedTask;
+        const notebook = settings.dailyNoteNotebook;
+        if (!task || !notebook) {
+            return;
+        }
+        try {
+            const updated = await updateTaskTitle(task, title);
+            applyTask(updated);
+            scheduleRefresh(notebook, 3500);
+        } catch (err) {
+            showMessage(`${t("saveTitleFailed")}: ${String(err)}`, 5000, "error");
+        }
+    }
+
+    function handleDetailStatusChange(status: TaskStatus): void {
+        const task = selectedTask;
+        if (task) {
+            void handleStatusChange(task.id, status);
+        }
+    }
+
+    async function handleChangeDates(start: string, end: string): Promise<void> {
+        const task = selectedTask;
+        const notebook = settings.dailyNoteNotebook;
+        if (!task || !notebook) {
+            return;
+        }
+        if (!isDateStr(start)) {
+            showMessage(t("errorStartRequired", "请选择有效的开始日期"), 4000, "error");
+            return;
+        }
+        if (end !== "" && (!isDateStr(end) || compareDates(end, start) < 0)) {
+            showMessage(t("errorEndBeforeStart", "结束日期不能早于开始日期"), 4000, "error");
+            return;
+        }
+        try {
+            const updated = await setTaskDates(task, start, end, notebook);
+            if (updated.id !== task.id) {
+                // A moved-and-rebuilt task gets a new block id; drop the old
+                // optimistic entry instead of showing the task twice.
+                removeTask(task.id);
+                selectedTaskId = updated.id;
+            }
+            applyTask(updated);
+            scheduleRefresh(notebook, 3500);
+        } catch (err) {
+            showMessage(`${t("updateDatesFailed")}: ${String(err)}`, 5000, "error");
+        }
+    }
+
+    async function handleChangePriority(priority: Priority): Promise<void> {
+        const task = selectedTask;
+        const notebook = settings.dailyNoteNotebook;
+        if (!task || !notebook) {
+            return;
+        }
+        try {
+            const updated = await setTaskPriority(task, priority);
+            applyTask(updated);
+            scheduleRefresh(notebook, 3500);
+        } catch (err) {
+            showMessage(`${t("updatePriorityFailed")}: ${String(err)}`, 5000, "error");
+        }
+    }
+
+    async function handleAddLog(text: string): Promise<void> {
+        const task = selectedTask;
+        const notebook = settings.dailyNoteNotebook;
+        if (!task || !notebook) {
+            return;
+        }
+        let entry: LogEntry;
+        try {
+            entry = await addLog(task.id, text);
+            applyTask({ ...task, logCount: task.logCount + 1 });
+            if (selectedTaskId === task.id) {
+                logs = [...logs, entry];
+            }
+            scheduleRefresh(notebook, 3500);
+        } catch (err) {
+            showMessage(`${t("addLogFailed")}: ${String(err)}`, 5000, "error");
+            return;
+        }
+        try {
+            // SQL lags the write; keep the optimistic entry when the re-read
+            // does not include it yet.
+            const fresh = await loadLogs(task.id);
+            if (selectedTaskId === task.id) {
+                const hasEntry = fresh.some((item) => item.id === entry.id);
+                logs = hasEntry ? fresh : [...fresh, entry];
+            }
+        } catch (err) {
+            // The write succeeded; keep the optimistic entry and let the next
+            // open reload the persisted timeline.
+            console.error("[daily-todo] failed to reload progress logs", err);
+        }
+    }
+
+    function handleOpenSource(): void {
+        const task = selectedTask;
+        if (!task) {
+            return;
+        }
+        void openTab({ app, doc: { id: task.id, action: ["cb-get-focus"] } }).catch((err) => {
+            showMessage(`${t("openSourceFailed")}: ${String(err)}`, 5000, "error");
+        });
+    }
+
+    function handleDetach(): void {
+        const task = selectedTask;
+        const notebook = settings.dailyNoteNotebook;
+        if (!task || !notebook) {
+            return;
+        }
+        confirm(t("detach"), t("confirmDetach"), () => {
+            void (async () => {
+                try {
+                    await detachTask(task.id);
+                    removeTask(task.id);
+                    closeDetail();
+                    scheduleRefresh(notebook, 3500);
+                } catch (err) {
+                    showMessage(`${t("detachFailed")}: ${String(err)}`, 5000, "error");
+                }
+            })();
+        });
+    }
+
+    function handleDelete(): void {
+        const task = selectedTask;
+        const notebook = settings.dailyNoteNotebook;
+        if (!task || !notebook) {
+            return;
+        }
+        confirm(t("delete"), t("confirmDelete"), () => {
+            void (async () => {
+                try {
+                    await deleteTask(task.id);
+                    removeTask(task.id);
+                    closeDetail();
+                    scheduleRefresh(notebook, 3500);
+                } catch (err) {
+                    showMessage(`${t("deleteFailed")}: ${String(err)}`, 5000, "error");
+                }
+            })();
+        });
     }
 </script>
 
@@ -135,6 +340,27 @@
     onRefresh={handleRefresh}
     onOpenSettings={onOpenSettings}
 />
+
+{#if selectedTask}
+    <!-- Keyed by id (R20): switching tasks remounts the drawer and clears any
+         progress draft typed for the previous task. -->
+    {#key selectedTask.id}
+        <TaskDetail
+            task={selectedTask}
+            {logs}
+            {logsLoading}
+            onClose={closeDetail}
+            onSaveTitle={(title) => void handleSaveTitle(title)}
+            onChangeStatus={handleDetailStatusChange}
+            onChangeDates={(start, end) => void handleChangeDates(start, end)}
+            onChangePriority={(priority) => void handleChangePriority(priority)}
+            onAddLog={(text) => void handleAddLog(text)}
+            onOpenSource={handleOpenSource}
+            onDetach={handleDetach}
+            onDelete={handleDelete}
+        />
+    {/key}
+{/if}
 
 <CreateTaskDialog
     open={dialogOpen}
