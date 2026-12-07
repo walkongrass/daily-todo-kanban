@@ -1216,7 +1216,7 @@ Expected: FAIL。
 1. SQL `SELECT parent_id FROM blocks WHERE id='<task.id>' AND type='i'` 取列表块；查不到 → 抛 `Error("task list parent not found")`。
 2. SQL 数该列表下的 `type='i'` 子块。等于 1 → `moveBlock(listId, targetDocId)`；成功返回 `{strategy:"list", taskId: task.id}`；失败继续。
 3. 在目标文档 append `- [ ] __daily_todo_placeholder__` 得到目标列表块；`getChildBlocks` 找到占位列表项 ID；`moveBlock(task.id, 目标列表块ID)`；`deleteBlock(占位列表项ID)`；返回 `{strategy:"shared-list", taskId: task.id}`。任何一步失败：尽力 `deleteBlock(占位列表项ID)`，继续。
-4. 重建：在目标文档 append `- [ ] <task.title>` 得到新列表块；`getChildBlocks` 找新列表项 ID（找不到抛错）；`setBlockAttrs(newTaskId, {"custom-todo":"1","custom-todo-start":newStart,"custom-todo-end":task.end||null,"custom-todo-status":task.status,"custom-todo-priority":task.priority})`；SQL 取旧任务 `custom-todo-log` 子块并逐个 `moveBlock(logId,newTaskId)`（单个失败忽略）；`transferBlockRef(task.id,newTaskId)`；`deleteBlock(task.id)`；返回 `{strategy:"rebuild", taskId:newTaskId}`。
+4. 重建：在目标文档 append `- [${task.marker === "x" ? "x" : " "}] <task.title>`（**保留勾选状态**，避免 done 任务重建后被加载器当成"用户取消勾选"而回到 todo）得到新列表块；`getChildBlocks` 找新列表项 ID（找不到抛错；若内核把列表并入已有列表，按返回的事务/唯一占位内容解析新项，不能盲取第一个）；`setBlockAttrs(newTaskId, {"custom-todo":"1","custom-todo-start":newStart,"custom-todo-end":task.end||null,"custom-todo-status":task.status,"custom-todo-priority":task.priority})`；SQL 取旧任务 `custom-todo-log` 子块并逐个 `moveBlock(logId,newTaskId)`；**收集失败 ID：若有任何失败，在删除旧任务前抛错（旧任务与未移动日志保留，不得静默吞掉）**；全部成功后才 `transferBlockRef(task.id,newTaskId)`、`deleteBlock(task.id)`、返回 `{strategy:"rebuild", taskId:newTaskId}`。
 
 - [ ] **Step 4: 运行并确认通过**
 
