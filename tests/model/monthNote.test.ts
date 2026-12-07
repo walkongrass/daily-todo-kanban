@@ -15,7 +15,8 @@ import {
 
 const DEFAULT_TEMPLATE = '/daily note/{{now | date "2006/01"}}/{{now | date "2006-01-02"}}';
 const MONTH = "2026-12";
-const MONTH_PATH = "/daily note/2026/12/2026-12";
+/** Monthly aggregation target: the existing parent document, not a month doc. */
+const MONTH_PATH = "/daily note/2026/12";
 const MARKER_KEY = `daily-todo-month-doc:nb:${MONTH}`;
 /** Realistic notebook-relative storage path; never a human-readable path. */
 const STORAGE_PATH = "/20261207000000-abcdefg.sy";
@@ -135,9 +136,9 @@ describe("monthOfDate", () => {
 });
 
 describe("monthNotePath", () => {
-    it("renders the first of the month and replaces the daily file with YYYY-MM", () => {
+    it("returns the parent directory of the rendered first-day daily note", () => {
         expect(monthNotePath(DEFAULT_TEMPLATE, "2026-12")).toBe(MONTH_PATH);
-        expect(monthNotePath(DEFAULT_TEMPLATE, "2026-01")).toBe("/daily note/2026/01/2026-01");
+        expect(monthNotePath(DEFAULT_TEMPLATE, "2026-01")).toBe("/daily note/2026/01");
     });
 
     it.each(["2026-13", "2026-00", "2026-1", "202612", ""])(
@@ -151,6 +152,11 @@ describe("monthNotePath", () => {
         expect(() => monthNotePath("/daily/{{now | WeekdayCN}}", MONTH)).toThrow(
             UnsupportedTemplateError
         );
+    });
+
+    it("throws when the parent is the notebook root", () => {
+        expect(() => monthNotePath('{{now | date "2006-01-02"}}', MONTH)).toThrow(/root/);
+        expect(() => monthNotePath("", MONTH)).toThrow(/root/);
     });
 });
 
@@ -426,6 +432,16 @@ describe("ensureMonthNote", () => {
         });
 
         await expect(ensureMonthNote("nb", MONTH)).rejects.toThrow(/daily note save path/);
+        expect(callsTo("/api/filetree/getIDsByHPath")).toHaveLength(0);
+        expect(callsTo("/api/filetree/createDocWithMd")).toHaveLength(0);
+    });
+
+    it("throws when the daily notes would have the notebook root as parent", async () => {
+        fakeKernel({
+            "/api/notebook/getNotebookConf": notebookConfRoute('{{now | date "2006-01-02"}}')
+        });
+
+        await expect(ensureMonthNote("nb", MONTH)).rejects.toThrow(/root/);
         expect(callsTo("/api/filetree/getIDsByHPath")).toHaveLength(0);
         expect(callsTo("/api/filetree/createDocWithMd")).toHaveLength(0);
     });
@@ -1055,7 +1071,7 @@ describe("updateMonthNote", () => {
 });
 
 describe("getMonthNoteInfo", () => {
-    it("returns the month stored in the document attributes without reading the hpath", async () => {
+    it("returns the month stored in the document attributes", async () => {
         fakeKernel({
             "/api/attr/getBlockAttrs": (body) => {
                 expect(body).toEqual({ id: "m1" });
@@ -1070,77 +1086,21 @@ describe("getMonthNoteInfo", () => {
         expect(urls()).toEqual(["/api/attr/getBlockAttrs"]);
     });
 
-    it("resolves the hpath by id and ignores the storage path in protyle.path", async () => {
+    it("does not identify a document by its path without the attribute", async () => {
         fakeKernel({
-            "/api/attr/getBlockAttrs": () => ok({}),
-            "/api/filetree/getHPathByID": (body) => {
-                expect(body).toEqual({ id: "m1" });
-                return ok(MONTH_PATH);
-            },
-            "/api/notebook/getNotebookConf": notebookConfRoute()
+            "/api/attr/getBlockAttrs": () => ok({})
         });
 
-        expect(await getMonthNoteInfo(makeProtyle("m1", STORAGE_PATH), "nb")).toEqual({
-            docId: "m1",
-            month: MONTH
-        });
-        expect(urls()).toEqual([
-            "/api/attr/getBlockAttrs",
-            "/api/filetree/getHPathByID",
-            "/api/notebook/getNotebookConf"
-        ]);
-    });
-
-    it("normalizes a trailing slash in the returned hpath", async () => {
-        fakeKernel({
-            "/api/attr/getBlockAttrs": () => ok({}),
-            "/api/filetree/getHPathByID": () => ok(`${MONTH_PATH}/`),
-            "/api/notebook/getNotebookConf": notebookConfRoute()
-        });
-
-        expect(await getMonthNoteInfo(makeProtyle("m1"), "nb")).toEqual({
-            docId: "m1",
-            month: MONTH
-        });
-    });
-
-    it("returns null when the hpath basename is not a month", async () => {
-        fakeKernel({
-            "/api/attr/getBlockAttrs": () => ok({}),
-            "/api/filetree/getHPathByID": () => ok("/daily note/2026/12/2026-12-07")
-        });
-
-        expect(await getMonthNoteInfo(makeProtyle("d1"), "nb")).toBeNull();
+        // Even a protyle.path equal to the parent/aggregate path is ignored:
+        // identification is attribute-only.
+        expect(await getMonthNoteInfo(makeProtyle("m1", MONTH_PATH), "nb")).toBeNull();
+        expect(callsTo("/api/filetree/getHPathByID")).toHaveLength(0);
         expect(callsTo("/api/notebook/getNotebookConf")).toHaveLength(0);
     });
 
-    it("returns null when the hpath does not match the derived monthly path", async () => {
+    it("ignores an invalid month attribute", async () => {
         fakeKernel({
-            "/api/attr/getBlockAttrs": () => ok({}),
-            "/api/filetree/getHPathByID": () => ok("/daily note/2026/12/2026-11"),
-            "/api/notebook/getNotebookConf": notebookConfRoute()
-        });
-
-        expect(await getMonthNoteInfo(makeProtyle("m1"), "nb")).toBeNull();
-    });
-
-    it("ignores an invalid month attribute and falls back to the hpath", async () => {
-        fakeKernel({
-            "/api/attr/getBlockAttrs": () => ok({ "custom-todo-month-note": "2026-13" }),
-            "/api/filetree/getHPathByID": () => ok(MONTH_PATH),
-            "/api/notebook/getNotebookConf": notebookConfRoute()
-        });
-
-        expect(await getMonthNoteInfo(makeProtyle("m1"), "nb")).toEqual({
-            docId: "m1",
-            month: MONTH
-        });
-    });
-
-    it("returns null when the hpath API yields no path", async () => {
-        fakeKernel({
-            "/api/attr/getBlockAttrs": () => ok({}),
-            "/api/filetree/getHPathByID": () => ok(null)
+            "/api/attr/getBlockAttrs": () => ok({ "custom-todo-month-note": "2026-13" })
         });
 
         expect(await getMonthNoteInfo(makeProtyle("m1"), "nb")).toBeNull();

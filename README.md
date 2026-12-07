@@ -55,7 +55,7 @@ priority. The task is appended to the daily note of its start date.
 - Start/end dates, priority (P0/P1/P2) and timestamped updates.
 - Optional multi-line description, manual 0–100 progress and progress bars.
 - A virtual cross-day strip above daily notes, listing tasks that span the day.
-- Monthly-note aggregation: the month note embeds every daily note of that month; open it with the **Open this month's note** command.
+- Monthly-note aggregation: the parent document above the daily notes (e.g. `/daily note/2026/12`) embeds every daily note of that month; open it with the **Open this month's note** command.
 - Adopt existing checkbox list items with a command, or automatically.
 - Filters for today / this week / overdue, by priority, and title search.
 - Chinese and English UI; tasks remain readable when the plugin is disabled.
@@ -105,12 +105,13 @@ daily-note save path configured; otherwise choose it manually.
   click the title or ↗ to open the source note, and use the arrow at the
   top-right to collapse/expand it. Toggling writes to the task's own daily
   note and may trigger the early-completion date correction.
-- **Monthly note**: run **Open this month's note** to open/create the month
-  note for the current daily-note month. The plugin maintains a
-  "Monthly notes (auto-generated)" managed section at the end, embedding each
-  daily note of the month by date. Daily-note content stays live; reopening
-  the month note adds newly appeared days, and user content outside the
-  managed section is preserved.
+- **Monthly note**: run **Open this month's note** to open the parent
+  document above the current daily notes (e.g. `/daily note/2026/12`). The
+  plugin maintains a "Monthly notes (auto-generated)" managed section at the
+  end, embedding each daily note of the month by date. Daily-note content
+  stays live; reopening the parent document adds newly appeared days, and
+  user content outside the managed section is preserved. No `2026-12`-style
+  document is created.
 - **Description and progress**: the description box sits directly under the
   title and saves automatically when it loses focus; the **Save description**
   button is also available. A failed save keeps the draft for another try;
@@ -154,10 +155,11 @@ daily-note save path configured; otherwise choose it manually.
 - The cross-day strip is rendered by the plugin and copies no task content
   into other notes; toggling its checkbox updates the task in its own daily
   note (and may move the task when completed early).
-- The monthly note is a separate document (default path `YYYY-MM` under the
-  daily-note folder). Blocks tagged `custom-todo-month-section`,
-  `custom-todo-month-day` and `custom-todo-month-doc` are maintained by the
-  plugin; it never writes monthly aggregation content into daily notes.
+- The monthly summary lives in the parent document above the daily notes
+  (e.g. `/daily note/2026/12`), not in a new month-named document. Blocks
+  tagged `custom-todo-month-section`, `custom-todo-month-day` and
+  `custom-todo-month-doc` are maintained by the plugin; it never writes
+  monthly aggregation content into daily notes.
 
 If the plugin is disabled or removed, tasks and updates remain ordinary,
 readable document content.

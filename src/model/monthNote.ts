@@ -156,16 +156,26 @@ export function monthOfDate(date: DateStr): string {
 }
 
 /**
- * Derives the monthly note path from the notebook's daily note template by
- * rendering the month's first day and replacing the daily file name with
- * `YYYY-MM` (e.g. `/daily note/2026/12/2026-12`).
+ * Parent document of the month's daily notes, used as the monthly aggregate.
+ *
+ * The daily-note template is rendered for the month's first day and the
+ * resulting parent directory is returned as-is: with the default template,
+ * `/daily note/2026/12/2026-12-01` aggregates into the existing document
+ * `/daily note/2026/12` (no `2026-12` child document is created). A parent of
+ * `/` means the daily notes live at the notebook root, where blocks cannot be
+ * appended, so this throws.
  */
 export function monthNotePath(template: string, month: string): string {
     assertMonth(month);
     const rendered = renderDailyNotePath(template, `${month}-01`);
     const slash = rendered.lastIndexOf("/");
     const parent = slash <= 0 ? "" : rendered.slice(0, slash);
-    return `${parent}/${month}`;
+    if (parent === "") {
+        throw new Error(
+            "daily notes are at the notebook root; cannot aggregate into a parent document"
+        );
+    }
+    return parent;
 }
 
 /**
@@ -252,8 +262,9 @@ const ensureInFlight = new Map<string, Promise<string>>();
 const updateChains = new Map<string, Promise<unknown>>();
 
 /**
- * Returns the monthly note document for `month`, creating it at the derived
- * path when missing.
+ * Returns the monthly aggregate document for `month` — the parent document of
+ * that month's daily notes (e.g. `/daily note/2026/12`) — creating it at the
+ * derived parent path when missing. No `YYYY-MM` child document is created.
  *
  * Cross-window safety uses three layers:
  * 1. a named Web Lock (when available) serializes ensure across windows;
@@ -472,19 +483,19 @@ async function preserveUntaggedDescendants(docId: string, blockId: string): Prom
 }
 
 /**
- * Ensures the monthly note exists and reconciles its managed section with the
- * month's daily notes.
+ * Ensures the monthly aggregate parent document exists and reconciles its
+ * managed section with the month's daily notes.
  *
- * The managed section lives at the end of the document: a section heading
- * (tagged `custom-todo-month-section`), then a `### YYYY-MM-DD` heading plus a
- * whole-document embed per daily note. Both heading and embed carry
- * `custom-todo-month-day`; the embed also carries `custom-todo-month-doc`
- * with the daily document id, which makes the unchanged check strict.
- * All other user content is left untouched.
+ * The managed section lives at the end of the parent document: a section
+ * heading (tagged `custom-todo-month-section`), then a `### YYYY-MM-DD`
+ * heading plus a whole-document embed per daily note. Both heading and embed
+ * carry `custom-todo-month-day`; the embed also carries
+ * `custom-todo-month-doc` with the daily document id, which makes the
+ * unchanged check strict. All other user content is left untouched.
  *
  * Idempotent by design: when the managed state matches the month's daily
- * notes exactly, nothing is written. This matters because the monthly note is
- * updated whenever it is opened; a needless delete/append would generate
+ * notes exactly, nothing is written. This matters because the parent document
+ * is updated whenever it is opened; a needless delete/append would generate
  * transactions on every open.
  *
  * Cross-window calls for the same notebook and month are serialized with a
@@ -567,24 +578,19 @@ async function updateMonthNoteInner(
     return docId;
 }
 
-/** Removes a trailing `/` and the kernel's `.sy` extension from a document path. */
-function normalizeDocPath(path: string): string {
-    return path.replace(/\/+$/, "").replace(/\.sy$/, "");
-}
-
 /**
- * Detects whether the loaded document is a monthly note and returns its month.
+ * Detects whether the loaded document is the monthly aggregate document and
+ * returns its month.
  *
- * Documents created by this plugin carry `custom-todo-month-note`, which is
- * authoritative. Otherwise the document's human-readable path is read with
- * `/api/filetree/getHPathByID` — `protyle.path` is the notebook-relative
- * storage path (`/2025.../2025....sy`) and cannot be used. The hpath is
- * recognized when its basename is `YYYY-MM` and the full path equals
- * `monthNotePath(dailyNoteSavePath, YYYY-MM)`.
+ * The parent document is tagged `custom-todo-month-note` when a daily note of
+ * that month is opened (the asynchronous update) or when the `openMonthNote`
+ * command runs. That attribute is the only identification mechanism: there is
+ * no path/basename guessing, because `protyle.path` is the notebook-relative
+ * storage path and the parent document is an ordinary existing document.
  */
 export async function getMonthNoteInfo(
     protyle: IProtyle,
-    notebook: string
+    _notebook: string
 ): Promise<MonthNoteInfo | null> {
     const docId = protyle.block?.rootID;
     if (!docId) {
@@ -596,24 +602,5 @@ export async function getMonthNoteInfo(
     if (attrMonth !== undefined && isMonthStr(attrMonth)) {
         return { docId, month: attrMonth };
     }
-
-    const hpath = await getHPathByID(docId);
-    if (typeof hpath !== "string") {
-        return null;
-    }
-    const path = normalizeDocPath(hpath);
-    const base = path.slice(path.lastIndexOf("/") + 1);
-    if (!isMonthStr(base)) {
-        return null;
-    }
-
-    const conf = await getNotebookConf(notebook);
-    const template = conf.conf.dailyNoteSavePath ?? "";
-    if (!template.trim()) {
-        return null;
-    }
-    if (path !== monthNotePath(template, base)) {
-        return null;
-    }
-    return { docId, month: base };
+    return null;
 }
