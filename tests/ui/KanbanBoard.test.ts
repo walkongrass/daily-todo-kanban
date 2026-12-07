@@ -235,11 +235,14 @@ describe("KanbanBoard", () => {
     it("renders card details: priority bar, date range, log count and source date", () => {
         const { getByTestId } = render(KanbanBoard, {
             props: baseProps([
+                // Far-future dates keep the "not overdue" assertion stable
+                // regardless of the real clock: TaskCard only receives `task`
+                // and derives overdue from todayStr().
                 task("t1", "todo", "写周报", {
                     priority: "1",
-                    start: "2026-12-05",
-                    end: "2026-12-08",
-                    docDate: "2026-12-05",
+                    start: "2999-12-05",
+                    end: "2999-12-08",
+                    docDate: "2999-12-05",
                     logCount: 3
                 })
             ])
