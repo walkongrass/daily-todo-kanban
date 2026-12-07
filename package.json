@@ -1,6 +1,7 @@
 {
   "name": "daily-todo-kanban",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "cross-env NODE_ENV=development vite build --watch",
