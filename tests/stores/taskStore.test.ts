@@ -103,6 +103,121 @@ describe("refreshTasks", () => {
     });
 });
 
+describe("refresh races", () => {
+    it("does not let a slow old-notebook refresh overwrite the new notebook's tasks", async () => {
+        const oldTasks = [task("old")];
+        const newTasks = [task("new")];
+        let resolveOld: (value: Task[]) => void = () => {};
+        let resolveNew: (value: Task[]) => void = () => {};
+        loadTasksMock
+            .mockReturnValueOnce(
+                new Promise<Task[]>((resolve) => {
+                    resolveOld = resolve;
+                })
+            )
+            .mockReturnValueOnce(
+                new Promise<Task[]>((resolve) => {
+                    resolveNew = resolve;
+                })
+            );
+
+        const oldLoad = refreshTasks("old-nb");
+        const newLoad = refreshTasks("new-nb");
+
+        resolveNew(newTasks);
+        await newLoad;
+        expect(get(taskState).tasks).toEqual(newTasks);
+
+        resolveOld(oldTasks);
+        await oldLoad;
+
+        expect(get(taskState).tasks).toEqual(newTasks);
+    });
+
+    it("only publishes the newest refresh for the same notebook", async () => {
+        const firstTasks = [task("first")];
+        const secondTasks = [task("second")];
+        let resolveFirst: (value: Task[]) => void = () => {};
+        let resolveSecond: (value: Task[]) => void = () => {};
+        loadTasksMock
+            .mockReturnValueOnce(
+                new Promise<Task[]>((resolve) => {
+                    resolveFirst = resolve;
+                })
+            )
+            .mockReturnValueOnce(
+                new Promise<Task[]>((resolve) => {
+                    resolveSecond = resolve;
+                })
+            );
+
+        const firstLoad = refreshTasks("nb");
+        const secondLoad = refreshTasks("nb");
+
+        resolveFirst(firstTasks);
+        await firstLoad;
+        expect(get(taskState).tasks).toEqual([]);
+
+        resolveSecond(secondTasks);
+        await secondLoad;
+        expect(get(taskState).tasks).toEqual(secondTasks);
+    });
+
+    it("applyTask invalidates an in-flight load so it cannot overwrite the optimistic update", async () => {
+        let resolveLoad: (value: Task[]) => void = () => {};
+        loadTasksMock.mockReturnValue(
+            new Promise<Task[]>((resolve) => {
+                resolveLoad = resolve;
+            })
+        );
+
+        const pending = refreshTasks("nb");
+        applyTask(task("optimistic", { title: "optimistic" }));
+        expect(get(taskState).tasks.map((item) => item.id)).toEqual(["optimistic"]);
+
+        resolveLoad([task("stale")]);
+        await pending;
+
+        expect(get(taskState).tasks.map((item) => item.id)).toEqual(["optimistic"]);
+    });
+
+    it("removeTask invalidates an in-flight load as well", async () => {
+        let resolveLoad: (value: Task[]) => void = () => {};
+        loadTasksMock.mockReturnValue(
+            new Promise<Task[]>((resolve) => {
+                resolveLoad = resolve;
+            })
+        );
+        taskState.set({ tasks: [task("keep")], loading: false, error: "" });
+
+        const pending = refreshTasks("nb");
+        removeTask("keep");
+        resolveLoad([task("stale")]);
+        await pending;
+
+        expect(get(taskState).tasks).toEqual([]);
+    });
+
+    it("ignores a stale failure after a newer refresh has succeeded", async () => {
+        let rejectOld: (err: Error) => void = () => {};
+        loadTasksMock
+            .mockReturnValueOnce(
+                new Promise<Task[]>((_resolve, reject) => {
+                    rejectOld = reject;
+                })
+            )
+            .mockResolvedValueOnce([task("new")]);
+
+        const oldLoad = refreshTasks("old-nb");
+        await refreshTasks("new-nb");
+
+        rejectOld(new Error("late failure"));
+        await oldLoad;
+
+        expect(get(taskState)).toEqual({ tasks: [task("new")], loading: false, error: "" });
+    });
+});
+
 describe("scheduleRefresh", () => {
     beforeEach(() => {
         vi.useFakeTimers();
@@ -139,6 +254,29 @@ describe("scheduleRefresh", () => {
         await vi.advanceTimersByTimeAsync(10);
 
         expect(loadTasksMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("skips a scheduled refresh whose generation was invalidated by a notebook change", async () => {
+        scheduleRefresh("old-nb", 100);
+        await refreshTasks("new-nb");
+        expect(loadTasksMock).toHaveBeenCalledTimes(1);
+        expect(loadTasksMock).toHaveBeenCalledWith("new-nb");
+
+        await vi.advanceTimersByTimeAsync(100);
+
+        expect(loadTasksMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("clears the board and cancels a pending timer when scheduled with an empty notebook", async () => {
+        taskState.set({ tasks: [task("old")], loading: false, error: "" });
+        scheduleRefresh("nb", 100);
+        scheduleRefresh("", 100);
+
+        expect(get(taskState)).toEqual({ tasks: [], loading: false, error: "NO_NOTEBOOK" });
+
+        await vi.advanceTimersByTimeAsync(100);
+
+        expect(loadTasksMock).not.toHaveBeenCalled();
     });
 });
 

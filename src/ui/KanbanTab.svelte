@@ -44,6 +44,10 @@
 
         if (settings.dailyNoteNotebook) {
             void refreshTasks(settings.dailyNoteNotebook);
+        } else {
+            // The store outlives individual tabs; clear tasks left by a
+            // previously configured notebook.
+            void refreshTasks("");
         }
 
         return () => {
