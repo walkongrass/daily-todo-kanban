@@ -278,10 +278,9 @@ export default class DailyTodoPlugin extends Plugin {
         try {
             const updated = await setTaskStatus(task, done ? "done" : "todo");
             applyTask(updated);
-            const notebook = get(settingsStore).dailyNoteNotebook;
-            if (notebook) {
-                void refreshTasks(notebook);
-            }
+            // R22: SQL cannot see the write yet; reconcile after the index
+            // catches up instead of immediately re-reading stale data.
+            scheduleRefresh(get(settingsStore).dailyNoteNotebook, 3500);
         } catch (error) {
             showMessage(`${t("statusChangeFailed")}: ${String(error)}`, 5000, "error");
         }
