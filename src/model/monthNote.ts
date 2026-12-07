@@ -101,7 +101,11 @@ function getStorage(): Storage | null {
 function readMonthDocMarker(notebook: string, month: string): string | null {
     try {
         const value = getStorage()?.getItem(monthDocMarkerKey(notebook, month));
-        return value !== null && value !== undefined && value.trim() !== "" ? value : null;
+        if (value === null || value === undefined) {
+            return null;
+        }
+        const trimmed = value.trim();
+        return trimmed === "" ? null : trimmed;
     } catch {
         return null;
     }
@@ -283,13 +287,21 @@ export function ensureMonthNote(notebook: string, month: string): Promise<string
 async function ensureMonthNoteLocked(notebook: string, month: string): Promise<string> {
     const marker = readMonthDocMarker(notebook, month);
     if (marker !== null) {
+        // Do NOT verify with getBlockAttrs: on SiYuan 3.8.3 a missing block id
+        // returns code 0 with empty data, which would keep a deleted monthly
+        // note's marker alive forever. getHPathByID rejects (code -1) for a
+        // missing document, so it genuinely distinguishes existence.
+        let exists = false;
         try {
-            await getBlockAttrs(marker);
-            return marker;
+            const hpath = await getHPathByID(marker);
+            exists = typeof hpath === "string" && hpath.trim() !== "";
         } catch {
-            // The document was deleted; drop the stale marker and fall through.
-            clearMonthDocMarker(notebook, month);
+            exists = false;
         }
+        if (exists) {
+            return marker;
+        }
+        clearMonthDocMarker(notebook, month);
     }
 
     const conf = await getNotebookConf(notebook);
@@ -344,8 +356,8 @@ async function findManagedBlocks(docId: string): Promise<ManagedBlock[]> {
 /**
  * Strict idempotence check. The managed section is unchanged only when:
  * - the expected section blocks for this month are present and nothing else
- *   is tagged as a section: one heading for a non-empty month, or the heading
- *   plus the empty-state paragraph for an empty month;
+ *   is tagged as a section: one heading (type `h`) for a non-empty month, or
+ *   the heading plus the empty-state paragraph (type `p`) for an empty month;
  * - every expected date has exactly one tagged heading and one tagged
  *   `query_embed`, and the embed carries the expected daily document id;
  * - there are no extra tagged day blocks or duplicates.
@@ -370,10 +382,18 @@ function sectionStateMatches(
     }
     if (notes.length === 0) {
         // Exactly one heading and one empty-state paragraph, no day blocks.
-        if (sections.filter((block) => block.type === "h").length !== 1) {
+        const headings = sections.filter((block) => block.type === "h").length;
+        const paragraphs = sections.filter((block) => block.type === "p").length;
+        if (headings !== 1 || paragraphs !== 1) {
             return false;
         }
         return managed.every((block) => block.day === null);
+    }
+
+    // A converted/removed section heading must trigger a rebuild even if the
+    // section attribute survived on a paragraph.
+    if (sections[0].type !== "h") {
+        return false;
     }
 
     const dayBlocks = managed.filter((block) => block.day !== null);

@@ -2461,7 +2461,7 @@ git commit -m "feat: close task detail when clicking blank board space" -m "Co-A
 `tests/model/monthNote.test.ts`（fake transport）：
 - `monthNotePath('/daily note/{{now | date "2006/01"}}/{{now | date "2006-01-02"}}', '2026-12')` → `/daily note/2026/12/2026-12`；非法月份/不支持模板抛错。
 - `listMonthDailyNotes`：SQL 含 `custom-dailynote-202612%`、`type='d'`、显式 LIMIT；fake 返回 12-07、12-01、12-09、另一月行、重复行与同日多文档 → 按日期升序返回 3 条，按文档 ID/日期确定性去重并过滤另一月。
-- `ensureMonthNote`：localStorage 标记命中且 `getBlockAttrs` 验证成功 → 直接返回；失效标记被清除；`getIDsByHPath` 命中 → 返回已有 ID 并回填缺失的 `custom-todo-month-note`，不创建；未命中 → `createDocWithMd`，写属性和标记；重复调用复用标记；Web Locks 可用时用命名锁，否则 in-flight 去重；创建后按 hpath 去重。
+- `ensureMonthNote`：localStorage 标记命中且 `getHPathByID` 验证成功 → 直接返回；失效标记被清除；`getIDsByHPath` 命中 → 返回已有 ID 并回填缺失的 `custom-todo-month-note`，不创建；未命中 → `createDocWithMd`，写属性和标记；重复调用复用标记；Web Locks 可用时用命名锁，否则 in-flight 去重；创建后按 hpath 去重。
 - `updateMonthNote` 无现有托管块：为每天 append `### YYYY-MM-DD` 与 `monthEmbedMarkdown(docId)`，标题写 `custom-todo-month-day`、嵌入块写 `custom-todo-month-day` + `custom-todo-month-doc`；区块头写 `custom-todo-month-section="2026-12"`；无日记时写空状态段落并打 section 属性。
 - `updateMonthNote` 严格幂等：一个 section、每天一标题一嵌入且文档 ID 匹配、无多余块才跳过；缺嵌入、同日重建日记（新 doc ID）、多余 tagged 块、日期集合变化均删除所有托管块后重建；托管块下的未标记子块先移到文档根，移动失败则在删除前中止。
 - `getMonthNoteInfo`：先 `custom-todo-month-note` 属性；否则 mock `getHPathByID` 返回 hpath（`protyle.path` 是存储路径，不参与判断），basename `YYYY-MM` 且等于推导路径 → 返回；路径不符/无 rootID/无 hpath → null。
@@ -2476,8 +2476,8 @@ Expected: FAIL。
 
 - 路径：`monthOfDate` 取前 7 位并校验；`monthNotePath` 用该月 01 日渲染日记路径，取父目录 + `/${month}`。
 - 查询：`SELECT a.block_id AS id, a.name AS name, b.hpath AS hpath FROM attributes a JOIN blocks b ON b.id=a.block_id WHERE a.name LIKE 'custom-dailynote-YYYYMM%' AND b.box='<notebook>' AND b.type='d' LIMIT 1000000`；用 `dailyNoteAttrToDate` 过滤，按日期/文档 ID 排序后按 docId 与日期去重（同日多文档取 ID 最小者），按日期升序返回。
-- ensure：先读 localStorage 标记 `daily-todo-month-doc:<notebook>:<month>` 并用 `getBlockAttrs` 验证（失效则清除）；hpath 查找 → 复用并在缺少 `custom-todo-month-note` 时回填；否则 `createDocWithMd(notebook,path,"")`，写 `custom-todo-month-note` 和标记；返回 docId。Web Locks 可用时用 `daily-todo-month-ensure:<notebook>:<month>` 跨窗口串行化，否则用窗口内 in-flight 映射去重。
-- 托管块：section 属性 `custom-todo-month-section=month`；每日标题写 `custom-todo-month-day=YYYY-MM-DD`，嵌入块写 `custom-todo-month-day` + `custom-todo-month-doc=<dailyDocId>`。用 `getChildBlocks` + `getBlockAttrs` 即时枚举；严格幂等——恰好一个本月 section、每天恰好一个 tagged 标题（type `h`）和一个 tagged `query_embed`（doc 属性匹配）、无多余 tagged 块才跳过；否则先保留托管块下的未标记子块（移到文档根，移动失败则在任何删除前中止），再删除托管块，append 区块标题（i18n `monthNoteTitle`，含“自动生成”文案）、每天标题与嵌入块；无日记时 append `monthNoteEmpty` 段落。更新用 `daily-todo-month-update:<notebook>:<month>` 锁/串行链。
+- ensure：先读 localStorage 标记 `daily-todo-month-doc:<notebook>:<month>` 并用 `getHPathByID` 验证（缺失文档返回 code -1；不能用 `getBlockAttrs`，3.8.3 对缺失块仍返回 code 0；失效则清除）；hpath 查找 → 复用并在缺少 `custom-todo-month-note` 时回填；否则 `createDocWithMd(notebook,path,"")`，写 `custom-todo-month-note` 和标记；返回 docId。Web Locks 可用时用 `daily-todo-month-ensure:<notebook>:<month>` 跨窗口串行化，否则用窗口内 in-flight 映射去重。
+- 托管块：section 属性 `custom-todo-month-section=month`；每日标题写 `custom-todo-month-day=YYYY-MM-DD`，嵌入块写 `custom-todo-month-day` + `custom-todo-month-doc=<dailyDocId>`。用 `getChildBlocks` + `getBlockAttrs` 即时枚举；严格幂等——section 结构符合预期（非空月份恰好一个本月 type `h` 标题；空月份一个 type `h` 标题 + 一个 type `p` 空状态段落）、每天恰好一个 tagged 标题（type `h`）和一个 tagged `query_embed`（doc 属性匹配）、无多余 tagged 块才跳过；否则先保留托管块下的未标记子块（移到文档根，移动失败则在任何删除前中止），再删除托管块，append 区块标题（i18n `monthNoteTitle`，含“自动生成”文案）、每天标题与嵌入块；无日记时 append `monthNoteEmpty` 段落。更新用 `daily-todo-month-update:<notebook>:<month>` 锁/串行链。
 - `getMonthNoteInfo`：先 `getBlockAttrs(docId)` 读 `custom-todo-month-note`，若有合法 `YYYY-MM` 直接返回；否则用 `getHPathByID(docId)` 取 hpath（`protyle.path` 是存储路径，不能用于识别），basename `^\d{4}-\d{2}$` 且读取笔记本 `dailyNoteSavePath` 后路径等于 `monthNotePath` 才返回；`protyle.block.rootID` 必须存在。
 - `src/index.ts`：
   - 在 `handleProtyleInner` 的 wysiwyg 分支早期调用 `getMonthNoteInfo`；命中月份笔记则 `updateMonthNote` 后返回（不注入跨日条）。

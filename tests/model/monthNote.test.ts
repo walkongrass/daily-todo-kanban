@@ -308,9 +308,9 @@ describe("ensureMonthNote", () => {
                 return ok("m2");
             },
             "/api/attr/setBlockAttrs": () => ok(null),
-            "/api/attr/getBlockAttrs": (body) => {
+            "/api/filetree/getHPathByID": (body) => {
                 expect(body).toEqual({ id: "m2" });
-                return ok({});
+                return ok(MONTH_PATH);
             }
         });
 
@@ -319,27 +319,42 @@ describe("ensureMonthNote", () => {
         expect(callsTo("/api/filetree/createDocWithMd")).toHaveLength(1);
         expect(callsTo("/api/filetree/getIDsByHPath")).toHaveLength(1);
         expect(callsTo("/api/notebook/getNotebookConf")).toHaveLength(1);
-        expect(callsTo("/api/attr/getBlockAttrs")).toHaveLength(1);
+        expect(callsTo("/api/filetree/getHPathByID")).toHaveLength(1);
     });
 
-    it("returns a pre-existing marker after verifying the document", async () => {
+    it("returns a pre-existing marker after verifying the document path", async () => {
         localStorage.setItem(MARKER_KEY, "m9");
         fakeKernel({
-            "/api/attr/getBlockAttrs": (body) => {
+            "/api/filetree/getHPathByID": (body) => {
                 expect(body).toEqual({ id: "m9" });
-                return ok({});
+                return ok(MONTH_PATH);
             }
         });
 
         expect(await ensureMonthNote("nb", MONTH)).toBe("m9");
-        expect(urls()).toEqual(["/api/attr/getBlockAttrs"]);
+        expect(urls()).toEqual(["/api/filetree/getHPathByID"]);
     });
 
-    it("clears a stale marker and creates the document", async () => {
-        localStorage.setItem(MARKER_KEY, "stale");
+    it("trims whitespace around the stored marker before looking it up", async () => {
+        localStorage.setItem(MARKER_KEY, "  m9  ");
         fakeKernel({
-            "/api/attr/getBlockAttrs": (body) => {
-                expect(body).toEqual({ id: "stale" });
+            "/api/filetree/getHPathByID": (body) => {
+                expect(body).toEqual({ id: "m9" });
+                return ok(MONTH_PATH);
+            }
+        });
+
+        expect(await ensureMonthNote("nb", MONTH)).toBe("m9");
+    });
+
+    it("clears a deleted document's marker even though getBlockAttrs returns empty data", async () => {
+        localStorage.setItem(MARKER_KEY, "deleted");
+        fakeKernel({
+            // SiYuan 3.8.3 answers code 0 with empty data for a missing block,
+            // so this call must not be used to validate the marker.
+            "/api/attr/getBlockAttrs": () => ok({}),
+            "/api/filetree/getHPathByID": (body) => {
+                expect(body).toEqual({ id: "deleted" });
                 throw new Error("block not found");
             },
             "/api/notebook/getNotebookConf": notebookConfRoute(),
@@ -351,6 +366,7 @@ describe("ensureMonthNote", () => {
         expect(await ensureMonthNote("nb", MONTH)).toBe("m3");
         expect(localStorage.getItem(MARKER_KEY)).toBe("m3");
         expect(callsTo("/api/filetree/createDocWithMd")).toHaveLength(1);
+        expect(callsTo("/api/attr/getBlockAttrs")).toHaveLength(0);
     });
 
     it("shares one create between concurrent calls in one window", async () => {
@@ -391,7 +407,7 @@ describe("ensureMonthNote", () => {
                 return ok("m2");
             },
             "/api/attr/setBlockAttrs": () => ok(null),
-            "/api/attr/getBlockAttrs": () => ok({})
+            "/api/filetree/getHPathByID": () => ok(MONTH_PATH)
         });
 
         const first = ensureMonthNote("nb", MONTH);
@@ -536,6 +552,48 @@ describe("updateMonthNote", () => {
         expect(callsTo("/api/block/deleteBlock")).toHaveLength(0);
         expect(callsTo("/api/block/appendBlock")).toHaveLength(0);
         expect(callsTo("/api/attr/setBlockAttrs")).toHaveLength(0);
+    });
+
+    it("rebuilds when the section heading was converted to a paragraph", async () => {
+        const deleted: string[] = [];
+        const appended: { id: string; markdown: string }[] = [];
+        fakeKernel({
+            "/api/query/sql": () =>
+                ok([
+                    {
+                        id: "d1",
+                        name: "custom-dailynote-20261201",
+                        hpath: "/daily note/2026/12/2026-12-01"
+                    }
+                ]),
+            "/api/block/getChildBlocks": childBlocksRoute("m1", [
+                { id: "sec", type: "p" },
+                { id: "day", type: "h" },
+                { id: "embed", type: "query_embed" }
+            ]),
+            "/api/attr/getBlockAttrs": attrsRoute({
+                sec: { "custom-todo-month-section": MONTH },
+                day: { "custom-todo-month-day": "2026-12-01" },
+                embed: {
+                    "custom-todo-month-day": "2026-12-01",
+                    "custom-todo-month-doc": "d1"
+                }
+            }),
+            "/api/block/deleteBlock": (body) => {
+                deleted.push(body.id);
+                return ok(null);
+            },
+            "/api/block/appendBlock": appendRoute(appended),
+            "/api/attr/setBlockAttrs": () => ok(null)
+        });
+
+        expect(await updateMonthNote("nb", MONTH, "m1")).toBe("m1");
+        expect(deleted).toEqual(["sec", "day", "embed"]);
+        expect(appended.map((entry) => entry.markdown)).toEqual([
+            `## ${t("monthNoteTitle")}`,
+            "### 2026-12-01",
+            monthEmbedMarkdown("d1")
+        ]);
     });
 
     it("skips all writes when an empty month is already rendered", async () => {
@@ -917,6 +975,37 @@ describe("updateMonthNote", () => {
         expect(callsTo("/api/block/appendBlock").every((call) => call.body.parentID === "m1")).toBe(
             true
         );
+    });
+
+    it("recovers after the user deletes the monthly note and the marker is stale", async () => {
+        localStorage.setItem(MARKER_KEY, "deleted");
+        const appended: { id: string; markdown: string }[] = [];
+        fakeKernel({
+            // A missing block id returns code 0 with empty data on 3.8.3.
+            "/api/attr/getBlockAttrs": () => ok({}),
+            "/api/filetree/getHPathByID": (body) => {
+                expect(body).toEqual({ id: "deleted" });
+                throw new Error("block not found");
+            },
+            "/api/notebook/getNotebookConf": notebookConfRoute(),
+            "/api/filetree/getIDsByHPath": () => ok([]),
+            "/api/filetree/createDocWithMd": () => ok("m4"),
+            "/api/attr/setBlockAttrs": () => ok(null),
+            "/api/query/sql": () => ok([]),
+            "/api/block/getChildBlocks": () => ok([]),
+            "/api/block/appendBlock": appendRoute(appended)
+        });
+
+        expect(await updateMonthNote("nb", MONTH)).toBe("m4");
+        expect(localStorage.getItem(MARKER_KEY)).toBe("m4");
+        expect(callsTo("/api/filetree/createDocWithMd")).toHaveLength(1);
+        expect(appended.map((entry) => entry.markdown)).toEqual([
+            `## ${t("monthNoteTitle")}`,
+            t("monthNoteEmpty")
+        ]);
+        expect(
+            callsTo("/api/block/appendBlock").every((call) => call.body.parentID === "m4")
+        ).toBe(true);
     });
 
     it("serializes concurrent updates in one window without the lock API", async () => {
