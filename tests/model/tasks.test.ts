@@ -32,6 +32,23 @@ describe("parseTaskTitle", () => {
     it("takes only the first markdown line as the title", () => {
         expect(parseTaskTitle("- [ ] Write\n\n  progress child")).toEqual({ title: "Write", marker: " " });
     });
+    it("restores escaped block-level markers in the title", () => {
+        expect(parseTaskTitle("- [ ] 1\\. Review")).toEqual({
+            title: "1. Review",
+            marker: " "
+        });
+        expect(parseTaskTitle("- [x] \\- Follow up")).toEqual({
+            title: "- Follow up",
+            marker: "x"
+        });
+        expect(parseTaskTitle("- [ ] \\# Notes")).toEqual({ title: "# Notes", marker: " " });
+    });
+    it("keeps a backslash that does not escape a block-level marker", () => {
+        expect(parseTaskTitle("- [ ] \\-5 degrees")).toEqual({
+            title: "\\-5 degrees",
+            marker: " "
+        });
+    });
 });
 
 describe("normalizeTask", () => {

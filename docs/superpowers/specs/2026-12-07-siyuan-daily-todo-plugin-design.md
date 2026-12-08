@@ -88,7 +88,7 @@
 ### 7.1 任务块
 
 - 任务是一个**原生任务列表项**块：Lute 类型 `NodeListItem`，SQL `blocks.type = 'i'`，带 task list marker（复选框）。
-- 插件在文档里创建任务时使用 markdown `- [ ] <标题>`。思源会在文档下生成一个列表块（`l`）包住列表项（`i`）；**任务的权威块 ID 是列表项 `i` 的 ID**，列表块只是容器。
+- 插件在文档里创建任务时使用 markdown `- [ ] <标题>`，标题行首块级标记先转义。思源会在文档下生成一个列表块（`l`）包住列表项（`i`）；**任务的权威块 ID 是列表项 `i` 的 ID**，列表块只是容器。
 - 任务块可以是任意层的列表项（用户手动写、或插件接管），不要求是文档直接子块。插件创建的任务默认追加到日记文档根部，每个任务通常有独立的单项目列表容器。
 - 任务必须位于配置笔记本内的日记文档中；块所在日记的日期就是任务的开始日期（见 7.2）。任务若被移出日记文档或该笔记本，将不再被加载（不会自动搬回或改写）。
 
@@ -106,7 +106,7 @@
 | `custom-todo-progress` | 否 | `"0"`–`"100"` 的整数 | 完成百分比；缺失视为 `0`；`done` 固定 `100` |
 | `custom-todo-created` | 否 | `YYYY-MM-DD HH:mm` | 接管/创建时间，用于排序兜底 |
 
-任务标题取 `blocks.markdown` 第一行去掉列表标记和复选框后的文本。不要用 `blocks.content`：它带前导空格，且会把子块文本无分隔符地拼接进去（Task 1 spike 实测）。
+任务标题取 `blocks.markdown` 第一行去掉列表标记和复选框后的文本，并还原行首块级标记的转义（`parseTaskTitle`）。不要用 `blocks.content`：它带前导空格，且会把子块文本无分隔符地拼接进去（Task 1 spike 实测）。
 
 任务描述不是任务块属性，而是任务下带 `custom-todo-desc="1"` 的段落子块；多行文本保存在同一段落块内（内核 `getChildBlocks` 的 `markdown` 保留换行）。见 7.4.1。
 
@@ -148,10 +148,10 @@
 
 - 描述是任务块下可选的**一个段落子块**，带 `custom-todo-desc = "1"` 属性，直接位于任务列表项下；在日记文档中原生可读。
 - 允许换行：`appendBlock`/`updateBlock` 的 markdown 中单个换行保留在同一段落块内（2026-12-07 内核实测 `getChildBlocks` 的 `markdown` 为 `line one\nline two`，仍是一个 `p` 块）。
-- 描述按纯文本规范化：CRLF→LF、去首尾空白、去掉每行行尾空白、删除空行后以 `\n` 连接（连续空行折叠）。内核实测空行会把 markdown 拆成多个段落、行首 `- ` 会生成列表块；因此**拒绝行首块级 Markdown 标记**（`-`/`+`/`*`/`>`/`#`/围栏代码/表格/有序列表），抛出校验错误并提示用户，保证描述始终是一个 `p` 块。
-- 读取：任务加载器用一条带显式 `LIMIT` 的 SQL 把带 `custom-todo-desc=1` 的子段落按 `parent_id` 映射到任务；SQL 索引延迟期间看板用乐观值，约 3.5s 后对账。
-- 新建：`appendBlock(任务ID, 描述)` → 对返回的段落 ID `setBlockAttrs({ "custom-todo-desc": "1" })`。
-- 编辑：`updateBlock(段落ID, 描述)` 后**必须重新写 `custom-todo-desc=1`**：内核实测 `updateBlock` 会清空该段落的块属性。若更新后属性写入失败，报错并保留可读文本（下次加载器扫描不到该描述，需重试保存）。
+- 描述按纯文本规范化：CRLF→LF、去首尾空白、去掉每行行尾空白、删除空行后以 `\n` 连接（连续空行折叠）。内核实测空行会把 markdown 拆成多个段落、行首 `- ` 会生成列表块、行首 `1. ` 会生成有序列表块；因此写入前对行首块级 Markdown 标记做**反斜杠转义**（`- `→`\- `，`1.`→`1\.`，有序标记转义数字后的 `.`/`)`，其余标记转义首字符），保证描述始终是一个 `p` 块。2026-12-08 内核（3.8.12）实测：转义行保持 `type='p'`，`blocks.markdown` 保留反斜杠，`updateBlock` 保持同一段落块 ID。
+- 读取：任务加载器用一条带显式 `LIMIT` 的 SQL 把带 `custom-todo-desc=1` 的子段落按 `parent_id` 映射到任务；读回的 `markdown` 先按行还原转义（仅当反斜杠后的内容确实是块级标记时剥离），UI 只展示用户原文；SQL 索引延迟期间看板用乐观值，约 3.5s 后对账。
+- 新建：`appendBlock(任务ID, 转义后的描述)` → 对返回的段落 ID `setBlockAttrs({ "custom-todo-desc": "1" })`。
+- 编辑：`updateBlock(段落ID, 转义后的描述)` 后**必须重新写 `custom-todo-desc=1`**：内核实测 `updateBlock` 会清空该段落的块属性。若更新后属性写入失败，报错并保留可读文本（下次加载器扫描不到该描述，需重试保存）。
 - 清空描述：删除该描述段落块。
 - 删除任务时描述随任务级联删除；移动任务时描述随列表/列表项移动；重建降级路径必须像进展日志一样用即时 API 枚举并迁移描述子块，任一标记子块迁移失败或残留则不删除旧任务。
 - 卡片显示描述摘要（最多两行）；详情抽屉提供多行编辑框；新建任务弹窗可选填描述。
@@ -242,10 +242,10 @@ v1 支持的子集：
 
 1. 校验标题非空、start 合法、end 为空或 ≥ start。
 2. `ensureDailyNote(start)` 取目标 doc ID。
-3. `/api/block/appendBlock`，`parentID = docID`，`data = "- [ ] <title>"`，`dataType = "markdown"`。
+3. `/api/block/appendBlock`，`parentID = docID`，`data = "- [ ] <转义后的 title>"`，`dataType = "markdown"`。
 4. 从返回 transactions 读操作 ID；若该 ID 对应列表块 `l`，用 `/api/block/getChildBlocks` 立即找到其第一个列表项 `i` 的 ID，作为任务 ID。**不要依赖写后 SQL**：实测 `blocks` 索引约 1.5–1.9s、attributes 约 3s 才可见，`getChildBlocks` 约 60ms。
 5. `setBlockAttrs(任务ID, { custom-todo:"1", custom-todo-start:start, custom-todo-end:end, custom-todo-status:"todo", custom-todo-priority:priority, custom-todo-progress:"0", custom-todo-created:now })`。
-6. 描述非空时：`appendBlock(任务ID, 描述)` → 对返回段落 `setBlockAttrs({ "custom-todo-desc": "1" })`。
+6. 描述非空时：`appendBlock(任务ID, 转义后的描述)` → 对返回段落 `setBlockAttrs({ "custom-todo-desc": "1" })`。
 7. 刷新看板；可选提示"已写入 X 月 X 日日记"。
 
 **改开始日期**
@@ -254,7 +254,7 @@ v1 支持的子集：
 - 否则 `ensureDailyNote(newStart)` 取目标 doc ID，然后移动。**已确认内核的结构规则：文档块不能直接包含列表项**（Lute `CanContain`：`NodeDocument` 不接受 `NodeListItem`），所以不能把任务列表项直接 move 到文档下；列表块（`l`）可以挂在文档下。移动流程：
   1. 任务所在的列表容器只有这一个列表项（插件创建的任务都是这种形态）：移动列表块，`/api/block/moveBlock { id: 列表块ID, parentID: 目标docID }`。任务列表项及其进展子块随列表一起移动，块 ID 不变。
   2. 任务在共享列表中：在目标文档 append 一个临时任务列表项 → 拿到目标列表块 ID → `moveBlock { id: 任务ID, parentID: 目标列表块ID }` 把任务移入目标列表（列表项挂到列表下是合法结构）→ 删除临时项 → 完成。任务列表项 ID 及其进展子块保持不变。
-  3. 若上述两条都失败，降级为重建：在新文档创建同标题、**同勾选状态**的任务（done 用 `- [x]`，其余 `- [ ]`）、复制 `custom-todo-progress`，并从旧任务的即时 `getBlockAttrs` 读取并复制 `custom-todo-created`（缺省则省略；不要直接把 `task.created` 的紧凑块时间戳写进该属性）、移动进展与描述子块、`/api/block/transferBlockRef` 转移引用、删除旧块。**进展/描述子块必须用 `getChildBlocks` + `getBlockAttrs` 即时枚举**（不要用有 1.5–3s 索引延迟的 SQL）；**若任一标记子块移动失败，或移动后仍有 `custom-todo-log`/`custom-todo-desc` 子块残留，不删除旧任务并报错**（避免级联删除丢日志/描述）；记录日志并提示"任务 ID 已变化"。
+  3. 若上述两条都失败，降级为重建：在新文档创建同标题（行首块级标记转义后写入）、**同勾选状态**的任务（done 用 `- [x]`，其余 `- [ ]`）、复制 `custom-todo-progress`，并从旧任务的即时 `getBlockAttrs` 读取并复制 `custom-todo-created`（缺省则省略；不要直接把 `task.created` 的紧凑块时间戳写进该属性）、移动进展与描述子块、`/api/block/transferBlockRef` 转移引用、删除旧块。**进展/描述子块必须用 `getChildBlocks` + `getBlockAttrs` 即时枚举**（不要用有 1.5–3s 索引延迟的 SQL）；**若任一标记子块移动失败，或移动后仍有 `custom-todo-log`/`custom-todo-desc` 子块残留，不删除旧任务并报错**（避免级联删除丢日志/描述）；记录日志并提示"任务 ID 已变化"。
 - 移动完成后再写 `custom-todo-start`。`moveBlock` 服务端会 reload 两端 doc，打开的日记会自动刷新。
 - 移动失败时不改属性，向用户报错，保持数据一致。
 
@@ -270,7 +270,7 @@ v1 支持的子集：
 
 - 自动创建的**未来/过去日期日记不会应用**笔记本配置的"日记模板"（今天的日记走 `createDailyNote`，会正常应用模板）。模板可能包含日期相关动作、数据库块等，v1 不用 JS 模拟。用户在设置页/首次创建时可看到提示；非今天的自动创建日记是空白文档（可能只有标题）。
 - 路径模板只支持 8.3 的子集；不支持的模板会在创建未来日记时明确报错。
-- 任务标题在编辑时按单行 markdown 处理；多行/复杂块内容请去文档里编辑。
+- 任务标题在编辑时按单行 markdown 处理；换行折叠为空格。行首块级标记（`1.`、`-`、`#`、`>` 等）写入前做反斜杠转义、`parseTaskTitle` 读回时还原，UI 只显示原文；这样标题不会把列表项的内容段落变成嵌套列表/标题块（内核探测见 `docs/superpowers/spikes/2026-12-08-description-escape-probe.md`）。多行/复杂块内容请去文档里编辑。
 
 ## 9. 看板（全屏标签页）
 
@@ -310,7 +310,7 @@ v1 支持的子集：
 - 双击卡片：直接在源日记中打开并聚焦该任务块；双击不应同时打开详情抽屉。
 - 双击「未开始」列的空白处：打开新建任务弹窗；其它列的空白处不响应。
 - 详情抽屉：
-  - 标题（单行输入，失焦/回车保存；先 `getChildBlocks` 取列表项的第一个内容段落，再 `updateBlock(段落ID, 纯标题)`。**不要直接 `updateBlock` 列表项**：实测会删除进展子块并清空 `custom-todo-*` 属性，任务会从看板消失。回车保存前必须忽略输入法组合态：`event.isComposing` 或 `keyCode === 229` 时直接返回）。
+  - 标题（单行输入，失焦/回车保存；先 `getChildBlocks` 取列表项的第一个内容段落，再 `updateBlock(段落ID, 转义后的纯标题)`。**不要直接 `updateBlock` 列表项**：实测会删除进展子块并清空 `custom-todo-*` 属性，任务会从看板消失。回车保存前必须忽略输入法组合态：`event.isComposing` 或 `keyCode === 229` 时直接返回）。
   - 描述（多行文本域**紧贴标题**，与标题同组、间距小于普通字段；失焦自动保存 + 保存按钮。保存成功后更新本地已保存值，失败时保留草稿以便重试；空内容删除描述段落；保存后重新给描述段落写 `custom-todo-desc=1`）。
   - 开始日期、结束日期（日期选择器；end 可清空）。
   - 状态下拉（四态；改状态按 7.3 联动日期与进度）。

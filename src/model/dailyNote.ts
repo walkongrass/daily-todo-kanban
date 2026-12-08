@@ -21,6 +21,7 @@ import {
     todayStr,
     type DateStr
 } from "@/model/dates";
+import { escapeBlockMarkdown, unescapeBlockMarkdownLine } from "@/model/markdown";
 import { parseTaskTitle, type Task } from "@/model/tasks";
 
 const DAILY_NOTE_ATTR_PREFIX = "custom-dailynote-";
@@ -166,9 +167,13 @@ function resolveAppendedItemId(children: ChildBlock[], title: string): string | 
     if (items.length === 1) {
         return items[0].id;
     }
+    // `parseTaskTitle` returns the display form; canonicalize the expected
+    // title too, so an optimistic store value still carrying a typed escape
+    // (`1\.`) matches after the kernel round-trip.
+    const expected = unescapeBlockMarkdownLine(title);
     const matches = items.filter((item) => {
         const parsed = parseTaskTitle(item.markdown ?? "");
-        return parsed !== null && parsed.title === title;
+        return parsed !== null && parsed.title === expected;
     });
     return matches.length === 1 ? matches[0].id : null;
 }
@@ -278,7 +283,12 @@ export async function moveTaskBlock(
     // custom-todo-created is human-formatted, unlike the compact kernel
     // timestamp in task.created, so it must be copied as-is (or omitted).
     const oldAttrs = await getBlockAttrs(task.id);
-    const newListId = await appendBlock(targetDocId, `- [${marker}] ${task.title}`);
+    // The title is escaped so a line-leading block marker cannot turn the
+    // rebuilt item's title into a nested list/heading/quote child.
+    const newListId = await appendBlock(
+        targetDocId,
+        `- [${marker}] ${escapeBlockMarkdown(task.title)}`
+    );
     const newTaskId = resolveAppendedItemId(await getChildBlocks(newListId), task.title);
     if (!newTaskId) {
         throw new Error("new task list item not found");

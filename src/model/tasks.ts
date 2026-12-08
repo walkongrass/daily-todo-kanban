@@ -8,6 +8,7 @@ import {
     weekRange,
     type DateStr
 } from "@/model/dates";
+import { unescapeBlockMarkdown, unescapeBlockMarkdownLine } from "@/model/markdown";
 
 export type TaskStatus = "todo" | "doing" | "done" | "cancelled";
 export type Priority = "0" | "1" | "2";
@@ -61,7 +62,9 @@ export function parseTaskTitle(markdown: string): { title: string; marker: " " |
         return null;
     }
     return {
-        title: firstLine.slice(match[0].length).trim(),
+        // Titles are stored with line-leading block markers escaped (see
+        // `model/markdown`); restore the text the user typed.
+        title: unescapeBlockMarkdownLine(firstLine.slice(match[0].length).trim()),
         marker: match[1] === " " ? " " : "x"
     };
 }
@@ -398,7 +401,9 @@ export async function loadTasks(notebook: string): Promise<Task[]> {
     const logCounts = new Map(logRows.map((row) => [row.task_id, Number(row.count)]));
 
     // Description paragraphs are child blocks marked custom-todo-desc=1.
-    // Multiple paragraphs per task are joined in SQL creation order.
+    // Multiple paragraphs per task are joined in SQL creation order. Stored
+    // markdown escapes line-leading block markers (see `model/markdown`);
+    // unescape it so every view shows the text the user typed.
     const descRows = await sql<DescRow>(
         `SELECT b.parent_id AS task_id, b.markdown FROM blocks b ` +
             `WHERE b.parent_id IN (${quoteSqlList(taskIds)}) ` +
@@ -407,10 +412,11 @@ export async function loadTasks(notebook: string): Promise<Task[]> {
     );
     const descriptions = new Map<string, string>();
     for (const row of descRows) {
+        const text = unescapeBlockMarkdown(row.markdown);
         const previous = descriptions.get(row.task_id);
         descriptions.set(
             row.task_id,
-            previous === undefined ? row.markdown : `${previous}\n${row.markdown}`
+            previous === undefined ? text : `${previous}\n${text}`
         );
     }
 

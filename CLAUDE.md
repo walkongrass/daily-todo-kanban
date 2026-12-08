@@ -95,13 +95,14 @@ Data flow: `loadTasks()` in `model/tasks.ts` is the single loader. It SQL-querie
 
 ## Kernel behavior that the code depends on
 
-These were verified against SiYuan 3.8.3 and are documented in `docs/superpowers/spikes/2026-12-07-kernel-probe-findings.md`.
+These were verified against SiYuan 3.8.3 and are documented in `docs/superpowers/spikes/2026-12-07-kernel-probe-findings.md`; bullets that name 3.8.12 come from `docs/superpowers/spikes/2026-12-08-description-escape-probe.md`.
 
 - **SQL index lag (~1.5–3 s).** After a write, SQL may return stale/no data. Use immediate APIs (`getChildBlocks`, `getBlockAttrs`) for reads that must follow a write, update the store optimistically, and reconcile via `scheduleRefresh(notebook, 3500)`.
 - **Every unbounded SELECT needs an explicit `LIMIT`** (`SQL_ROW_LIMIT` from `api.ts`); otherwise the kernel truncates at the user's search limit and repairs can corrupt data.
 - **Every SELECT that reads blocks/attributes uses explicit limits and `b.type='d'` when locating documents** — child blocks inherit the document's hpath, so an unfiltered hpath query returns non-documents.
 - **`appendBlock("- [ ] title")` returns the list block ID (`l`), not the task item.** Resolve the `i` child via `getChildBlocks`.
 - **Task title comes from the first line of `blocks.markdown`**, never `blocks.content` (which has a leading space and concatenates child text).
+- **Line-leading block Markdown in paragraph markdown becomes a separate block.** The kernel parses paragraph markdown as a block document: unescaped `1. ` becomes an ordered list (`l`), unescaped `- ` a bullet list, and an unescaped title line (`- [ ] 1. title`) a nested list/heading/quote child instead of the item's content paragraph. Descriptions and titles therefore escape each line's leading marker with a backslash before writing (`1.`→`1\.`, `- `→`\- `; all title write paths in `taskActions.ts` and the `dailyNote.ts` rebuild, verified on 3.8.12, see `docs/superpowers/spikes/2026-12-08-description-escape-probe.md`), and the loader (`loadTasks` descriptions, `parseTaskTitle`) unescapes it on read.
 - **Checkbox markers are stored uppercase (`- [X]`)**; the marker API accepts `" "` / `"x"`, but parsing must be case-insensitive.
 - **Never call `updateBlock` on the list item itself** — it deletes child blocks and clears `custom-todo-*` attributes. Rename via the first content paragraph. After `updateBlock` on a description paragraph, re-write `custom-todo-desc=1` because the kernel clears block attributes on update.
 - **`createDocWithMd` is not idempotent** — check `getIDsByHPath` first. `createDailyNote` is only valid for today (no `date` param) and does not backfill `custom-dailynote-*` when reusing an existing hpath document, so write the attribute afterward.

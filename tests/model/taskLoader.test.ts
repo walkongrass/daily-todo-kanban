@@ -130,6 +130,48 @@ it("loads a task description from its custom-todo-desc paragraph", async () => {
     expect(tasks[0].description).toBe("line1\nline2");
 });
 
+it("unescapes block-level markdown markers stored in description paragraphs", async () => {
+    fakeKernel({
+        taskIds: ["t1"],
+        blocks: [taskBlock("t1")],
+        attrs: [DOC_ATTR],
+        descs: [
+            { task_id: "t1", markdown: "1\\. ordered first\n\\- bullet second" },
+            { task_id: "t1", markdown: "\\# heading third" }
+        ]
+    });
+
+    const tasks = await loadTasks("nb");
+
+    expect(tasks[0].description).toBe("1. ordered first\n- bullet second\n# heading third");
+});
+
+it("keeps a backslash that does not escape a block-level marker", async () => {
+    fakeKernel({
+        taskIds: ["t1"],
+        blocks: [taskBlock("t1")],
+        attrs: [DOC_ATTR],
+        descs: [{ task_id: "t1", markdown: "\\-5 degrees" }]
+    });
+
+    const tasks = await loadTasks("nb");
+
+    expect(tasks[0].description).toBe("\\-5 degrees");
+});
+
+it("unescapes a stored block-level title through the loader", async () => {
+    fakeKernel({
+        taskIds: ["t1"],
+        blocks: [taskBlock("t1", "- [ ] 1\\. Review")],
+        attrs: [DOC_ATTR],
+        descs: []
+    });
+
+    const tasks = await loadTasks("nb");
+
+    expect(tasks[0].title).toBe("1. Review");
+});
+
 it("defaults the description to an empty string when there is no description row", async () => {
     fakeKernel({
         taskIds: ["t1"],

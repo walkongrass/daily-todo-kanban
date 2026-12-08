@@ -203,15 +203,32 @@ describe("createTask", () => {
         }
     );
 
-    it.each(["# Notes", "- Follow up", "1. Review", "> quote", "---|"])(
-        "rejects a block-level title before creating the task (%j)",
-        async (title) => {
-            fakeKernel({});
+    // An unescaped line-leading marker makes the kernel parse the title into a
+    // nested list/heading/quote block with no content paragraph; the escaped
+    // line keeps the title as the item's paragraph.
+    it.each([
+        ["# Notes", "# Notes", "- [ ] \\# Notes"],
+        ["- Follow up", "- Follow up", "- [ ] \\- Follow up"],
+        ["1. Review", "1. Review", "- [ ] 1\\. Review"],
+        ["> quote", "> quote", "- [ ] \\> quote"],
+        ["```js", "```js", "- [ ] \\```js"],
+        ["---|", "---|", "- [ ] \\---|"],
+        ["--- |", "--- |", "- [ ] \\--- |"],
+        // A typed storage escape is canonicalized to the form the loader
+        // returns, while the stored line stays the escaped form.
+        ["1\\. Review", "1. Review", "- [ ] 1\\. Review"],
+        ["\\- Follow up", "- Follow up", "- [ ] \\- Follow up"],
+        // Multi-line titles fold to one line before escaping.
+        ["1. Review\nFollow up", "1. Review Follow up", "- [ ] 1\\. Review Follow up"]
+    ])(
+        "escapes block-level markdown in the title (%j)",
+        async (title, display, line) => {
+            fakeKernel(createTaskRoutes());
 
-            await expect(
-                createTask("nb", { ...BASE_INPUT, title }, NOW)
-            ).rejects.toBeInstanceOf(TaskValidationError);
-            expect(calls).toHaveLength(0);
+            const task = await createTask("nb", { ...BASE_INPUT, title }, NOW);
+
+            expect(callsTo("/api/block/appendBlock")[0].body.data).toBe(line);
+            expect(task.title).toBe(display);
         }
     );
 
@@ -287,6 +304,30 @@ describe("createTask", () => {
         expect(task.description).toBe("Line one\nLine two\nLine three");
     });
 
+    it("returns the display form of a typed storage escape in the description", async () => {
+        let stored = "";
+        fakeKernel(
+            createTaskRoutes({
+                onAppend: (body) => {
+                    if (body.parentID === "d1") {
+                        return appendOk("l1");
+                    }
+                    stored = body.data;
+                    return appendOk("desc1");
+                }
+            })
+        );
+
+        const task = await createTask(
+            "nb",
+            { ...BASE_INPUT, description: "1\\. line" },
+            NOW
+        );
+
+        expect(stored).toBe("1\\. line");
+        expect(task.description).toBe("1. line");
+    });
+
     it.each(["-5 degrees", "+1 degree", "#hashtag", "*bold*"])(
         "accepts inline punctuation text as a description (%j)",
         async (description) => {
@@ -320,37 +361,57 @@ describe("createTask", () => {
         }
     );
 
+    // The kernel parses an unescaped line-leading block marker into a separate
+    // block (a `1. ` line becomes an ordered list), which would break the
+    // single description paragraph. A backslash escapes the marker while the
+    // stored text keeps displaying the original line.
     it.each([
-        "- bullet",
-        "+ plus",
-        "* star",
-        "> quote",
-        "# heading",
-        "```js",
-        "~~~",
-        "| a | b |",
-        "1. ordered",
-        "1) ordered",
-        "Safe first line\n  - indented bullet",
-        "___",
-        "===",
-        ":-- | --:",
-        "Header\n---",
-        "Header\n---|",
-        "Header\n--- |",
-        "<div>x</div>",
-        "<!-- comment -->",
-        "<!DOCTYPE html>",
-        "$$"
+        ["- bullet", "- bullet", "\\- bullet"],
+        ["+ plus", "+ plus", "\\+ plus"],
+        ["* star", "* star", "\\* star"],
+        ["> quote", "> quote", "\\> quote"],
+        ["# heading", "# heading", "\\# heading"],
+        ["```js", "```js", "\\```js"],
+        ["~~~", "~~~", "\\~~~"],
+        ["| a | b |", "| a | b |", "\\| a | b |"],
+        ["1. ordered", "1. ordered", "1\\. ordered"],
+        ["1) ordered", "1) ordered", "1\\) ordered"],
+        [
+            "Safe first line\n  - indented bullet",
+            "Safe first line\n- indented bullet",
+            "Safe first line\n\\- indented bullet"
+        ],
+        ["___", "___", "\\___"],
+        ["===", "===", "\\==="],
+        [":-- | --:", ":-- | --:", "\\:-- | --:"],
+        ["Header\n---", "Header\n---", "Header\n\\---"],
+        ["Header\n---|", "Header\n---|", "Header\n\\---|"],
+        ["Header\n--- |", "Header\n--- |", "Header\n\\--- |"],
+        ["<div>x</div>", "<div>x</div>", "\\<div>x</div>"],
+        ["<!-- comment -->", "<!-- comment -->", "\\<!-- comment -->"],
+        ["<!DOCTYPE html>", "<!DOCTYPE html>", "\\<!DOCTYPE html>"],
+        ["$$", "$$", "\\$$"]
     ])(
-        "rejects block-level markdown in the description before creating the task (%j)",
-        async (description) => {
-            fakeKernel({});
+        "escapes block-level markdown in the description before creating the task (%j)",
+        async (description, display, escaped) => {
+            let stored = "";
+            fakeKernel(
+                createTaskRoutes({
+                    onAppend: (body) => {
+                        if (body.parentID === "d1") {
+                            return appendOk("l1");
+                        }
+                        stored = body.data;
+                        return appendOk("desc1");
+                    }
+                })
+            );
 
-            await expect(
-                createTask("nb", { ...BASE_INPUT, description }, NOW)
-            ).rejects.toBeInstanceOf(TaskValidationError);
-            expect(calls).toHaveLength(0);
+            const task = await createTask("nb", { ...BASE_INPUT, description }, NOW);
+
+            expect(stored).toBe(escaped);
+            // The task carries the display text, not the storage escape.
+            expect(task.description).toBe(display);
         }
     );
 
@@ -406,15 +467,30 @@ describe("updateTaskTitle", () => {
         expect(calls).toHaveLength(0);
     });
 
-    it.each(["# Notes", "- Follow up", "1. Review", "> quote", "```js", "---|", "--- |"])(
-        "rejects a block-level title without touching the document (%j)",
-        async (title) => {
-            fakeKernel({});
+    it.each([
+        ["# Notes", "# Notes", "\\# Notes"],
+        ["- Follow up", "- Follow up", "\\- Follow up"],
+        ["1. Review", "1. Review", "1\\. Review"],
+        ["> quote", "> quote", "\\> quote"],
+        ["```js", "```js", "\\```js"],
+        ["---|", "---|", "\\---|"],
+        ["--- |", "--- |", "\\--- |"],
+        ["1\\. Review", "1. Review", "1\\. Review"],
+        ["\\- Follow up", "- Follow up", "\\- Follow up"]
+    ])(
+        "escapes block-level markdown in a title update (%j)",
+        async (input, display, escaped) => {
+            fakeKernel({
+                "/api/block/getChildBlocks": () => ok([{ id: "p1", type: "p" }]),
+                "/api/block/updateBlock": (body) => {
+                    expect(body).toEqual({ id: "p1", dataType: "markdown", data: escaped });
+                    return ok(null);
+                }
+            });
 
-            await expect(updateTaskTitle(TASK, title)).rejects.toBeInstanceOf(
-                TaskValidationError
-            );
-            expect(calls).toHaveLength(0);
+            const updated = await updateTaskTitle(TASK, input);
+
+            expect(updated).toEqual({ ...TASK, title: display });
         }
     );
 
@@ -636,38 +712,72 @@ describe("saveTaskDescription", () => {
     );
 
     it.each([
-        "- bullet",
-        "+ plus",
-        "* star",
-        "> quote",
-        "# heading",
-        "```js",
-        "~~~",
-        "| a | b |",
-        "1. ordered",
-        "1) ordered",
-        "Safe first line\n  - indented bullet",
-        "___",
-        "===",
-        ":-- | --:",
-        "Header\n---",
-        "Header\n---|",
-        "Header\n--- |",
-        "<div>x</div>",
-        "<!-- comment -->",
-        "<!DOCTYPE html>",
-        "$$"
+        ["- bullet", "- bullet", "\\- bullet"],
+        ["+ plus", "+ plus", "\\+ plus"],
+        ["* star", "* star", "\\* star"],
+        ["> quote", "> quote", "\\> quote"],
+        ["# heading", "# heading", "\\# heading"],
+        ["```js", "```js", "\\```js"],
+        ["~~~", "~~~", "\\~~~"],
+        ["| a | b |", "| a | b |", "\\| a | b |"],
+        ["1. ordered", "1. ordered", "1\\. ordered"],
+        ["1) ordered", "1) ordered", "1\\) ordered"],
+        [
+            "Safe first line\n  - indented bullet",
+            "Safe first line\n- indented bullet",
+            "Safe first line\n\\- indented bullet"
+        ],
+        ["___", "___", "\\___"],
+        ["===", "===", "\\==="],
+        [":-- | --:", ":-- | --:", "\\:-- | --:"],
+        ["Header\n---", "Header\n---", "Header\n\\---"],
+        ["Header\n---|", "Header\n---|", "Header\n\\---|"],
+        ["Header\n--- |", "Header\n--- |", "Header\n\\--- |"],
+        ["<div>x</div>", "<div>x</div>", "\\<div>x</div>"],
+        ["<!-- comment -->", "<!-- comment -->", "\\<!-- comment -->"],
+        ["<!DOCTYPE html>", "<!DOCTYPE html>", "\\<!DOCTYPE html>"],
+        ["$$", "$$", "\\$$"],
+        // A typed storage escape is canonicalized to the loader's display form.
+        ["1\\. line", "1. line", "1\\. line"],
+        ["\\- line", "- line", "\\- line"]
     ])(
-        "rejects block-level markdown in a description line without writing (%j)",
-        async (text) => {
-            fakeKernel({});
+        "escapes block-level markdown in a description line (%j)",
+        async (text, display, escaped) => {
+            fakeKernel({
+                "/api/block/getChildBlocks": () => ok([{ id: "title1", type: "p" }]),
+                "/api/attr/getBlockAttrs": () => ok({}),
+                "/api/block/appendBlock": (body) => {
+                    expect(body.data).toBe(escaped);
+                    return appendOk("desc1");
+                },
+                "/api/attr/setBlockAttrs": () => ok(null)
+            });
 
-            await expect(saveTaskDescription(TASK, text)).rejects.toBeInstanceOf(
-                TaskValidationError
-            );
-            expect(calls).toHaveLength(0);
+            const updated = await saveTaskDescription(TASK, text);
+
+            expect(updated.description).toBe(display);
         }
     );
+
+    it("escapes block-level markdown when updating the existing paragraph", async () => {
+        fakeKernel({
+            "/api/block/getChildBlocks": () => ok([{ id: "desc1", type: "p" }]),
+            "/api/attr/getBlockAttrs": () => ok({ "custom-todo-desc": "1" }),
+            "/api/block/updateBlock": (body) => {
+                expect(body).toEqual({
+                    id: "desc1",
+                    dataType: "markdown",
+                    data: "1\\. 更新后的编号描述\n\\- 第二行"
+                });
+                return ok(null);
+            },
+            "/api/attr/setBlockAttrs": () => ok(null)
+        });
+
+        const updated = await saveTaskDescription(TASK, "1. 更新后的编号描述\n- 第二行");
+
+        expect(updated.description).toBe("1. 更新后的编号描述\n- 第二行");
+    });
 
     it("never updates the task block itself", async () => {
         fakeKernel({

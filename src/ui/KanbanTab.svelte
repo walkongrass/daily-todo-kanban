@@ -227,8 +227,8 @@
             return false;
         }
         try {
-            // Validation errors (block-level Markdown) are reported here; the
-            // task is not updated optimistically.
+            // Kernel failures are reported here; the task is not updated
+            // optimistically, so the drawer keeps the failed draft.
             const updated = await saveTaskDescription(task, text);
             applyTask(updated, notebook);
             scheduleRefresh(notebook, 3500);

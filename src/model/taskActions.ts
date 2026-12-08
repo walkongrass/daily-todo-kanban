@@ -13,6 +13,11 @@ import { compareDates, nowStamp, todayStr, type DateStr } from "@/model/dates";
 import { ensureDailyNote, moveTaskBlock } from "@/model/dailyNote";
 import { TaskValidationError } from "@/model/errors";
 import {
+    escapeBlockMarkdown,
+    unescapeBlockMarkdown,
+    unescapeBlockMarkdownLine
+} from "@/model/markdown";
+import {
     parseTaskTitle,
     statusToMarker,
     type Priority,
@@ -42,130 +47,44 @@ interface UnmanagedItemRow {
 }
 
 /**
- * Normalizes a user-entered title into a single line.
+ * Normalizes a user-entered title into display text.
  *
  * Line breaks (CRLF, LF and lone CR) and repeated whitespace are folded into
  * single spaces, so a pasted multi-line title can never break the list-item
- * markdown. A title that starts with a block-level Markdown construct is
- * rejected for the same reason descriptions reject it: the kernel would
- * convert the content paragraph into another block, and the next rename would
- * then target the wrong child (a description or progress log). Inline
- * punctuation such as "-5 degrees", "#hashtag" and "*bold*" stays valid.
+ * markdown. Line-leading block-level Markdown is kept as typed for display;
+ * the write paths escape it with {@link escapeBlockMarkdown} so the kernel
+ * keeps the title as the item's content paragraph instead of parsing it into
+ * a nested list/heading/quote block, and `parseTaskTitle` unescapes it again.
+ * Inline punctuation such as "-5 degrees", "#hashtag" and "*bold*" is
+ * ordinary text either way.
  */
-function sanitizeTitle(title: string): string {
+function normalizeTitle(title: string): string {
     const singleLine = title.replace(/\r\n?/g, " ").replace(/\s+/g, " ").trim();
     if (singleLine === "") {
         throw new TaskValidationError("Task title cannot be empty");
-    }
-    if (isBlockMarkdownLine(singleLine)) {
-        throw new TaskValidationError(
-            `Task title cannot start with block-level Markdown: "${singleLine}"`
-        );
     }
     return singleLine;
 }
 
 /**
- * True when `line` starts (or, for underline/break rows, consists of) a
- * block-level Markdown construct that the kernel would turn into a block
- * other than the description paragraph. `line` must already be trimmed.
- *
- * List markers and ATX headings require whitespace or end-of-line after the
- * marker, so inline punctuation such as "-5 degrees", "+1 degree",
- * "#hashtag" and "*bold*" stays ordinary text. Blockquotes, fences, tables,
- * thematic breaks, setext underlines, HTML blocks and math blocks are
- * block-level regardless and are always rejected: the kernel would split the
- * description, leaving all but the first block untagged (invisible to the
- * loader and cascade-deletable on a later rebuild).
- */
-function isBlockMarkdownLine(line: string): boolean {
-    // List item, ordered list item or ATX heading (`- item`, `1. item`,
-    // `# heading`). Markers require whitespace/EOL so "-5", "1.5" and
-    // "#tag" stay ordinary text.
-    if (/^(?:[-+*](?:\s|$)|\d+[.)](?:\s|$)|#{1,6}(?:\s|$))/.test(line)) {
-        return true;
-    }
-    // Blockquote: `>quote` is a blockquote too.
-    if (line.startsWith(">")) {
-        return true;
-    }
-    // Fenced code block.
-    if (line.startsWith("```") || line.startsWith("~~~")) {
-        return true;
-    }
-    // Table row.
-    if (line.startsWith("|")) {
-        return true;
-    }
-    // Thematic break: three or more of the same marker, spaces allowed.
-    if (/^(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/.test(line)) {
-        return true;
-    }
-    // Setext heading underline (`===`, `---`, and longer runs).
-    if (/^(?:=+|-+)$/.test(line)) {
-        return true;
-    }
-    // GFM table delimiter row, with or without outer pipes.
-    if (isTableDelimiterRow(line)) {
-        return true;
-    }
-    // HTML block: comment, declaration, processing instruction or tag.
-    if (/^<[A-Za-z/!?]/.test(line)) {
-        return true;
-    }
-    // SiYuan math block.
-    if (line.startsWith("$$")) {
-        return true;
-    }
-    return false;
-}
-
-/**
- * True for a GFM table delimiter row such as `| --- | :---: |`, `--- | ---`
- * or `:-- | --:`. A row without any pipe is only a table delimiter when it
- * carries an alignment colon; hyphen-only lines are already handled as
- * thematic breaks/setext underlines.
- */
-function isTableDelimiterRow(line: string): boolean {
-    const cells = line.replace(/^\|/, "").replace(/\|$/, "").split("|");
-    if (cells.length < 2) {
-        // A single cell is still a delimiter row when the line had a pipe
-        // (`---|`, `--- |` or `| --- |`). Without any pipe only an alignment
-        // colon makes it a delimiter; a bare hyphen-only line is already a
-        // thematic break/setext underline.
-        return (
-            /^\s*:?-+:?\s*$/.test(cells[0]) &&
-            (line.includes("|") || line.includes(":"))
-        );
-    }
-    return cells.every((cell) => /^\s*:?-+:?\s*$/.test(cell));
-}
-
-/**
- * Normalizes a user-entered description into text that the kernel keeps in a
- * single paragraph block.
+ * Normalizes a user-entered description into display text.
  *
  * CRLF (and lone CR) becomes LF, every line is trimmed (so indentation cannot
  * create a code block), blank lines are dropped (consecutive blank lines
- * therefore collapse and every remaining line is joined with one `\n`). A
- * line that starts a block-level Markdown construct is rejected: the kernel
- * would turn it into a separate block, which the loader could not read back
- * as one description. An empty result means "no description".
+ * therefore collapse and every remaining line is joined with one `\n`). An
+ * empty result means "no description".
+ *
+ * Line-leading block-level Markdown is kept as typed for display; the write
+ * paths escape it with {@link escapeBlockMarkdown} so the kernel stores the
+ * whole text in one paragraph, and the loader unescapes it again.
  */
-function sanitizeDescription(text: string): string {
-    const lines = text
+function normalizeDescription(text: string): string {
+    return text
         .replace(/\r\n?/g, "\n")
         .split("\n")
         .map((line) => line.trim())
-        .filter((line) => line !== "");
-    for (const line of lines) {
-        if (isBlockMarkdownLine(line)) {
-            throw new TaskValidationError(
-                `Task description cannot start a line with block-level Markdown: "${line}"`
-            );
-        }
-    }
-    return lines.join("\n");
+        .filter((line) => line !== "")
+        .join("\n");
 }
 
 function throwIfEndBeforeStart(start: DateStr, end: DateStr | ""): void {
@@ -187,12 +106,16 @@ export async function createTask(
     input: CreateTaskInput,
     now?: Date
 ): Promise<Task> {
-    const title = sanitizeTitle(input.title);
-    // Validation must happen before any write: invalid description input must
-    // never leave a half-created task behind.
-    const description = sanitizeDescription(input.description ?? "");
+    // Canonicalize the display text: a typed storage escape is shown in the
+    // same form the loader will return after the next refresh.
+    const title = unescapeBlockMarkdownLine(normalizeTitle(input.title));
+    const description = unescapeBlockMarkdown(
+        normalizeDescription(input.description ?? "")
+    );
     const docId = await ensureDailyNote(notebook, input.start, todayStr(now));
-    const listId = await appendBlock(docId, `- [ ] ${title}`);
+    // An unescaped line-leading marker would make the kernel parse the title
+    // into a nested list/heading/quote child instead of a content paragraph.
+    const listId = await appendBlock(docId, `- [ ] ${escapeBlockMarkdown(title)}`);
 
     const children = await getChildBlocks(listId);
     const item = children.find((child) => child.type === "i");
@@ -211,7 +134,9 @@ export async function createTask(
     });
 
     if (description !== "") {
-        const descId = await appendBlock(item.id, description);
+        // The kernel parses markdown into blocks: line-leading block markers
+        // must be escaped so the description stays a single paragraph.
+        const descId = await appendBlock(item.id, escapeBlockMarkdown(description));
         await setBlockAttrs(descId, { "custom-todo-desc": "1" });
     }
 
@@ -238,18 +163,19 @@ export async function createTask(
  * `updateBlock` on the list item itself would delete the progress child
  * blocks and wipe the `custom-todo-*` attributes (Task 1 kernel finding), so
  * only the task item's first child may be touched. That first child must be
- * the content paragraph: if it is a list (a previous block-level title
- * converted it) or anything else, a later `p` is a description/log and
+ * the content paragraph: if it is a list (an externally created block-level
+ * title converted it) or anything else, a later `p` is a description/log and
  * updating it would corrupt that block. The write is refused in that case.
+ * The title is escaped before the write so the kernel keeps the paragraph.
  */
 export async function updateTaskTitle(task: Task, title: string): Promise<Task> {
-    const singleLine = sanitizeTitle(title);
+    const singleLine = unescapeBlockMarkdownLine(normalizeTitle(title));
     const children = await getChildBlocks(task.id);
     const paragraph = children[0];
     if (paragraph?.type !== "p") {
         throw new TaskValidationError("task content paragraph not found");
     }
-    await updateBlockMarkdown(paragraph.id, singleLine);
+    await updateBlockMarkdown(paragraph.id, escapeBlockMarkdown(singleLine));
     return { ...task, title: singleLine };
 }
 
@@ -276,13 +202,16 @@ async function findDescriptionIds(taskId: string): Promise<string[]> {
  * Creates, updates or clears the task's description paragraph.
  *
  * The description is a single child paragraph tagged `custom-todo-desc=1`.
- * `updateBlock` clears the paragraph's block attributes (kernel probe), so the
- * tag is always rewritten after the update; the write order is update, then
- * re-tag, then delete surplus paragraphs. Blank text deletes every
- * description paragraph. The task list item itself is never written.
+ * Line-leading block Markdown is backslash-escaped before the write (the
+ * kernel would otherwise split the text into list/heading/... blocks), while
+ * the returned task keeps the display text. `updateBlock` clears the
+ * paragraph's block attributes (kernel probe), so the tag is always rewritten
+ * after the update; the write order is update, then re-tag, then delete
+ * surplus paragraphs. Blank text deletes every description paragraph. The
+ * task list item itself is never written.
  */
 export async function saveTaskDescription(task: Task, text: string): Promise<Task> {
-    const description = sanitizeDescription(text);
+    const description = unescapeBlockMarkdown(normalizeDescription(text));
     const descIds = await findDescriptionIds(task.id);
 
     if (description === "") {
@@ -292,14 +221,16 @@ export async function saveTaskDescription(task: Task, text: string): Promise<Tas
         return { ...task, description };
     }
 
+    const stored = escapeBlockMarkdown(description);
+
     if (descIds.length === 0) {
-        const descId = await appendBlock(task.id, description);
+        const descId = await appendBlock(task.id, stored);
         await setBlockAttrs(descId, { "custom-todo-desc": "1" });
         return { ...task, description };
     }
 
     const [firstDescId, ...extraDescIds] = descIds;
-    await updateBlockMarkdown(firstDescId, description);
+    await updateBlockMarkdown(firstDescId, stored);
     // The kernel clears block attributes on update; without this re-tag the
     // loader would stop seeing the paragraph as the task description.
     await setBlockAttrs(firstDescId, { "custom-todo-desc": "1" });

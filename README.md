@@ -143,7 +143,9 @@ daily-note save path configured; otherwise choose it manually.
 
 - A task is a native task list item (`- [ ] title`) in the start date's daily
   note with `custom-todo-*` block attributes (status, start, end, priority,
-  created, progress).
+  created, progress). A title that starts with block-level Markdown is
+  backslash-escaped when written so it stays the item's content paragraph and
+  renders literally.
 - The manual progress value is the `custom-todo-progress` block attribute,
   an integer from 0 to 100; a done task always stores 100.
 - Updates are paragraph child blocks under the task, marked with
@@ -151,8 +153,10 @@ daily-note save path configured; otherwise choose it manually.
 - An optional description is a paragraph child block marked
   `custom-todo-desc=1`. It is kept in a single paragraph: blank lines are
   folded, and a line that starts with block-level Markdown (such as a list
-  marker, heading, blockquote, table or code fence) is rejected, while inline
-  Markdown is rendered normally. Content added directly under the task as
+  marker, heading, blockquote, table or code fence) is backslash-escaped
+  before it is written, so the note shows the typed text literally while the
+  raw Markdown keeps the escape. Inline Markdown is rendered normally.
+  Content added directly under the task as
   separate blocks without `custom-todo-desc=1` is outside the managed
   description and is not shown in the kanban.
 - The cross-day strip is rendered by the plugin and copies no task content
@@ -181,12 +185,13 @@ readable document content.
 - Tasks must be task list items inside a daily note of the configured
   notebook; moving a block elsewhere removes it from the board.
 - Task titles and updates are single-line markdown: line breaks are folded
-  into spaces and blank values are rejected. Edit complex or multi-line
-  content directly in the document.
+  into spaces, blank values are rejected, and line-leading block markers are
+  escaped so they render literally. Edit complex or multi-line content
+  directly in the document.
 - The description is a single managed paragraph: blank lines are folded,
-  block-level Markdown line starts are rejected, inline Markdown is rendered,
-  and untagged child blocks are not part of it. Rich or multi-block content
-  must be edited directly in the document.
+  line-leading block Markdown is escaped so it renders literally, inline
+  Markdown is rendered, and untagged child blocks are not part of it. Rich or
+  multi-block content must be edited directly in the document.
 - A monthly note's whole-note embeds grow with the month and render more
   heavily than a normal document; do not nest personal content inside the
   managed section, since it is moved out or rebuilt on update.

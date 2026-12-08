@@ -232,6 +232,92 @@ describe("moveTaskBlock", () => {
         ).toHaveLength(4);
     });
 
+    it("escapes block-level title markers when rebuilding and still matches the new item", async () => {
+        fakeKernel({
+            "/api/query/sql": (body) => {
+                if (body.stmt.includes("COUNT(*)")) {
+                    return ok([{ count: 1 }]);
+                }
+                return ok([{ parent_id: "l1" }]);
+            },
+            "/api/block/appendBlock": (body) => {
+                if (body.data === "- [ ] 1\\. Review") {
+                    return appendOk("l3");
+                }
+                expect(body.data).toBe("- [ ] __daily_todo_placeholder__");
+                return appendOk("l2");
+            },
+            "/api/block/getChildBlocks": (body) => {
+                if (body.id === "l2") return ok([{ id: "ph1", type: "i" }]);
+                if (body.id === "t1") return ok([]);
+                if (body.id === "l3") {
+                    // A merged list: the appended item must be found by its
+                    // restored title, not by position.
+                    return ok([
+                        { id: "sibling", type: "i", markdown: "- [ ] Other" },
+                        { id: "newId", type: "i", markdown: "- [ ] 1\\. Review" }
+                    ]);
+                }
+                return ok([]);
+            },
+            "/api/attr/getBlockAttrs": () => ok({}),
+            "/api/block/moveBlock": () => {
+                throw new Error("move failed");
+            },
+            "/api/block/deleteBlock": () => ok(null),
+            "/api/attr/setBlockAttrs": () => ok(null),
+            "/api/block/transferBlockRef": () => ok(null)
+        });
+
+        await expect(
+            moveTaskBlock({ ...TASK, title: "1. Review" }, "d2", "2026-12-09")
+        ).resolves.toEqual({ strategy: "rebuild", taskId: "newId" });
+
+        expect(callsTo("/api/block/appendBlock").map((call) => call.body.data)).toContain(
+            "- [ ] 1\\. Review"
+        );
+    });
+
+    it("matches the merged appended item when the stored title still has a typed escape", async () => {
+        fakeKernel({
+            "/api/query/sql": (body) => {
+                if (body.stmt.includes("COUNT(*)")) {
+                    return ok([{ count: 1 }]);
+                }
+                return ok([{ parent_id: "l1" }]);
+            },
+            "/api/block/appendBlock": (body) => {
+                if (body.data === "- [ ] 1\\. Review") {
+                    return appendOk("l3");
+                }
+                expect(body.data).toBe("- [ ] __daily_todo_placeholder__");
+                return appendOk("l2");
+            },
+            "/api/block/getChildBlocks": (body) => {
+                if (body.id === "l2") return ok([{ id: "ph1", type: "i" }]);
+                if (body.id === "t1") return ok([]);
+                if (body.id === "l3") {
+                    return ok([
+                        { id: "sibling", type: "i", markdown: "- [ ] Other" },
+                        { id: "newId", type: "i", markdown: "- [ ] 1\\. Review" }
+                    ]);
+                }
+                return ok([]);
+            },
+            "/api/attr/getBlockAttrs": () => ok({}),
+            "/api/block/moveBlock": () => {
+                throw new Error("move failed");
+            },
+            "/api/block/deleteBlock": () => ok(null),
+            "/api/attr/setBlockAttrs": () => ok(null),
+            "/api/block/transferBlockRef": () => ok(null)
+        });
+
+        await expect(
+            moveTaskBlock({ ...TASK, title: "1\\. Review" }, "d2", "2026-12-09")
+        ).resolves.toEqual({ strategy: "rebuild", taskId: "newId" });
+    });
+
     it("rejects before deleting the old task when a progress log cannot be moved", async () => {
         const taskChildren = [
             { id: "log1", type: "p" },
