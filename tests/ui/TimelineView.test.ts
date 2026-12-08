@@ -1,4 +1,4 @@
-import { fireEvent, render } from "@testing-library/svelte";
+import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import { setMessages } from "@/i18n";
 import type { Task, TaskFilter } from "@/model/tasks";
@@ -117,5 +117,41 @@ describe("TimelineView", () => {
         expect(stats.textContent).toContain("2 项");
         expect(stats.textContent).toContain("2 天");
         expect(stats.textContent).toContain("1 行");
+    });
+
+    it("draws the future arrow at the future end and the terminal at the oldest end", async () => {
+        const { container } = render(TimelineView, {
+            props: {
+                tasks: [task("a", "2027-01-04"), task("b", "2026-12-29")],
+                filter,
+                onOpenDetail: vi.fn()
+            }
+        });
+        await waitFor(() =>
+            expect(container.querySelector(".spine-future-arrow")).toBeTruthy()
+        );
+        const arrow = container.querySelector(".spine-future-arrow");
+        expect(arrow?.getAttribute("marker-end")).toBe("url(#timeline-spine-arrow)");
+        const main = container.querySelector(".spine-line:not(.spine-future-arrow)");
+        expect(main?.getAttribute("marker-end")).toBeNull();
+        expect(container.querySelector(".spine-terminal")).toBeTruthy();
+    });
+
+    it("renders the start year and the boundary year as ring nodes", async () => {
+        const { container } = render(TimelineView, {
+            props: {
+                tasks: [task("a", "2027-01-04"), task("b", "2026-12-29")],
+                filter,
+                onOpenDetail: vi.fn()
+            }
+        });
+        await waitFor(() =>
+            expect(container.querySelectorAll(".spine-year-label")).toHaveLength(2)
+        );
+        const labels = [...container.querySelectorAll(".spine-year-label")].map(
+            (label) => label.textContent
+        );
+        expect(labels).toEqual(["2027年", "2026年"]);
+        expect(container.querySelectorAll(".spine-year-ring")).toHaveLength(2);
     });
 });

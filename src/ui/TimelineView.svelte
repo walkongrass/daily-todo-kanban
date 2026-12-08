@@ -4,8 +4,11 @@
     import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
     import {
         buildTimelineRows,
+        buildTimelineSpine,
         groupTasksByDay,
-        type TimelineDayGroup
+        type TimelineDayGroup,
+        type TimelineRowLayout,
+        type TimelineSpine
     } from "@/model/timeline";
 
     let {
@@ -20,6 +23,58 @@
 
     const days = $derived(groupTasksByDay(tasks));
     const rows = $derived(buildTimelineRows(days));
+
+    let canvasEl = $state<HTMLElement>();
+    let spine = $state<TimelineSpine | null>(null);
+    let spineWidth = $state(0);
+    let spineHeight = $state(0);
+
+    function measureSpine(): void {
+        if (!canvasEl) {
+            return;
+        }
+        const rect = canvasEl.getBoundingClientRect();
+        const layouts: TimelineRowLayout[] = [
+            ...canvasEl.querySelectorAll<HTMLElement>(".timeline-row")
+        ]
+            .map((rowEl, rowIndex) => ({
+                ltr: rowIndex % 2 === 0,
+                dots: [...rowEl.querySelectorAll<HTMLElement>(".node-dot")].map((dotEl) => {
+                    const dotRect = dotEl.getBoundingClientRect();
+                    return {
+                        x: dotRect.left - rect.left + dotRect.width / 2,
+                        y: dotRect.top - rect.top + dotRect.height / 2,
+                        date:
+                            dotEl.closest<HTMLElement>(".timeline-node")?.dataset.date ?? ""
+                    };
+                })
+            }))
+            .filter((row) => row.dots.length > 0);
+        spineWidth = rect.width;
+        spineHeight = rect.height;
+        spine = buildTimelineSpine(layouts, rect.width);
+    }
+
+    $effect(() => {
+        void rows;
+        measureSpine();
+    });
+
+    $effect(() => {
+        const onResize = () => measureSpine();
+        window.addEventListener("resize", onResize);
+        const observer =
+            typeof ResizeObserver !== "undefined" && canvasEl
+                ? new ResizeObserver(onResize)
+                : null;
+        if (canvasEl && observer) {
+            observer.observe(canvasEl);
+        }
+        return () => {
+            window.removeEventListener("resize", onResize);
+            observer?.disconnect();
+        };
+    });
 
     function statusLabel(status: TaskStatus): string {
         return t(`column${status[0].toUpperCase()}${status.slice(1)}`);
@@ -63,7 +118,59 @@
     </div>
 
     <div class="timeline-layout">
-        <main class="timeline-canvas">
+        <main class="timeline-canvas" bind:this={canvasEl}>
+            <svg
+                class="timeline-spine"
+                viewBox={`0 0 ${spineWidth} ${spineHeight}`}
+                width={spineWidth}
+                height={spineHeight}
+                aria-hidden="true"
+            >
+                {#if spine}
+                    <defs>
+                        <marker
+                            id="timeline-spine-arrow"
+                            viewBox="0 0 8 8"
+                            refX="6.5"
+                            refY="4"
+                            markerWidth="5"
+                            markerHeight="5"
+                            orient="auto"
+                        >
+                            <path class="spine-arrowhead" d="M0 0 L8 4 L0 8 Z"></path>
+                        </marker>
+                    </defs>
+                    <path class="spine-glow" d={spine.path}></path>
+                    <path class="spine-line" d={spine.path}></path>
+                    <path
+                        class="spine-line spine-future-arrow"
+                        d={spine.futureArrowPath}
+                        marker-end="url(#timeline-spine-arrow)"
+                    ></path>
+                    <circle
+                        class="spine-terminal"
+                        cx={spine.terminal.x}
+                        cy={spine.terminal.y}
+                        r="3.5"
+                    ></circle>
+                    {#each spine.yearNodes as node (node.atStart ? "start" : node.year)}
+                        <g class="spine-year">
+                            <circle
+                                class="spine-year-ring"
+                                cx={node.x}
+                                cy={node.y}
+                                r="7.5"
+                            ></circle>
+                            <text
+                                class="spine-year-label"
+                                x={node.labelX}
+                                y={node.y - 12}
+                                text-anchor="middle"
+                            >{tf("timelineYear", { year: node.year })}</text>
+                        </g>
+                    {/each}
+                {/if}
+            </svg>
             {#each rows as row, rowIndex (rowIndex)}
                 <section class="timeline-row" class:is-rtl={!row.ltr}>
                     <div class="timeline-row-inner">
@@ -333,6 +440,62 @@
         justify-content: center;
         color: var(--timeline-faint);
         font-size: 12px;
+    }
+
+    /* ── Spine ───────────────────────────────────────────────── */
+
+    .timeline-spine {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+        pointer-events: none;
+    }
+
+    .spine-glow {
+        fill: none;
+        stroke: var(--timeline-thread);
+        stroke-width: 9;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        opacity: 0.07;
+    }
+
+    .spine-line {
+        fill: none;
+        stroke: var(--timeline-thread);
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        opacity: 0.75;
+    }
+
+    .spine-terminal {
+        fill: var(--timeline-thread);
+        opacity: 0.8;
+    }
+
+    .spine-arrowhead {
+        fill: var(--timeline-thread);
+        opacity: 0.85;
+    }
+
+    .spine-year-ring {
+        fill: var(--timeline-canvas);
+        stroke: var(--timeline-thread-strong);
+        stroke-width: 2.5;
+    }
+
+    .spine-year-label {
+        fill: var(--timeline-thread-strong);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        paint-order: stroke;
+        stroke: var(--timeline-canvas);
+        stroke-width: 3px;
     }
 
     /* ── Rows and day nodes ──────────────────────────────────── */
