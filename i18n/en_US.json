@@ -82,5 +82,20 @@
   "adoptFailed": "Failed to adopt task",
   "monthNoteTitle": "Monthly notes (auto-generated)",
   "monthNoteEmpty": "No daily notes this month",
-  "monthNoteFailed": "Failed to update the monthly note"
+  "monthNoteFailed": "Failed to update the monthly note",
+  "viewSwitch": "Switch view",
+  "viewBoard": "Board",
+  "viewTimeline": "Timeline",
+  "timelineRecentFirst": "Most recent first",
+  "timelineSameDay": "Same day · {count} tasks",
+  "timelineMore": "{count} more…",
+  "timelineExpand": "Open",
+  "timelineOpenDay": "Open the {count} tasks on {date}",
+  "timelineCloseDay": "Close the task list",
+  "timelineIndex": "Time index",
+  "timelineEmpty": "No tasks in this period",
+  "timelineItemCount": "{count} items",
+  "timelineDayCount": "{count} days",
+  "timelineRowCount": "{count} rows",
+  "timelineYear": "{year}"
 }

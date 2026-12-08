@@ -1,7 +1,14 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { formatMonthLabel, setMessages, t } from "@/i18n";
+import {
+    formatMonthDayLabel,
+    formatMonthLabel,
+    formatMonthShortLabel,
+    setMessages,
+    t,
+    tf
+} from "@/i18n";
 
 function loadLocale(fileName: string): Record<string, string> {
     return JSON.parse(
@@ -70,5 +77,31 @@ describe("formatMonthLabel", () => {
         setMessages({}, "zh_CN");
         expect(formatMonthLabel("2026-12-07")).toBe("2026-12-07");
         expect(formatMonthLabel("")).toBe("");
+    });
+});
+
+describe("tf", () => {
+    it("interpolates named placeholders and leaves unknown placeholders", () => {
+        setMessages({ greet: "Hi {name}", keep: "{missing}" });
+        expect(tf("greet", { name: "Ada" })).toBe("Hi Ada");
+        expect(tf("keep", {})).toBe("{missing}");
+        expect(tf("absent", {})).toBe("absent");
+    });
+});
+
+describe("timeline date labels", () => {
+    it("formats short month and month-day labels by locale", () => {
+        setMessages({}, "zh_CN");
+        expect(formatMonthShortLabel("2026-12")).toBe("12月");
+        expect(formatMonthDayLabel("2026-12-07")).toBe("12月7日");
+        setMessages({}, "en_US");
+        expect(formatMonthShortLabel("2026-12")).toBe("Dec");
+        expect(formatMonthDayLabel("2026-12-07")).toBe("December 7");
+    });
+
+    it("returns malformed values unchanged", () => {
+        setMessages({}, "zh_CN");
+        expect(formatMonthShortLabel("2026-12-07")).toBe("2026-12-07");
+        expect(formatMonthDayLabel("not-a-date")).toBe("not-a-date");
     });
 });

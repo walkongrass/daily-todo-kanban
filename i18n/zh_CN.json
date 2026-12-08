@@ -82,5 +82,20 @@
   "adoptFailed": "接管任务失败",
   "monthNoteTitle": "本月日记（自动生成）",
   "monthNoteEmpty": "本月暂无日记",
-  "monthNoteFailed": "更新月份笔记失败"
+  "monthNoteFailed": "更新月份笔记失败",
+  "viewSwitch": "切换视图",
+  "viewBoard": "看板",
+  "viewTimeline": "时间线",
+  "timelineRecentFirst": "最近在前",
+  "timelineSameDay": "同日 {count} 项",
+  "timelineMore": "还有 {count} 项…",
+  "timelineExpand": "展开",
+  "timelineOpenDay": "展开 {date} 的 {count} 项任务",
+  "timelineCloseDay": "关闭任务展开层",
+  "timelineIndex": "时间索引",
+  "timelineEmpty": "该时间段暂无任务",
+  "timelineItemCount": "{count} 项",
+  "timelineDayCount": "{count} 天",
+  "timelineRowCount": "{count} 行",
+  "timelineYear": "{year}年"
 }

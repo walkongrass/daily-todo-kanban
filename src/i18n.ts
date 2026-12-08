@@ -1,3 +1,5 @@
+import { parseDateStr } from "@/model/dates";
+
 let messages: Record<string, string> = {};
 let locale = "";
 
@@ -40,5 +42,39 @@ export function formatMonthLabel(month: string): string {
         }).format(date);
     } catch {
         return month;
+    }
+}
+
+/** Substitutes `{name}` placeholders; unknown names are left untouched. */
+export function tf(key: string, values: Record<string, string | number>): string {
+    return t(key).replace(/\{(\w+)\}/g, (match, name: string) => {
+        const value = values[name];
+        return value === undefined ? match : String(value);
+    });
+}
+
+/** Formats a `YYYY-MM` key as a short month label (`12月` / `Dec`). */
+export function formatMonthShortLabel(month: string): string {
+    const match = /^(\d{4})-(\d{2})$/.exec(month);
+    if (match === null) {
+        return month;
+    }
+    const date = new Date(Number(match[1]), Number(match[2]) - 1, 1);
+    try {
+        return new Intl.DateTimeFormat(currentLocale(), { month: "short" }).format(date);
+    } catch {
+        return month;
+    }
+}
+
+/** Formats a date as a localized month-day label (`12月7日` / `December 7`). */
+export function formatMonthDayLabel(date: string): string {
+    try {
+        return new Intl.DateTimeFormat(currentLocale(), {
+            month: "long",
+            day: "numeric"
+        }).format(parseDateStr(date));
+    } catch {
+        return date;
     }
 }
