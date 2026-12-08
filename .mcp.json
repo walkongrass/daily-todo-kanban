@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "codebase-memory": {
+      "type": "stdio",
+      "command": "/Users/apple/workspace/node/global/bin/codebase-memory-mcp",
+      "args": [],
+      "env": {}
+    },
+    "code-graph": {
+      "type": "stdio",
+      "command": "/Users/apple/workspace/node/global/bin/code-graph-mcp",
+      "args": [],
+      "env": {
+        "CODE_GRAPH_MODEL_DIR": "/Users/apple/.cache/code-graph/models-manual",
+        "CODE_GRAPH_NO_AUTO_UPDATE": "1"
+      }
+    }
+  }
+}
