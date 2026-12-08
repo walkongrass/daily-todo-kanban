@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Task } from "@/model/tasks";
-import { buildTimelineRows, groupTasksByDay, groupTasksByYear } from "@/model/timeline";
+import {
+    buildTimelineRows,
+    buildTimelineSpine,
+    groupTasksByDay,
+    groupTasksByYear
+} from "@/model/timeline";
 
 function task(id: string, start: string, overrides: Partial<Task> = {}): Task {
     return {
@@ -79,5 +84,61 @@ describe("groupTasksByYear", () => {
                 ]
             }
         ]);
+    });
+});
+
+const dot = (x: number, y: number, date: string) => ({ x, y, date });
+
+describe("buildTimelineSpine", () => {
+    it("starts at the future end and closes with a terminal dot at the oldest end", () => {
+        const spine = buildTimelineSpine(
+            [{ ltr: true, dots: [dot(100, 50, "2026-12-07"), dot(200, 50, "2026-12-06")] }],
+            400
+        );
+        expect(spine).not.toBeNull();
+        expect(spine!.path).toBe("M 70 50 L 100 50 L 200 50 L 230 50");
+        expect(spine!.futureArrowPath).toBe("M 70 50 L 44 50");
+        expect(spine!.terminal).toEqual({ x: 230, y: 50 });
+        expect(spine!.yearNodes).toEqual([
+            { x: 70, y: 50, year: "2026", atStart: true, labelX: 52 }
+        ]);
+    });
+
+    it("marks the start year and puts a year node between years", () => {
+        const spine = buildTimelineSpine(
+            [{ ltr: true, dots: [dot(100, 50, "2027-01-04"), dot(200, 50, "2026-12-29")] }],
+            400
+        );
+        expect(spine!.yearNodes).toEqual([
+            { x: 70, y: 50, year: "2027", atStart: true, labelX: 52 },
+            { x: 150, y: 50, year: "2026", atStart: false, labelX: 150 }
+        ]);
+    });
+
+    it("turns at the canvas edge and ends left on an rtl row", () => {
+        const spine = buildTimelineSpine(
+            [
+                { ltr: true, dots: [dot(100, 50, "2026-12-07"), dot(200, 50, "2026-12-06")] },
+                { ltr: false, dots: [dot(300, 150, "2026-12-05"), dot(100, 150, "2026-12-04")] }
+            ],
+            400
+        );
+        expect(spine!.path).toContain("Q 380 50 380 60");
+        expect(spine!.path).toContain("L 380 140 Q 380 150 370 150");
+        expect(spine!.terminal).toEqual({ x: 70, y: 150 });
+    });
+
+    it("recomputes edge turns for a narrower canvas", () => {
+        const rows = [
+            { ltr: true, dots: [dot(100, 50, "2026-12-07"), dot(200, 50, "2026-12-06")] },
+            { ltr: false, dots: [dot(300, 150, "2026-12-05"), dot(100, 150, "2026-12-04")] }
+        ];
+        expect(buildTimelineSpine(rows, 1200)!.path).toContain("Q 1180 50 1180 60");
+        expect(buildTimelineSpine(rows, 400)!.path).toContain("Q 380 50 380 60");
+    });
+
+    it("returns null when there are no dots", () => {
+        expect(buildTimelineSpine([], 400)).toBeNull();
+        expect(buildTimelineSpine([{ ltr: true, dots: [] }], 400)).toBeNull();
     });
 });

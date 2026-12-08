@@ -73,3 +73,115 @@ export function groupTasksByYear(tasks: Task[]): TimelineYearGroup[] {
                 .map(([month, count]) => ({ month, count }))
         }));
 }
+
+export const TIMELINE_EXTENSION = 30;
+export const TIMELINE_ARROW_LENGTH = 26;
+export const TIMELINE_EDGE_INSET = 20;
+export const TIMELINE_YEAR_LABEL_OFFSET = 18;
+
+export interface TimelineDot {
+    x: number;
+    y: number;
+    date: DateStr;
+}
+
+export interface TimelineRowLayout {
+    ltr: boolean;
+    dots: TimelineDot[];
+}
+
+export interface TimelineYearNode {
+    x: number;
+    y: number;
+    year: string;
+    atStart: boolean;
+    labelX: number;
+}
+
+export interface TimelineSpine {
+    path: string;
+    futureArrowPath: string;
+    terminal: { x: number; y: number };
+    yearNodes: TimelineYearNode[];
+}
+
+export function buildTimelineSpine(
+    rows: TimelineRowLayout[],
+    width: number
+): TimelineSpine | null {
+    const nonEmpty = rows.filter((row) => row.dots.length > 0);
+    if (nonEmpty.length === 0) {
+        return null;
+    }
+
+    const first = nonEmpty[0].dots[0];
+    const startDir = nonEmpty[0].ltr ? -1 : 1;
+    const startX = first.x + startDir * TIMELINE_EXTENSION;
+    let path = `M ${startX} ${first.y} L ${first.x} ${first.y}`;
+
+    nonEmpty.forEach((row, rowIndex) => {
+        for (let index = 1; index < row.dots.length; index += 1) {
+            path += ` L ${row.dots[index].x} ${row.dots[index].y}`;
+        }
+        if (rowIndex >= nonEmpty.length - 1) {
+            return;
+        }
+        const end = row.dots[row.dots.length - 1];
+        const next = nonEmpty[rowIndex + 1].dots[0];
+        const edgeX = row.ltr ? width - TIMELINE_EDGE_INSET : TIMELINE_EDGE_INSET;
+        const direction = row.ltr ? 1 : -1;
+        const radius = 10;
+        path += ` L ${edgeX - direction * radius} ${end.y}`;
+        path += ` Q ${edgeX} ${end.y} ${edgeX} ${end.y + radius}`;
+        path += ` L ${edgeX} ${next.y - radius}`;
+        path += ` Q ${edgeX} ${next.y} ${edgeX - direction * radius} ${next.y}`;
+        path += ` L ${next.x} ${next.y}`;
+    });
+
+    const lastRow = nonEmpty[nonEmpty.length - 1];
+    const last = lastRow.dots[lastRow.dots.length - 1];
+    const endX = last.x + (lastRow.ltr ? 1 : -1) * TIMELINE_EXTENSION;
+    path += ` L ${endX} ${last.y}`;
+
+    const ordered = nonEmpty.flatMap((row, rowIndex) =>
+        row.dots.map((dot) => ({ dot, rowIndex }))
+    );
+    const yearNodes: TimelineYearNode[] = [];
+    if (ordered[0].dot.date !== "") {
+        yearNodes.push({
+            x: startX,
+            y: first.y,
+            year: ordered[0].dot.date.slice(0, 4),
+            atStart: true,
+            labelX: startX + startDir * TIMELINE_YEAR_LABEL_OFFSET
+        });
+    }
+    for (let index = 1; index < ordered.length; index += 1) {
+        const previous = ordered[index - 1];
+        const current = ordered[index];
+        const previousYear = previous.dot.date.slice(0, 4);
+        const currentYear = current.dot.date.slice(0, 4);
+        if (previousYear === "" || currentYear === "" || previousYear === currentYear) {
+            continue;
+        }
+        const row = nonEmpty[previous.rowIndex];
+        const sameRow = previous.rowIndex === current.rowIndex;
+        const x = sameRow
+            ? (previous.dot.x + current.dot.x) / 2
+            : (row.ltr ? width - TIMELINE_EDGE_INSET : TIMELINE_EDGE_INSET);
+        yearNodes.push({
+            x,
+            y: (previous.dot.y + current.dot.y) / 2,
+            year: currentYear,
+            atStart: false,
+            labelX: x
+        });
+    }
+
+    return {
+        path,
+        futureArrowPath: `M ${startX} ${first.y} L ${startX + startDir * TIMELINE_ARROW_LENGTH} ${first.y}`,
+        terminal: { x: endX, y: last.y },
+        yearNodes
+    };
+}
