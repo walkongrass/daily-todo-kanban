@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { filterStripTasks, filterTasks, normalizeTask, parseTaskTitle, sortTasks, statusToMarker } from "@/model/tasks";
+import {
+    filterStripTasks,
+    filterTasks,
+    groupTasksByMonth,
+    normalizeTask,
+    parseTaskTitle,
+    sortTasks,
+    statusToMarker
+} from "@/model/tasks";
+import type { Task } from "@/model/tasks";
 
 const block = {
     id: "t1", parent_id: "l1", root_id: "d1", box: "nb", path: "/d1.sy",
@@ -254,6 +263,75 @@ describe("filters and sorting", () => {
             .toEqual(["a", "e", "f"]);
         expect(filterStripTasks([...tasks, ...extra], "d9", "2026-12-07", false).map(t => t.id))
             .toEqual(["a"]);
+    });
+});
+
+describe("groupTasksByMonth", () => {
+    function task(id: string, start: string, overrides: Partial<Task> = {}): Task {
+        return {
+            id,
+            title: id,
+            start,
+            end: "",
+            status: "done",
+            priority: "2",
+            created: id,
+            docId: `doc-${id}`,
+            docDate: start,
+            logCount: 0,
+            marker: "x",
+            progress: 100,
+            description: "",
+            ...overrides
+        };
+    }
+
+    it("returns an empty array when there are no tasks", () => {
+        expect(groupTasksByMonth([])).toEqual([]);
+    });
+
+    it("groups tasks by their start month, newest month first", () => {
+        const groups = groupTasksByMonth([
+            task("oct", "2026-10-20"),
+            task("dec", "2026-12-02"),
+            task("nov", "2026-11-15")
+        ]);
+        expect(groups.map((group) => group.month)).toEqual(["2026-12", "2026-11", "2026-10"]);
+        expect(groups.map((group) => group.tasks.map((item) => item.id))).toEqual([
+            ["dec"],
+            ["nov"],
+            ["oct"]
+        ]);
+    });
+
+    it("uses the start date rather than the end date", () => {
+        const groups = groupTasksByMonth([
+            task("cross", "2026-11-28", { end: "2026-12-05" })
+        ]);
+        expect(groups.map((group) => group.month)).toEqual(["2026-11"]);
+    });
+
+    it("sorts the tasks inside a month by priority, start and creation", () => {
+        const groups = groupTasksByMonth([
+            task("low", "2026-12-01", { priority: "2" }),
+            task("high-late", "2026-12-09", { priority: "0" }),
+            task("high-early", "2026-12-03", { priority: "0", created: "a" }),
+            task("mid", "2026-12-05", { priority: "1" })
+        ]);
+        expect(groups[0].tasks.map((item) => item.id)).toEqual([
+            "high-early",
+            "high-late",
+            "mid",
+            "low"
+        ]);
+    });
+
+    it("sorts months across year boundaries", () => {
+        const groups = groupTasksByMonth([
+            task("dec25", "2025-12-31"),
+            task("jan26", "2026-01-01")
+        ]);
+        expect(groups.map((group) => group.month)).toEqual(["2026-01", "2025-12"]);
     });
 });
 

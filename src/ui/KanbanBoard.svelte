@@ -1,7 +1,8 @@
 <script lang="ts">
     import { onDestroy } from "svelte";
-    import { t } from "@/i18n";
-    import { filterTasks, sortTasks } from "@/model/tasks";
+    import { formatMonthLabel, t } from "@/i18n";
+    import { compareDates } from "@/model/dates";
+    import { filterTasks, groupTasksByMonth, sortTasks } from "@/model/tasks";
     import type { Priority, Task, TaskFilter, TaskStatus } from "@/model/tasks";
     import TaskCard from "@/ui/TaskCard.svelte";
 
@@ -42,14 +43,52 @@
         { status: "cancelled", labelKey: "columnCancelled" }
     ];
 
+    // Finished tasks are stacked under a header per start month. Todo and
+    // doing stay flat: they are the working set and intentionally unbounded.
+    const GROUPED_STATUSES: ReadonlySet<TaskStatus> = new Set(["done", "cancelled"]);
+
     const columns = $derived.by(() => {
         const visible = filterTasks(tasks, filter);
-        return COLUMN_DEFS.map((definition) => ({
-            status: definition.status,
-            label: t(definition.labelKey),
-            tasks: sortTasks(visible.filter((task) => task.status === definition.status))
-        }));
+        return COLUMN_DEFS.map((definition) => {
+            const columnTasks = sortTasks(
+                visible.filter((task) => task.status === definition.status)
+            );
+            const grouped = GROUPED_STATUSES.has(definition.status);
+            return {
+                status: definition.status,
+                label: t(definition.labelKey),
+                tasks: columnTasks,
+                grouped,
+                groups: grouped ? groupTasksByMonth(columnTasks) : []
+            };
+        });
     });
+
+    // Explicit expand/collapse choices, keyed by `status:month`. Months without
+    // an entry default to expanded only when they are the newest group.
+    let expandedMonths = $state<Record<string, boolean>>({});
+
+    function monthStateKey(status: TaskStatus, month: string): string {
+        return `${status}:${month}`;
+    }
+
+    function isMonthExpanded(
+        status: TaskStatus,
+        month: string,
+        defaultExpanded: boolean
+    ): boolean {
+        return expandedMonths[monthStateKey(status, month)] ?? defaultExpanded;
+    }
+
+    function toggleMonth(status: TaskStatus, month: string, expanded: boolean): void {
+        expandedMonths[monthStateKey(status, month)] = !expanded;
+    }
+
+    function expandMonthFor(status: TaskStatus, start: string): void {
+        if (GROUPED_STATUSES.has(status)) {
+            expandedMonths[monthStateKey(status, start.slice(0, 7))] = true;
+        }
+    }
 
     function handleScopeChange(event: Event): void {
         const value = (event.currentTarget as HTMLSelectElement).value;
@@ -106,7 +145,7 @@
         if (!(event.target instanceof Element)) {
             return;
         }
-        if (event.target.closest(".task-card, .kanban-topbar")) {
+        if (event.target.closest(".task-card, .kanban-topbar, .task-month-header")) {
             return;
         }
         clearClickTimer();
@@ -179,6 +218,13 @@
         if (draggedTask === undefined || draggedTask.status === status) {
             return;
         }
+        // Completing a future-dated task moves its start to today; mirror that
+        // date rule so the month group that will receive the card is open.
+        const nextStart =
+            status === "done" && compareDates(draggedTask.start, filter.today) > 0
+                ? filter.today
+                : draggedTask.start;
+        expandMonthFor(status, nextStart);
         onStatusChange(taskId, status);
     }
 
@@ -296,14 +342,83 @@
                     <span class="kanban-column-title">{column.label}</span>
                     <span class="kanban-column-count">{column.tasks.length}</span>
                 </header>
-                <div class="kanban-column-body">
-                    {#each column.tasks as task (task.id)}
-                        <TaskCard {task} />
-                    {/each}
-                    {#if column.tasks.length === 0}
-                        <div class="kanban-column-empty">{t("noTasks")}</div>
-                    {/if}
-                </div>
+                {#if column.grouped}
+                    <div class="kanban-column-body kanban-column-body-monthly">
+                        {#each column.groups as group, index (group.month)}
+                            {@const expanded = isMonthExpanded(
+                                column.status,
+                                group.month,
+                                index === 0
+                            )}
+                            <section
+                                class="task-month-group"
+                                class:is-expanded={expanded}
+                                data-month={group.month}
+                                data-testid="month-{column.status}-{group.month}"
+                            >
+                                <button
+                                    class="task-month-header"
+                                    type="button"
+                                    data-testid="month-header-{column.status}-{group.month}"
+                                    aria-expanded={expanded}
+                                    aria-controls="month-cards-{column.status}-{group.month}"
+                                    onclick={() =>
+                                        toggleMonth(column.status, group.month, expanded)}
+                                >
+                                    <svg
+                                        class="task-month-chevron"
+                                        width="14"
+                                        height="14"
+                                        viewBox="0 0 16 16"
+                                        aria-hidden="true"
+                                    >
+                                        <path
+                                            d="M6 4l4 4-4 4"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            stroke-width="1.6"
+                                            stroke-linecap="round"
+                                            stroke-linejoin="round"
+                                        />
+                                    </svg>
+                                    <span class="task-month-name">
+                                        {formatMonthLabel(group.month)}
+                                    </span>
+                                    {#if group.month === filter.today.slice(0, 7)}
+                                        <span class="task-month-chip">
+                                            {t("monthCurrent")}
+                                        </span>
+                                    {/if}
+                                    <span class="task-month-count">{group.tasks.length}</span>
+                                </button>
+                                <div
+                                    class="task-month-cards"
+                                    id="month-cards-{column.status}-{group.month}"
+                                    data-testid="month-cards-{column.status}-{group.month}"
+                                    aria-hidden={!expanded}
+                                >
+                                    <div class="task-month-cards-inner">
+                                        {#each group.tasks as task (task.id)}
+                                            <TaskCard {task} />
+                                        {/each}
+                                    </div>
+                                </div>
+                            </section>
+                        {/each}
+                        {#if column.groups.length === 0}
+                            <div class="kanban-column-empty">{t("noTasks")}</div>
+                        {/if}
+                    </div>
+                {:else}
+                    <div class="kanban-column-body">
+                        {#each column.tasks as task (task.id)}
+                            <TaskCard {task} />
+                        {/each}
+                        {#if column.tasks.length === 0}
+                            <div class="kanban-column-empty">{t("noTasks")}</div>
+                        {/if}
+                    </div>
+                {/if}
             </section>
         {/each}
     </div>

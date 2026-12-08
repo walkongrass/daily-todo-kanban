@@ -19,6 +19,7 @@
   "columnDoing": "In progress",
   "columnDone": "Done",
   "columnCancelled": "Cancelled",
+  "monthCurrent": "This month",
   "noTasks": "No tasks",
   "notebookNotConfigured": "Please select and configure a daily note notebook first",
   "openSettings": "Open settings",

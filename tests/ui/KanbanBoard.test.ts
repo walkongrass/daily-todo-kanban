@@ -28,8 +28,9 @@ setMessages({
     newTask: "新建任务",
     notebookNotConfigured: "请先选择并配置日记笔记本",
     openSettings: "打开设置",
-    logs: "进展"
-});
+    logs: "进展",
+    monthCurrent: "本月"
+}, "zh-CN");
 
 interface BoardProps {
     tasks: Task[];
@@ -181,6 +182,21 @@ describe("KanbanBoard", () => {
         });
         await fireEvent.click(getByTestId("task-t1"));
         await fireEvent.click(getByTestId("filter-search"));
+        expect(onCloseDetail).not.toHaveBeenCalled();
+    });
+
+    it("does not close the detail when clicking a month header", async () => {
+        const onCloseDetail = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([
+                    task("dec", "done", "十二月完成", { start: "2026-12-02" }),
+                    task("nov", "done", "十一月完成", { start: "2026-11-15" })
+                ]),
+                onCloseDetail
+            }
+        });
+        await fireEvent.click(getByTestId("month-header-done-2026-11"));
         expect(onCloseDetail).not.toHaveBeenCalled();
     });
 
@@ -542,5 +558,136 @@ describe("KanbanBoard", () => {
         await fireEvent.dragStart(getByTestId("task-t1"));
         await fireEvent.drop(getByTestId("column-todo"));
         expect(onStatusChange).not.toHaveBeenCalled();
+    });
+
+    it("groups done tasks by start month, newest month first", () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([
+                task("dec", "done", "十二月完成", { start: "2026-12-02", end: "2026-12-05" }),
+                task("nov", "done", "十一月完成", { start: "2026-11-15", end: "2026-12-01" })
+            ])
+        });
+        const groups = Array.from(
+            getByTestId("column-done").querySelectorAll(".task-month-group")
+        );
+        expect(groups.map((group) => group.getAttribute("data-month"))).toEqual([
+            "2026-12",
+            "2026-11"
+        ]);
+        expect(getByTestId("month-done-2026-12").textContent).toContain("2026年12月");
+        expect(getByTestId("month-done-2026-11").textContent).toContain("2026年11月");
+        expect(getByTestId("month-done-2026-12").textContent).toContain("十二月完成");
+        expect(getByTestId("month-done-2026-11").textContent).toContain("十一月完成");
+    });
+
+    it("groups cancelled tasks by start month as well", () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([
+                task("cancelled", "cancelled", "取消的任务", { start: "2026-10-09" })
+            ])
+        });
+        expect(getByTestId("month-cancelled-2026-10").textContent).toContain("取消的任务");
+    });
+
+    it("leaves the todo and doing columns ungrouped", () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([
+                task("todo", "todo", "待办"),
+                task("doing", "doing", "进行中")
+            ])
+        });
+        expect(getByTestId("column-todo").querySelector(".task-month-group")).toBeNull();
+        expect(getByTestId("column-doing").querySelector(".task-month-group")).toBeNull();
+    });
+
+    it("expands the newest month and collapses older months by default", () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([
+                task("dec", "done", "十二月完成", { start: "2026-12-02" }),
+                task("nov", "done", "十一月完成", { start: "2026-11-15" })
+            ])
+        });
+        expect(
+            getByTestId("month-header-done-2026-12").getAttribute("aria-expanded")
+        ).toBe("true");
+        expect(
+            getByTestId("month-cards-done-2026-12").getAttribute("aria-hidden")
+        ).toBe("false");
+        expect(
+            getByTestId("month-header-done-2026-11").getAttribute("aria-expanded")
+        ).toBe("false");
+        expect(
+            getByTestId("month-cards-done-2026-11").getAttribute("aria-hidden")
+        ).toBe("true");
+    });
+
+    it("marks the current month group", () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([
+                task("dec", "done", "十二月完成", { start: "2026-12-02" }),
+                task("nov", "done", "十一月完成", { start: "2026-11-15" })
+            ])
+        });
+        expect(getByTestId("month-done-2026-12").textContent).toContain("本月");
+        expect(getByTestId("month-done-2026-11").textContent).not.toContain("本月");
+    });
+
+    it("toggles a month group when its header is clicked", async () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([
+                task("dec", "done", "十二月完成", { start: "2026-12-02" }),
+                task("nov", "done", "十一月完成", { start: "2026-11-15" })
+            ])
+        });
+        const header = getByTestId("month-header-done-2026-11");
+        const cards = getByTestId("month-cards-done-2026-11");
+        await fireEvent.click(header);
+        expect(header.getAttribute("aria-expanded")).toBe("true");
+        expect(cards.getAttribute("aria-hidden")).toBe("false");
+        await fireEvent.click(header);
+        expect(header.getAttribute("aria-expanded")).toBe("false");
+        expect(cards.getAttribute("aria-hidden")).toBe("true");
+    });
+
+    it("hides month groups that have no tasks after filtering", () => {
+        const { getByTestId, queryByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([
+                    task("dec", "done", "高优完成", { start: "2026-12-02", priority: "0" }),
+                    task("nov", "done", "低优完成", { start: "2026-11-15", priority: "2" })
+                ]),
+                filter: {
+                    scope: "all",
+                    priority: "0",
+                    search: "",
+                    today: "2026-12-07"
+                }
+            }
+        });
+        expect(getByTestId("month-done-2026-12")).toBeTruthy();
+        expect(queryByTestId("month-done-2026-11")).toBeNull();
+        expect(getByTestId("column-done").textContent).toContain("1");
+    });
+
+    it("expands the target month when a task is dropped into a grouped column", async () => {
+        const onStatusChange = vi.fn();
+        const existing = task("existing", "done", "已有完成", { start: "2026-12-02" });
+        const moving = task("moving", "todo", "移动任务", { start: "2026-11-20" });
+        const { getByTestId, queryByTestId, rerender } = render(KanbanBoard, {
+            props: { ...baseProps([existing, moving]), onStatusChange }
+        });
+        expect(queryByTestId("month-header-done-2026-11")).toBeNull();
+
+        await fireEvent.dragStart(getByTestId("task-moving"));
+        await fireEvent.drop(getByTestId("column-done"));
+        expect(onStatusChange).toHaveBeenCalledWith("moving", "done");
+
+        await rerender({
+            ...baseProps([existing, { ...moving, status: "done", marker: "x" }]),
+            onStatusChange
+        });
+        expect(
+            getByTestId("month-header-done-2026-11").getAttribute("aria-expanded")
+        ).toBe("true");
     });
 });

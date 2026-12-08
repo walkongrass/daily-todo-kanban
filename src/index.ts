@@ -99,7 +99,7 @@ export default class DailyTodoPlugin extends Plugin {
 
     async onload(): Promise<void> {
         configureApi((url, body) => fetchSyncPost(url, body));
-        setMessages(this.i18n as Record<string, string>);
+        setMessages(this.i18n as Record<string, string>, window.siyuan?.config?.lang);
 
         // R17: a transient kernel/settings error must not abort plugin startup.
         let settings: Settings;

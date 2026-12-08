@@ -263,6 +263,32 @@ export function sortTasks(tasks: Task[]): Task[] {
     });
 }
 
+export interface TaskMonthGroup {
+    /** `YYYY-MM` derived from the tasks' start dates. */
+    month: string;
+    tasks: Task[];
+}
+
+/**
+ * Groups tasks into month buckets by their start date. Groups are ordered
+ * newest first; tasks inside a group keep the board's usual sort order.
+ */
+export function groupTasksByMonth(tasks: Task[]): TaskMonthGroup[] {
+    const groups = new Map<string, Task[]>();
+    for (const task of tasks) {
+        const month = task.start.slice(0, 7);
+        const bucket = groups.get(month);
+        if (bucket === undefined) {
+            groups.set(month, [task]);
+        } else {
+            bucket.push(task);
+        }
+    }
+    return [...groups.entries()]
+        .sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0))
+        .map(([month, monthTasks]) => ({ month, tasks: sortTasks(monthTasks) }));
+}
+
 /**
  * Cross-day tasks shown in the strip for `docId`/`docDate`: started before
  * this note but ending on or after it, excluding tasks that live in this

@@ -150,6 +150,144 @@
     text-align: center;
 }
 
+/* Finished columns: one collapsible stack per start month */
+.kanban-column-body-monthly {
+    gap: 16px;
+    padding-top: 10px;
+}
+
+.task-month-group {
+    position: relative;
+    flex: 0 0 auto;
+}
+
+/* Two paper edges peeking above each month header: the stacked look. */
+.task-month-group::before,
+.task-month-group::after {
+    content: "";
+    position: absolute;
+    height: 18px;
+    border: 1px solid var(--b3-border-color, #d7dae0);
+    border-bottom: 0;
+    border-radius: 6px 6px 0 0;
+    background: var(--b3-theme-background, #fff);
+    pointer-events: none;
+    z-index: 0;
+}
+
+.task-month-group::before {
+    top: -4px;
+    left: 6px;
+    right: 6px;
+    opacity: 0.9;
+}
+
+.task-month-group::after {
+    top: -8px;
+    left: 14px;
+    right: 14px;
+    opacity: 0.45;
+}
+
+.task-month-header {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 34px;
+    margin: 0;
+    padding: 0 8px;
+    border: 1px solid var(--b3-border-color, #d7dae0);
+    border-radius: 6px;
+    background: var(--b3-theme-background, #fff);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.task-month-header:hover {
+    border-color: var(--daily-todo-accent);
+    background: var(--b3-theme-surface, #f2f3f5);
+    background: color-mix(in srgb, var(--daily-todo-accent) 8%, var(--b3-theme-background, #fff));
+}
+
+.task-month-header:focus-visible {
+    outline: 2px solid var(--daily-todo-accent);
+    outline-offset: 2px;
+}
+
+.task-month-chevron {
+    flex: 0 0 auto;
+    color: var(--b3-theme-on-surface, #6b7280);
+    transition: transform 0.18s ease;
+}
+
+.task-month-group.is-expanded .task-month-chevron {
+    transform: rotate(90deg);
+}
+
+.task-month-name {
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.task-month-chip {
+    flex: 0 0 auto;
+    height: 16px;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: rgba(64, 158, 186, 0.14);
+    background: color-mix(in srgb, var(--daily-todo-accent) 14%, transparent);
+    color: var(--daily-todo-accent);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 16px;
+}
+
+.task-month-count {
+    flex: 0 0 auto;
+    min-width: 20px;
+    margin-left: auto;
+    padding: 0 6px;
+    border-radius: 10px;
+    background: var(--b3-theme-surface, #f2f3f5);
+    color: var(--b3-theme-on-surface, #6b7280);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 18px;
+    text-align: center;
+}
+
+.task-month-cards {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 0.24s ease;
+}
+
+.task-month-group.is-expanded .task-month-cards {
+    grid-template-rows: 1fr;
+}
+
+.task-month-cards-inner {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.task-month-group.is-expanded .task-month-cards-inner {
+    padding-top: 8px;
+}
+
 /* Task card */
 .task-card {
     display: flex;

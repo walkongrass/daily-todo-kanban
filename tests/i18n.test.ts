@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { setMessages, t } from "@/i18n";
+import { formatMonthLabel, setMessages, t } from "@/i18n";
 
 function loadLocale(fileName: string): Record<string, string> {
     return JSON.parse(
@@ -55,5 +55,20 @@ describe("i18n", () => {
         setMessages({ hello: "你好" });
         expect(t("hello", "fallback")).toBe("你好");
         expect(t("missing", "fallback")).toBe("fallback");
+    });
+});
+
+describe("formatMonthLabel", () => {
+    it("formats a month key using the SiYuan UI locale", () => {
+        setMessages({}, "zh_CN");
+        expect(formatMonthLabel("2026-12")).toBe("2026年12月");
+        setMessages({}, "en_US");
+        expect(formatMonthLabel("2026-12")).toBe("December 2026");
+    });
+
+    it("returns malformed keys unchanged", () => {
+        setMessages({}, "zh_CN");
+        expect(formatMonthLabel("2026-12-07")).toBe("2026-12-07");
+        expect(formatMonthLabel("")).toBe("");
     });
 });

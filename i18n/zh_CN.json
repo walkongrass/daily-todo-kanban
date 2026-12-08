@@ -19,6 +19,7 @@
   "columnDoing": "进行中",
   "columnDone": "已完成",
   "columnCancelled": "已取消",
+  "monthCurrent": "本月",
   "noTasks": "暂无任务",
   "notebookNotConfigured": "请先选择并配置日记笔记本",
   "openSettings": "打开设置",

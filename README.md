@@ -18,7 +18,9 @@ The screenshots show the Chinese UI; the plugin also ships an English interface.
 All tasks from your daily notes are grouped into **To do / In progress /
 Done / Cancelled**. Cards show priority, a description excerpt, a progress
 bar, date range and entry count; drag a card to another column to change
-its status.
+its status. Done and Cancelled cards are stacked by the month of their
+start date; click a month header to expand or collapse it, with the most
+recent month open by default.
 
 ### Task details
 

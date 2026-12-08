@@ -5,3 +5,4 @@ package.zip
 .DS_Store
 *.log
 *.swp
+.claude/settings.local.json
