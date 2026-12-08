@@ -1,0 +1,765 @@
+<script lang="ts">
+    import { t, tf } from "@/i18n";
+    import { formatMmDd } from "@/model/dates";
+    import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
+    import {
+        buildTimelineRows,
+        groupTasksByDay,
+        type TimelineDayGroup
+    } from "@/model/timeline";
+
+    let {
+        tasks,
+        filter,
+        onOpenDetail
+    }: {
+        tasks: Task[];
+        filter: TaskFilter;
+        onOpenDetail(taskId: string): void;
+    } = $props();
+
+    const days = $derived(groupTasksByDay(tasks));
+    const rows = $derived(buildTimelineRows(days));
+
+    function statusLabel(status: TaskStatus): string {
+        return t(`column${status[0].toUpperCase()}${status.slice(1)}`);
+    }
+
+    function dayLabel(group: TimelineDayGroup): string {
+        const mmdd = formatMmDd(group.date).replace("-", "/");
+        return group.date === filter.today ? `${t("filterToday")} · ${mmdd}` : mmdd;
+    }
+
+    function openSingle(task: Task): void {
+        onOpenDetail(task.id);
+    }
+
+    function handleTaskKeydown(event: KeyboardEvent, task: Task): void {
+        if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openSingle(task);
+        }
+    }
+</script>
+
+<div class="timeline-view" data-testid="timeline-view">
+    <div class="timeline-toolbar">
+        <div class="timeline-toolbar-left">
+            <span class="timeline-filter" data-testid="timeline-filter">{t("filterAll")}</span>
+            <span class="timeline-order">{t("timelineRecentFirst")}</span>
+            <div class="timeline-stats" data-testid="timeline-stats">
+                <span>{tf("timelineItemCount", { count: tasks.length })}</span>
+                <span>{tf("timelineDayCount", { count: days.length })}</span>
+                <span>{tf("timelineRowCount", { count: rows.length })}</span>
+            </div>
+        </div>
+        <div class="timeline-legend">
+            <span class="legend-item"><i class="legend-dot status-todo"></i>{t("columnTodo")}</span>
+            <span class="legend-item"><i class="legend-dot status-doing"></i>{t("columnDoing")}</span>
+            <span class="legend-item"><i class="legend-dot status-done"></i>{t("columnDone")}</span>
+            <span class="legend-item"><i class="legend-dot status-cancelled"></i>{t("columnCancelled")}</span>
+            <span class="legend-item"><i class="legend-dot is-today"></i>{t("filterToday")}</span>
+        </div>
+    </div>
+
+    <div class="timeline-layout">
+        <main class="timeline-canvas">
+            {#each rows as row, rowIndex (rowIndex)}
+                <section class="timeline-row" class:is-rtl={!row.ltr}>
+                    <div class="timeline-row-inner">
+                        {#each row.days as group (group.date)}
+                            {@const top = group.tasks[0]}
+                            {@const isToday = group.date === filter.today}
+                            {@const isStack = group.tasks.length > 1}
+                            <div
+                                class="timeline-node"
+                                class:is-today={isToday}
+                                class:is-stack={isStack}
+                                data-date={group.date}
+                            >
+                                <span class="node-date" class:is-today={isToday}>
+                                    {dayLabel(group)}
+                                </span>
+                                <span class="node-dot-wrap">
+                                    <span
+                                        class="node-dot status-{top.status}"
+                                        class:is-stack={isStack}
+                                        class:is-today={isToday}
+                                    ></span>
+                                </span>
+                                <span class="node-stem"></span>
+                                {#if isStack}
+                                    <div
+                                        class="node-card day-card"
+                                        role="button"
+                                        tabindex="0"
+                                        data-testid="timeline-day-{group.date}"
+                                        aria-haspopup="dialog"
+                                        aria-label={tf("timelineOpenDay", {
+                                            date: dayLabel(group),
+                                            count: group.tasks.length
+                                        })}
+                                    >
+                                        <span class="day-card-head">
+                                            <span class="day-card-count">
+                                                {tf("timelineSameDay", { count: group.tasks.length })}
+                                            </span>
+                                            <span class="day-card-hint">
+                                                {t("timelineExpand")}
+                                                <span aria-hidden="true">›</span>
+                                            </span>
+                                        </span>
+                                        <ul class="day-title-list">
+                                            {#each group.tasks.slice(0, 3) as item (item.id)}
+                                                <li>
+                                                    <span class="day-title-dot status-{item.status}"></span>
+                                                    <span class="day-title-text" title={item.title}>
+                                                        {item.title}
+                                                    </span>
+                                                    <span class="day-title-prio prio-{item.priority}">
+                                                        P{item.priority}
+                                                    </span>
+                                                </li>
+                                            {/each}
+                                            {#if group.tasks.length > 3}
+                                                <li class="day-title-more">
+                                                    {tf("timelineMore", {
+                                                        count: group.tasks.length - 3
+                                                    })}
+                                                </li>
+                                            {/if}
+                                        </ul>
+                                    </div>
+                                {:else}
+                                    <div
+                                        class="node-card status-{top.status} prio-{top.priority}"
+                                        role="button"
+                                        tabindex="0"
+                                        data-testid="timeline-task-{top.id}"
+                                        onclick={() => openSingle(top)}
+                                        onkeydown={(event) => handleTaskKeydown(event, top)}
+                                    >
+                                        <div class="card-head">
+                                            <span class="card-title" title={top.title}>{top.title}</span>
+                                            <span class="prio-pill">P{top.priority}</span>
+                                        </div>
+                                        <div class="card-foot">
+                                            <span class="status-label">{statusLabel(top.status)}</span>
+                                            <span class="progress-text">
+                                                {top.status === "doing" ||
+                                                top.status === "done" ||
+                                                top.progress > 0
+                                                    ? `${top.progress}%`
+                                                    : ""}
+                                            </span>
+                                        </div>
+                                        {#if top.status === "doing" ||
+                                        top.status === "done" ||
+                                        top.progress > 0}
+                                            <span class="card-progress">
+                                                <span
+                                                    class="card-progress-fill"
+                                                    style="width: {top.progress}%"
+                                                ></span>
+                                            </span>
+                                        {/if}
+                                    </div>
+                                {/if}
+                            </div>
+                        {/each}
+                    </div>
+                </section>
+            {/each}
+            {#if days.length === 0}
+                <div class="timeline-empty">{t("timelineEmpty")}</div>
+            {/if}
+        </main>
+    </div>
+</div>
+
+<style>
+    .timeline-view {
+        --timeline-thread: var(--daily-todo-accent, #409eba);
+        --timeline-thread-strong: color-mix(
+            in srgb,
+            var(--daily-todo-accent, #409eba) 75%,
+            var(--b3-theme-on-background, #1f2328)
+        );
+        --timeline-canvas: var(--b3-theme-surface, #f2f3f5);
+        --timeline-card: var(--b3-theme-background, #fff);
+        --timeline-ink: var(--b3-theme-on-background, #1f2328);
+        --timeline-muted: var(--b3-theme-on-surface, #6b7280);
+        --timeline-faint: color-mix(in srgb, var(--timeline-muted) 70%, transparent);
+        --timeline-hairline: var(--b3-border-color, #d7dae0);
+        --timeline-today: #e5534b;
+        --timeline-done: #4b876a;
+        --timeline-cancelled: #8d9896;
+        --timeline-todo: var(--b3-theme-on-surface, #8a8f98);
+        --timeline-p0: #e5534b;
+        --timeline-p1: #e8a33d;
+        --timeline-p2: #6b8cae;
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        gap: 10px;
+        min-height: 0;
+        color: var(--timeline-ink);
+        font-size: 12px;
+    }
+
+    /* ── Toolbar ─────────────────────────────────────────────── */
+
+    .timeline-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 28px;
+    }
+
+    .timeline-toolbar-left {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+    }
+
+    .timeline-filter {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        padding: 0 8px;
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--timeline-thread) 10%, transparent);
+        color: var(--timeline-thread-strong);
+        font-size: 11px;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .timeline-order {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        color: var(--timeline-faint);
+        font-size: 11px;
+        white-space: nowrap;
+    }
+
+    .timeline-stats {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        color: var(--timeline-faint);
+        font-size: 11px;
+        white-space: nowrap;
+    }
+
+    .timeline-legend {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+        color: var(--timeline-muted);
+        font-size: 11px;
+    }
+
+    .legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+    }
+
+    .legend-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--timeline-todo);
+    }
+
+    .legend-dot.status-doing {
+        background: var(--timeline-thread);
+    }
+
+    .legend-dot.status-done {
+        background: var(--timeline-done);
+    }
+
+    .legend-dot.status-cancelled {
+        background: var(--timeline-cancelled);
+    }
+
+    .legend-dot.is-today {
+        background: var(--timeline-today);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--timeline-today) 16%, transparent);
+    }
+
+    /* ── Layout ──────────────────────────────────────────────── */
+
+    .timeline-layout {
+        display: flex;
+        flex: 1;
+        gap: 16px;
+        min-height: 0;
+    }
+
+    .timeline-canvas {
+        position: relative;
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+        padding: 10px 28px;
+        overflow: hidden;
+        border: 1px solid var(--timeline-hairline);
+        border-radius: 12px;
+        background-color: var(--timeline-canvas);
+        background-image: radial-gradient(
+            color-mix(in srgb, var(--timeline-ink) 5%, transparent) 1px,
+            transparent 1px
+        );
+        background-size: 22px 22px;
+    }
+
+    .timeline-empty {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--timeline-faint);
+        font-size: 12px;
+    }
+
+    /* ── Rows and day nodes ──────────────────────────────────── */
+
+    .timeline-row {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        flex: 1;
+        align-items: center;
+        min-height: 0;
+    }
+
+    .timeline-row-inner {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 18px;
+        width: 100%;
+    }
+
+    .timeline-row.is-rtl .timeline-row-inner {
+        flex-direction: row-reverse;
+    }
+
+    .timeline-node {
+        display: flex;
+        flex: 1 1 0;
+        flex-direction: column;
+        align-items: center;
+        min-width: 0;
+        max-width: 244px;
+    }
+
+    .timeline-node.is-stack {
+        padding-bottom: 12px;
+    }
+
+    .node-date {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 16px;
+        color: var(--timeline-muted);
+        font-size: 10px;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.04em;
+        white-space: nowrap;
+    }
+
+    .node-date.is-today {
+        color: var(--timeline-today);
+        font-weight: 700;
+    }
+
+    .node-date.is-today::before {
+        content: "";
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--timeline-today);
+    }
+
+    .node-dot-wrap {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        height: 18px;
+    }
+
+    .node-dot {
+        --dot-color: var(--timeline-todo);
+        position: relative;
+        z-index: 3;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--dot-color);
+        box-shadow: 0 0 0 3px var(--timeline-canvas);
+    }
+
+    .node-dot.status-doing {
+        --dot-color: var(--timeline-thread);
+    }
+
+    .node-dot.status-done {
+        --dot-color: var(--timeline-done);
+    }
+
+    .node-dot.status-cancelled {
+        --dot-color: var(--timeline-cancelled);
+    }
+
+    .node-dot.is-stack {
+        width: 12px;
+        height: 12px;
+        border: 1.5px solid var(--dot-color);
+        background: transparent;
+    }
+
+    .node-dot.is-stack::after {
+        content: "";
+        position: absolute;
+        inset: 2.5px;
+        border-radius: 50%;
+        background: var(--dot-color);
+    }
+
+    .node-dot.is-today {
+        --dot-color: var(--timeline-today);
+        box-shadow:
+            0 0 0 3px var(--timeline-canvas),
+            0 0 0 5px color-mix(in srgb, var(--timeline-today) 16%, transparent);
+    }
+
+    .node-stem {
+        width: 1px;
+        height: 12px;
+        background: var(--timeline-hairline);
+    }
+
+    /* ── Cards ───────────────────────────────────────────────── */
+
+    .node-card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        width: 100%;
+        height: 84px;
+        padding: 9px 10px 10px;
+        border: 1px solid var(--timeline-hairline);
+        border-left: 3px solid var(--timeline-p2);
+        border-radius: 6px;
+        background: var(--timeline-card);
+        box-shadow:
+            0 1px 2px rgba(30, 43, 46, 0.05),
+            0 10px 24px -18px rgba(30, 43, 46, 0.22);
+        cursor: pointer;
+        transition:
+            transform 0.16s ease,
+            box-shadow 0.16s ease;
+    }
+
+    .node-card::before {
+        content: "";
+        position: absolute;
+        top: -5px;
+        left: 50%;
+        z-index: 2;
+        width: 7px;
+        height: 7px;
+        border: 1.5px solid var(--timeline-thread);
+        border-radius: 50%;
+        background: var(--timeline-card);
+        box-shadow: 0 0 0 2px var(--timeline-canvas);
+        transform: translateX(-50%);
+        pointer-events: none;
+    }
+
+    .node-card:hover {
+        transform: translateY(-1px);
+        box-shadow:
+            0 2px 4px rgba(30, 43, 46, 0.07),
+            0 14px 30px -18px rgba(30, 43, 46, 0.28);
+    }
+
+    .node-card.prio-0 {
+        border-left-color: var(--timeline-p0);
+    }
+
+    .node-card.prio-1 {
+        border-left-color: var(--timeline-p1);
+    }
+
+    .node-card.prio-2 {
+        border-left-color: var(--timeline-p2);
+    }
+
+    .node-card.status-doing {
+        border-color: color-mix(in srgb, var(--timeline-thread) 35%, var(--timeline-hairline));
+        background: color-mix(in srgb, var(--timeline-thread) 5%, var(--timeline-card));
+    }
+
+    .node-card.status-done {
+        border-color: color-mix(in srgb, var(--timeline-done) 30%, var(--timeline-hairline));
+        background: color-mix(in srgb, var(--timeline-done) 5%, var(--timeline-card));
+    }
+
+    .node-card.status-cancelled {
+        border-style: dashed;
+        border-left-style: solid;
+        border-color: color-mix(in srgb, var(--timeline-cancelled) 40%, var(--timeline-hairline));
+        background: color-mix(in srgb, var(--timeline-cancelled) 5%, var(--timeline-card));
+    }
+
+    .node-card.status-cancelled .card-title {
+        color: var(--timeline-muted);
+        text-decoration: line-through;
+    }
+
+    .card-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        min-width: 0;
+    }
+
+    .card-title {
+        display: -webkit-box;
+        flex: 1;
+        overflow: hidden;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.35;
+        word-break: break-word;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+    }
+
+    .prio-pill {
+        flex: 0 0 auto;
+        padding: 0 3px;
+        border-radius: 3px;
+        background: color-mix(in srgb, var(--timeline-p2) 13%, transparent);
+        color: var(--timeline-p2);
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 14px;
+    }
+
+    .node-card.prio-0 .prio-pill {
+        background: color-mix(in srgb, var(--timeline-p0) 13%, transparent);
+        color: var(--timeline-p0);
+    }
+
+    .node-card.prio-1 .prio-pill {
+        background: color-mix(in srgb, var(--timeline-p1) 15%, transparent);
+        color: var(--timeline-p1);
+    }
+
+    .card-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: auto;
+        color: var(--timeline-muted);
+        font-size: 10px;
+        white-space: nowrap;
+    }
+
+    .status-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .status-label::before {
+        content: "";
+        flex: 0 0 auto;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--timeline-muted);
+    }
+
+    .node-card.status-doing .status-label::before {
+        background: var(--timeline-thread);
+    }
+
+    .node-card.status-done .status-label::before {
+        background: var(--timeline-done);
+    }
+
+    .node-card.status-cancelled .status-label::before {
+        background: var(--timeline-cancelled);
+    }
+
+    .progress-text {
+        color: var(--timeline-faint);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .card-progress {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        height: 2px;
+        background: color-mix(in srgb, var(--timeline-thread) 10%, transparent);
+    }
+
+    .card-progress-fill {
+        display: block;
+        height: 100%;
+        background: var(--timeline-thread);
+    }
+
+    .node-card.status-done .card-progress {
+        background: color-mix(in srgb, var(--timeline-done) 12%, transparent);
+    }
+
+    .node-card.status-done .card-progress-fill {
+        background: var(--timeline-done);
+    }
+
+    /* ── Same-day card ───────────────────────────────────────── */
+
+    .node-card.day-card {
+        height: auto;
+        min-height: 76px;
+        padding: 8px 10px 9px;
+        border-left: 3px solid var(--timeline-thread);
+    }
+
+    .day-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        color: var(--timeline-faint);
+        font-size: 9px;
+        line-height: 1.2;
+    }
+
+    .day-card-count {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--timeline-thread-strong);
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .day-card-count::before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        border: 1px solid var(--timeline-thread);
+        border-radius: 1.5px;
+        box-shadow: 2px -2px 0 -0.5px color-mix(in srgb, var(--timeline-thread) 50%, transparent);
+    }
+
+    .day-card-hint {
+        color: var(--timeline-faint);
+        font-size: 9px;
+        white-space: nowrap;
+    }
+
+    .day-title-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+        margin: 5px 0 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    .day-title-list li {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+        font-size: 11px;
+        line-height: 1.35;
+    }
+
+    .day-title-dot {
+        flex: 0 0 auto;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--timeline-todo);
+    }
+
+    .day-title-dot.status-doing {
+        background: var(--timeline-thread);
+    }
+
+    .day-title-dot.status-done {
+        background: var(--timeline-done);
+    }
+
+    .day-title-dot.status-cancelled {
+        background: var(--timeline-cancelled);
+    }
+
+    .day-title-text {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        color: var(--timeline-ink);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .day-title-prio {
+        flex: 0 0 auto;
+        padding: 0 2px;
+        border-radius: 2px;
+        background: color-mix(in srgb, var(--timeline-p2) 13%, transparent);
+        color: var(--timeline-p2);
+        font-size: 8px;
+        font-weight: 700;
+        line-height: 12px;
+    }
+
+    .day-title-prio.prio-0 {
+        background: color-mix(in srgb, var(--timeline-p0) 13%, transparent);
+        color: var(--timeline-p0);
+    }
+
+    .day-title-prio.prio-1 {
+        background: color-mix(in srgb, var(--timeline-p1) 15%, transparent);
+        color: var(--timeline-p1);
+    }
+
+    .day-title-more {
+        color: var(--timeline-faint);
+        font-size: 9.5px;
+        padding-left: 10px;
+    }
+</style>

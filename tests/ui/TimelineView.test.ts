@@ -1,0 +1,121 @@
+import { fireEvent, render } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
+import { setMessages } from "@/i18n";
+import type { Task, TaskFilter } from "@/model/tasks";
+import TimelineView from "@/ui/TimelineView.svelte";
+
+setMessages(
+    {
+        filterAll: "全部",
+        filterToday: "今天",
+        columnTodo: "未开始",
+        columnDoing: "进行中",
+        columnDone: "已完成",
+        columnCancelled: "已取消",
+        timelineRecentFirst: "最近在前",
+        timelineSameDay: "同日 {count} 项",
+        timelineMore: "还有 {count} 项…",
+        timelineExpand: "展开",
+        timelineEmpty: "该时间段暂无任务",
+        timelineItemCount: "{count} 项",
+        timelineDayCount: "{count} 天",
+        timelineRowCount: "{count} 行",
+        timelineIndex: "时间索引",
+        timelineYear: "{year}年",
+        monthCurrent: "本月",
+        timelineCloseDay: "关闭任务展开层",
+        timelineOpenDay: "展开 {date} 的 {count} 项任务"
+    },
+    "zh_CN"
+);
+
+const filter: TaskFilter = {
+    scope: "all",
+    priority: "all",
+    search: "",
+    today: "2026-12-07"
+};
+
+function task(id: string, start: string, overrides: Partial<Task> = {}): Task {
+    return {
+        id,
+        title: `Task ${id}`,
+        start,
+        end: "",
+        status: "todo",
+        priority: "2",
+        created: "2026-01-01 00:00",
+        docId: `doc-${id}`,
+        docDate: start,
+        logCount: 0,
+        marker: " ",
+        progress: 0,
+        description: "",
+        ...overrides
+    };
+}
+
+describe("TimelineView", () => {
+    it("lists every title in a same-day card", () => {
+        const { getByTestId } = render(TimelineView, {
+            props: {
+                tasks: [task("a", "2026-12-07"), task("b", "2026-12-07")],
+                filter,
+                onOpenDetail: vi.fn()
+            }
+        });
+        const card = getByTestId("timeline-day-2026-12-07");
+        expect(card.textContent).toContain("Task a");
+        expect(card.textContent).toContain("Task b");
+        expect(card.textContent).toContain("同日 2 项");
+    });
+
+    it("shows three titles plus the remaining count on a busy day", () => {
+        const { getByTestId } = render(TimelineView, {
+            props: {
+                tasks: ["a", "b", "c", "d"].map((id) => task(id, "2026-12-07")),
+                filter,
+                onOpenDetail: vi.fn()
+            }
+        });
+        const card = getByTestId("timeline-day-2026-12-07");
+        expect(card.textContent).toContain("Task a");
+        expect(card.textContent).toContain("Task b");
+        expect(card.textContent).toContain("Task c");
+        expect(card.textContent).not.toContain("Task d");
+        expect(card.textContent).toContain("还有 1 项…");
+    });
+
+    it("opens a single task's detail on click and keyboard", async () => {
+        const onOpenDetail = vi.fn();
+        const { getByTestId } = render(TimelineView, {
+            props: { tasks: [task("a", "2026-12-07")], filter, onOpenDetail }
+        });
+        await fireEvent.click(getByTestId("timeline-task-a"));
+        expect(onOpenDetail).toHaveBeenCalledWith("a");
+        await fireEvent.keyDown(getByTestId("timeline-task-a"), { key: "Enter" });
+        expect(onOpenDetail).toHaveBeenCalledTimes(2);
+    });
+
+    it("shows the empty state when there are no tasks", () => {
+        const { getByText } = render(TimelineView, {
+            props: { tasks: [], filter, onOpenDetail: vi.fn() }
+        });
+        expect(getByText("该时间段暂无任务")).toBeTruthy();
+    });
+
+    it("marks today and renders item, day, and row stats", () => {
+        const { container, getByTestId } = render(TimelineView, {
+            props: {
+                tasks: [task("a", "2026-12-07"), task("b", "2026-12-06")],
+                filter,
+                onOpenDetail: vi.fn()
+            }
+        });
+        expect(container.querySelector(".timeline-node.is-today")).toBeTruthy();
+        const stats = getByTestId("timeline-stats");
+        expect(stats.textContent).toContain("2 项");
+        expect(stats.textContent).toContain("2 天");
+        expect(stats.textContent).toContain("1 行");
+    });
+});
