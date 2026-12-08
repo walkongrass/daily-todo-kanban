@@ -169,4 +169,48 @@ describe("TimelineView", () => {
         await fireEvent.click(getByRole("button", { name: /Task a/ }));
         expect(onOpenDetail).toHaveBeenCalledWith("a");
     });
+
+    it("filters the timeline by year and month from the rail", async () => {
+        const { getByTestId, getByText, queryByText } = render(TimelineView, {
+            props: {
+                tasks: [
+                    task("a", "2026-12-07"),
+                    task("b", "2026-11-03"),
+                    task("c", "2027-01-04")
+                ],
+                filter,
+                onOpenDetail: vi.fn()
+            }
+        });
+        await fireEvent.click(getByTestId("rail-year-2026"));
+        expect(getByTestId("timeline-filter").textContent).toContain("2026年");
+        expect(getByText("Task a")).toBeTruthy();
+        expect(getByText("Task b")).toBeTruthy();
+        expect(queryByText("Task c")).toBeNull();
+
+        await fireEvent.click(getByTestId("rail-month-2026-11"));
+        expect(getByText("Task b")).toBeTruthy();
+        expect(queryByText("Task a")).toBeNull();
+
+        await fireEvent.click(getByTestId("rail-all"));
+        expect(getByText("Task c")).toBeTruthy();
+    });
+
+    it("jumps to today's month and highlights the today node", async () => {
+        const { getByTestId, container } = render(TimelineView, {
+            props: {
+                tasks: [task("a", "2026-12-07"), task("b", "2026-11-03")],
+                filter,
+                onOpenDetail: vi.fn()
+            }
+        });
+        await fireEvent.click(getByTestId("rail-month-2026-11"));
+        expect(container.querySelector(".timeline-node.is-today")).toBeNull();
+
+        await fireEvent.click(getByTestId("timeline-today-button"));
+        await waitFor(() =>
+            expect(container.querySelector(".timeline-node.is-today")).toBeTruthy()
+        );
+        expect(getByTestId("timeline-filter").textContent).toContain("2026年12月");
+    });
 });

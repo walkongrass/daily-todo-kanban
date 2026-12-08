@@ -1,11 +1,13 @@
 <script lang="ts">
-    import { t, tf } from "@/i18n";
+    import { tick } from "svelte";
+    import { formatMonthLabel, formatMonthShortLabel, t, tf } from "@/i18n";
     import { formatMmDd } from "@/model/dates";
     import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
     import {
         buildTimelineRows,
         buildTimelineSpine,
         groupTasksByDay,
+        groupTasksByYear,
         type TimelineDayGroup,
         type TimelineRowLayout,
         type TimelineSpine
@@ -22,8 +24,21 @@
         onOpenDetail(taskId: string): void;
     } = $props();
 
-    const days = $derived(groupTasksByDay(tasks));
+    let period = $state("all");
+
+    const periodTasks = $derived(
+        period === "all" ? tasks : tasks.filter((task) => task.start.startsWith(period))
+    );
+    const days = $derived(groupTasksByDay(periodTasks));
     const rows = $derived(buildTimelineRows(days));
+    const years = $derived(groupTasksByYear(tasks));
+    const periodLabel = $derived(
+        period === "all"
+            ? t("filterAll")
+            : /^\d{4}$/.test(period)
+              ? tf("timelineYear", { year: period })
+              : formatMonthLabel(period)
+    );
 
     let canvasEl = $state<HTMLElement>();
     let spine = $state<TimelineSpine | null>(null);
@@ -101,6 +116,31 @@
         }
     }
 
+    function setPeriod(next: string): void {
+        period = next;
+        openDay = null;
+    }
+
+    async function jumpToToday(): Promise<void> {
+        if (!(period === "all" || filter.today.startsWith(period))) {
+            period = filter.today.slice(0, 7);
+        }
+        await tick();
+        const node = canvasEl?.querySelector(".timeline-node.is-today");
+        if (node instanceof HTMLElement) {
+            try {
+                node.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+            } catch {
+                // jsdom does not implement scrollIntoView.
+            }
+            const card = node.querySelector(".node-card");
+            if (card instanceof HTMLElement) {
+                card.classList.add("is-flash");
+                setTimeout(() => card.classList.remove("is-flash"), 900);
+            }
+        }
+    }
+
     function statusLabel(status: TaskStatus): string {
         return t(`column${status[0].toUpperCase()}${status.slice(1)}`);
     }
@@ -125,13 +165,32 @@
 <div class="timeline-view" data-testid="timeline-view">
     <div class="timeline-toolbar">
         <div class="timeline-toolbar-left">
-            <span class="timeline-filter" data-testid="timeline-filter">{t("filterAll")}</span>
+            <span class="timeline-filter" data-testid="timeline-filter">{periodLabel}</span>
             <span class="timeline-order">{t("timelineRecentFirst")}</span>
             <div class="timeline-stats" data-testid="timeline-stats">
-                <span>{tf("timelineItemCount", { count: tasks.length })}</span>
+                <span>{tf("timelineItemCount", { count: periodTasks.length })}</span>
                 <span>{tf("timelineDayCount", { count: days.length })}</span>
                 <span>{tf("timelineRowCount", { count: rows.length })}</span>
             </div>
+            <button
+                class="today-button"
+                type="button"
+                data-testid="timeline-today-button"
+                onclick={() => void jumpToToday()}
+            >
+                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                    <circle
+                        cx="6"
+                        cy="6"
+                        r="4.4"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.2"
+                    />
+                    <circle cx="6" cy="6" r="1.5" fill="currentColor" />
+                </svg>
+                {t("filterToday")}
+            </button>
         </div>
         <div class="timeline-legend">
             <span class="legend-item"><i class="legend-dot status-todo"></i>{t("columnTodo")}</span>
@@ -308,6 +367,67 @@
                 <div class="timeline-empty">{t("timelineEmpty")}</div>
             {/if}
         </main>
+        <aside class="year-rail" aria-label={t("timelineIndex")}>
+            <div class="rail-head">
+                <span>{t("timelineIndex")}</span>
+                <span class="rail-total">{tf("timelineItemCount", { count: tasks.length })}</span>
+            </div>
+            <div class="rail-body">
+                <div class="rail-tree">
+                    <button
+                        class="rail-item all"
+                        type="button"
+                        data-testid="rail-all"
+                        aria-pressed={period === "all"}
+                        class:is-active={period === "all"}
+                        onclick={() => setPeriod("all")}
+                    >
+                        <span class="rail-node"></span>
+                        <span class="rail-label">{t("filterAll")}</span>
+                        <span class="rail-count">{tasks.length}</span>
+                    </button>
+                    {#each years as group (group.year)}
+                        <div
+                            class="rail-group"
+                            class:is-ancestor={period.startsWith(group.year)}
+                        >
+                            <button
+                                class="rail-item year"
+                                type="button"
+                                data-testid="rail-year-{group.year}"
+                                aria-pressed={period === group.year}
+                                class:is-active={period === group.year}
+                                onclick={() => setPeriod(group.year)}
+                            >
+                                <span class="rail-node"></span>
+                                <span class="rail-label">
+                                    {tf("timelineYear", { year: group.year })}
+                                </span>
+                                <span class="rail-count">{group.count}</span>
+                            </button>
+                            {#each group.months as month (month.month)}
+                                {@const key = `${group.year}-${month.month}`}
+                                <button
+                                    class="rail-item month"
+                                    type="button"
+                                    data-testid="rail-month-{key}"
+                                    aria-pressed={period === key}
+                                    class:is-active={period === key}
+                                    onclick={() => setPeriod(key)}
+                                >
+                                    <span class="rail-node"></span>
+                                    <span class="rail-label">{formatMonthShortLabel(key)}</span>
+                                    {#if key === filter.today.slice(0, 7)}
+                                        <span class="rail-month-chip">{t("monthCurrent")}</span>
+                                    {/if}
+                                    <span class="rail-count">{month.count}</span>
+                                </button>
+                            {/each}
+                        </div>
+                    {/each}
+                </div>
+            </div>
+        </aside>
     </div>
 
     {#if openDay}
@@ -332,6 +452,12 @@
             var(--daily-todo-accent, #409eba) 75%,
             var(--b3-theme-on-background, #1f2328)
         );
+        --timeline-thread-soft: color-mix(
+            in srgb,
+            var(--daily-todo-accent, #409eba) 10%,
+            transparent
+        );
+        --timeline-page: var(--b3-theme-background, #fff);
         --timeline-canvas: var(--b3-theme-surface, #f2f3f5);
         --timeline-card: var(--b3-theme-background, #fff);
         --timeline-ink: var(--b3-theme-on-background, #1f2328);
@@ -402,6 +528,35 @@
         color: var(--timeline-faint);
         font-size: 11px;
         white-space: nowrap;
+    }
+
+    .today-button {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 24px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--timeline-muted);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+    }
+
+    .today-button:hover {
+        background: var(--timeline-thread-soft);
+        color: var(--timeline-thread-strong);
+    }
+
+    .today-button:focus-visible {
+        outline: 2px solid var(--timeline-thread);
+        outline-offset: 1px;
+    }
+
+    .today-button svg {
+        color: var(--timeline-thread-strong);
     }
 
     .timeline-legend {
@@ -964,5 +1119,191 @@
         color: var(--timeline-faint);
         font-size: 9.5px;
         padding-left: 10px;
+    }
+
+    .node-card.is-flash {
+        outline: 2px solid var(--timeline-today);
+        outline-offset: 2px;
+    }
+
+    /* ── Year rail ───────────────────────────────────────────── */
+
+    .year-rail {
+        display: flex;
+        flex: 0 0 190px;
+        flex-direction: column;
+        min-height: 0;
+        padding-left: 14px;
+        border-left: 1px solid var(--timeline-hairline);
+    }
+
+    .rail-head {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 1px 2px 10px;
+        color: var(--timeline-muted);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+    }
+
+    .rail-total {
+        color: var(--timeline-faint);
+        font-size: 10px;
+        font-weight: 400;
+        letter-spacing: 0;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .rail-body {
+        flex: 1;
+        min-height: 0;
+        padding: 2px 0 12px;
+        overflow-y: auto;
+        scrollbar-width: thin;
+    }
+
+    .rail-tree {
+        position: relative;
+    }
+
+    .rail-tree::before {
+        content: "";
+        position: absolute;
+        top: 10px;
+        bottom: 10px;
+        left: 24px;
+        width: 1px;
+        background: linear-gradient(
+            var(--timeline-thread),
+            color-mix(in srgb, var(--timeline-thread) 50%, transparent) 78%,
+            transparent
+        );
+        opacity: 0.4;
+    }
+
+    .rail-group {
+        position: relative;
+        padding: 2px 0;
+    }
+
+    .rail-item {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        height: 30px;
+        padding: 0 4px 0 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--timeline-ink);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .rail-item:hover {
+        background: var(--timeline-thread-soft);
+    }
+
+    .rail-item.is-active {
+        background: var(--timeline-thread-soft);
+        color: var(--timeline-thread-strong);
+    }
+
+    .rail-item:focus-visible {
+        outline: 2px solid var(--timeline-thread);
+        outline-offset: -2px;
+    }
+
+    .rail-node {
+        position: relative;
+        display: flex;
+        flex: 0 0 48px;
+        align-items: center;
+        justify-content: center;
+        height: 100%;
+    }
+
+    .rail-node::before {
+        content: "";
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--timeline-cancelled);
+        box-shadow: 0 0 0 3px var(--timeline-page);
+    }
+
+    .rail-item.year .rail-node::before,
+    .rail-item.all .rail-node::before {
+        width: 9px;
+        height: 9px;
+        border: 1.5px solid var(--timeline-p2);
+        background: transparent;
+    }
+
+    .rail-item.is-active .rail-node::before {
+        border-color: var(--timeline-thread);
+        background: var(--timeline-thread);
+        box-shadow:
+            0 0 0 3px var(--timeline-page),
+            0 0 0 5px var(--timeline-thread-soft);
+    }
+
+    .rail-label {
+        flex: 1;
+        overflow: hidden;
+        font-size: 12px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .rail-item.year .rail-label {
+        font-weight: 600;
+    }
+
+    .rail-item.month {
+        height: 27px;
+    }
+
+    .rail-item.month .rail-label {
+        padding-left: 10px;
+        color: var(--timeline-muted);
+        font-size: 11.5px;
+        font-weight: 400;
+    }
+
+    .rail-item.month.is-active .rail-label {
+        color: var(--timeline-thread-strong);
+    }
+
+    .rail-group.is-ancestor .rail-item.year .rail-label {
+        color: var(--timeline-thread-strong);
+    }
+
+    .rail-count {
+        flex: 0 0 auto;
+        color: var(--timeline-faint);
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .rail-month-chip {
+        flex: 0 0 auto;
+        color: var(--timeline-today);
+        font-size: 9px;
+        font-weight: 700;
+    }
+
+    @media (max-width: 1100px) {
+        .year-rail {
+            flex-basis: 150px;
+        }
     }
 </style>
