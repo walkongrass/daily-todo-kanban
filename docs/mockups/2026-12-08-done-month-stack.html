@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="light dark" />
+<title>已完成泳道 · 按月堆叠 — 保真预览</title>
+<style>
+    * {
+        box-sizing: border-box;
+    }
+
+    html,
+    body {
+        height: 100%;
+        margin: 0;
+    }
+
+    :root {
+        --b3-theme-background: #ffffff;
+        --b3-theme-surface: #f6f7f9;
+        --b3-theme-on-background: #1f2328;
+        --b3-theme-on-surface: #6b7280;
+        --b3-border-color: #e1e4e8;
+        --b3-theme-primary: #409eba;
+        --b3-theme-primary-light: rgba(64, 158, 186, 0.10);
+        --daily-todo-accent: #409eba;
+        --card-bg: #ffffff;
+        --card-shadow: 0 1px 2px rgba(16, 24, 40, 0.10);
+        --stack-edge: #ffffff;
+        --stack-edge-border: #e1e4e8;
+        --month-hover: #f0f8fa;
+        --scroll-thumb: #c9ced6;
+    }
+
+    [data-theme="dark"] {
+        --b3-theme-background: #1e1f22;
+        --b3-theme-surface: #26282c;
+        --b3-theme-on-background: #d7d9dd;
+        --b3-theme-on-surface: #9aa0a8;
+        --b3-border-color: #3a3d43;
+        --b3-theme-primary: #52aec9;
+        --b3-theme-primary-light: rgba(82, 174, 201, 0.16);
+        --daily-todo-accent: #409eba;
+        --card-bg: #2c2e33;
+        --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+        --stack-edge: #2c2e33;
+        --stack-edge-border: #3a3d43;
+        --month-hover: #323d42;
+        --scroll-thumb: #4a4e56;
+    }
+
+    body {
+        background: var(--b3-theme-background);
+        color: var(--b3-theme-on-background);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+            "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        font-size: 14px;
+        -webkit-font-smoothing: antialiased;
+    }
+
+    /* Kanban board */
+    .kanban-board {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        height: 100vh;
+        padding: 12px 16px;
+        color: var(--b3-theme-on-background);
+    }
+
+    .kanban-topbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+    }
+
+    .kanban-title {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 600;
+    }
+
+    .kanban-filters {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .kanban-select,
+    .kanban-search,
+    .kanban-button {
+        height: 28px;
+        padding: 0 8px;
+        border: 1px solid var(--b3-border-color);
+        border-radius: 4px;
+        background: var(--b3-theme-background);
+        color: inherit;
+        font-size: 12px;
+    }
+
+    .kanban-select {
+        appearance: none;
+        padding-right: 24px;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a8f98' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 8px center;
+        cursor: pointer;
+    }
+
+    .kanban-search {
+        min-width: 160px;
+    }
+
+    .kanban-search::placeholder {
+        color: var(--b3-theme-on-surface);
+    }
+
+    .kanban-button {
+        cursor: pointer;
+    }
+
+    .kanban-button:hover {
+        border-color: var(--b3-theme-primary);
+    }
+
+    .kanban-button-primary {
+        border-color: var(--daily-todo-accent);
+        background: var(--daily-todo-accent);
+        color: #fff;
+    }
+
+    .kanban-button-primary:hover {
+        border-color: var(--daily-todo-accent);
+        filter: brightness(1.05);
+    }
+
+    .kanban-columns {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(200px, 1fr));
+        gap: 12px;
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+    }
+
+    .kanban-column {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 160px;
+        padding: 8px;
+        border-radius: 8px;
+        background: var(--b3-theme-surface);
+    }
+
+    .kanban-column-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 0 4px 8px;
+        font-size: 13px;
+        font-weight: 600;
+    }
+
+    .kanban-column-count {
+        min-width: 20px;
+        padding: 0 6px;
+        border-radius: 10px;
+        background: var(--b3-theme-background);
+        color: var(--b3-theme-on-surface);
+        font-size: 11px;
+        font-weight: 500;
+        text-align: center;
+    }
+
+    .kanban-column-body {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+        gap: 8px;
+        overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: var(--scroll-thumb) transparent;
+    }
+
+    .kanban-column-body::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    .kanban-column-body::-webkit-scrollbar-thumb {
+        border-radius: 3px;
+        background: var(--scroll-thumb);
+    }
+
+    /* Task card */
+    .task-card {
+        display: flex;
+        flex: 0 0 auto;
+        overflow: hidden;
+        border-radius: 6px;
+        background: var(--card-bg);
+        box-shadow: var(--card-shadow);
+        cursor: pointer;
+    }
+
+    .task-card-priority-bar {
+        flex: 0 0 4px;
+        width: 4px;
+        background: #6b8cae;
+    }
+
+    .task-card.priority-0 .task-card-priority-bar {
+        background: #e5534b;
+    }
+
+    .task-card.priority-1 .task-card-priority-bar {
+        background: #e8a33d;
+    }
+
+    .task-card.priority-2 .task-card-priority-bar {
+        background: #6b8cae;
+    }
+
+    .task-card-content {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+        padding: 8px 10px;
+    }
+
+    .task-card-heading {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        min-width: 0;
+    }
+
+    .task-card-priority-label {
+        color: #6b8cae;
+        font-size: 11px;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .task-card.priority-0 .task-card-priority-label {
+        color: #e5534b;
+    }
+
+    .task-card.priority-1 .task-card-priority-label {
+        color: #e8a33d;
+    }
+
+    .task-card.priority-2 .task-card-priority-label {
+        color: #6b8cae;
+    }
+
+    .task-card-title {
+        overflow: hidden;
+        font-size: 13px;
+        font-weight: 500;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .task-card-dates {
+        color: var(--b3-theme-on-surface);
+        font-size: 12px;
+    }
+
+    .task-card-description {
+        display: -webkit-box;
+        overflow: hidden;
+        color: var(--b3-theme-on-surface);
+        font-size: 12px;
+        line-height: 1.45;
+        white-space: pre-line;
+        word-break: break-word;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+    }
+
+    .task-card-progress {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .task-card-progress-track {
+        flex: 1;
+        height: 4px;
+        overflow: hidden;
+        border-radius: 2px;
+        background: var(--b3-theme-surface);
+    }
+
+    .task-card-progress-fill {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--daily-todo-accent);
+    }
+
+    .task-card-progress-value {
+        min-width: 32px;
+        color: var(--b3-theme-on-surface);
+        font-size: 11px;
+        text-align: right;
+    }
+
+    .task-card-meta {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        color: var(--b3-theme-on-surface);
+        font-size: 11px;
+    }
+
+    /* ── Done column: month stacks ─────────────────────────────── */
+
+    .kanban-column-body.done-months {
+        gap: 16px;
+        padding-top: 10px;
+        padding-right: 2px;
+    }
+
+    .done-month-group {
+        position: relative;
+        flex: 0 0 auto;
+    }
+
+    /* Two paper edges peeking above the header: the “stack”. */
+    .done-month-group::before,
+    .done-month-group::after {
+        content: "";
+        position: absolute;
+        height: 18px;
+        border: 1px solid var(--stack-edge-border);
+        border-bottom: 0;
+        border-radius: 6px 6px 0 0;
+        background: var(--stack-edge);
+        pointer-events: none;
+        z-index: 0;
+    }
+
+    .done-month-group::before {
+        top: -4px;
+        left: 6px;
+        right: 6px;
+        opacity: 0.9;
+    }
+
+    .done-month-group::after {
+        top: -8px;
+        left: 14px;
+        right: 14px;
+        opacity: 0.45;
+    }
+
+    .done-month-header {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+        height: 34px;
+        margin: 0;
+        padding: 0 8px;
+        border: 1px solid var(--b3-border-color);
+        border-radius: 6px;
+        background: var(--card-bg);
+        box-shadow: var(--card-shadow);
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .done-month-header:hover {
+        border-color: var(--b3-theme-primary);
+        background: var(--month-hover);
+    }
+
+    .done-month-header:focus-visible {
+        outline: 2px solid var(--b3-theme-primary);
+        outline-offset: 2px;
+    }
+
+    .done-month-chevron {
+        flex: 0 0 auto;
+        color: var(--b3-theme-on-surface);
+        transition: transform 0.18s ease;
+    }
+
+    .done-month-group.is-expanded .done-month-chevron {
+        transform: rotate(90deg);
+    }
+
+    .done-month-name {
+        overflow: hidden;
+        font-size: 13px;
+        font-weight: 600;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .done-month-chip {
+        flex: 0 0 auto;
+        height: 16px;
+        padding: 0 5px;
+        border-radius: 8px;
+        background: var(--b3-theme-primary-light);
+        color: var(--b3-theme-primary);
+        font-size: 10px;
+        font-weight: 600;
+        line-height: 16px;
+    }
+
+    .done-month-count {
+        flex: 0 0 auto;
+        min-width: 20px;
+        margin-left: auto;
+        padding: 0 6px;
+        border-radius: 10px;
+        background: var(--b3-theme-surface);
+        color: var(--b3-theme-on-surface);
+        font-size: 11px;
+        font-weight: 500;
+        line-height: 18px;
+        text-align: center;
+    }
+
+    .done-month-cards {
+        display: grid;
+        grid-template-rows: 0fr;
+        transition: grid-template-rows 0.24s ease;
+    }
+
+    .done-month-group.is-expanded .done-month-cards {
+        grid-template-rows: 1fr;
+    }
+
+    .done-month-cards-inner {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    .done-month-group.is-expanded .done-month-cards-inner {
+        padding-top: 8px;
+    }
+
+    .kanban-column-empty {
+        padding: 16px 0;
+        color: var(--b3-theme-on-surface);
+        font-size: 12px;
+        text-align: center;
+    }
+
+    /* Demo-only preview controls */
+    .preview-controls {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        z-index: 100;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        padding: 4px;
+        border: 1px solid var(--b3-border-color);
+        border-radius: 999px;
+        background: var(--b3-theme-background);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+    }
+
+    .preview-label {
+        padding: 0 8px;
+        color: var(--b3-theme-on-surface);
+        font-size: 11px;
+        white-space: nowrap;
+    }
+
+    .preview-controls button {
+        height: 24px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--b3-theme-on-surface);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+    }
+
+    .preview-controls button.active {
+        background: var(--b3-theme-primary);
+        color: #fff;
+    }
+
+    @media (max-width: 900px) {
+        .kanban-columns {
+            grid-template-columns: repeat(4, 220px);
+        }
+    }
+</style>
+</head>
+<body>
+<div class="kanban-board">
+    <header class="kanban-topbar">
+        <h1 class="kanban-title">日记任务看板</h1>
+        <div class="kanban-filters">
+            <select class="kanban-select" aria-label="日期范围">
+                <option>全部</option>
+                <option>今天</option>
+                <option>本周</option>
+                <option>逾期</option>
+            </select>
+            <select class="kanban-select" aria-label="优先级">
+                <option>全部优先级</option>
+                <option>P0 高</option>
+                <option>P1 中</option>
+                <option>P2 低</option>
+            </select>
+            <input class="kanban-search" type="search" placeholder="搜索任务…" aria-label="搜索任务" />
+            <button class="kanban-button" type="button">刷新</button>
+            <button class="kanban-button kanban-button-primary" type="button">新建任务</button>
+        </div>
+    </header>
+
+    <div class="kanban-columns">
+        <!-- 未开始 -->
+        <section class="kanban-column">
+            <header class="kanban-column-header">
+                <span class="kanban-column-title">未开始</span>
+                <span class="kanban-column-count">3</span>
+            </header>
+            <div class="kanban-column-body">
+                <article class="task-card priority-1">
+                    <span class="task-card-priority-bar" aria-hidden="true"></span>
+                    <div class="task-card-content">
+                        <div class="task-card-heading">
+                            <span class="task-card-priority-label">P1 中</span>
+                            <span class="task-card-title">规划下季度目标</span>
+                        </div>
+                        <div class="task-card-description">汇总本季度数据与项目结论，列出下季度重点。</div>
+                        <div class="task-card-dates">12-07 → 12-10</div>
+                        <div class="task-card-progress">
+                            <span class="task-card-progress-track">
+                                <span class="task-card-progress-fill" style="width: 0%"></span>
+                            </span>
+                            <span class="task-card-progress-value">0%</span>
+                        </div>
+                        <div class="task-card-meta">
+                            <span>1 进展</span>
+                            <span>12-07</span>
+                        </div>
+                    </div>
+                </article>
+
+                <article class="task-card priority-2">
+                    <span class="task-card-priority-bar" aria-hidden="true"></span>
+                    <div class="task-card-content">
+                        <div class="task-card-heading">
+                            <span class="task-card-priority-label">P2 低</span>
+                            <span class="task-card-title">预约下季度体检</span>
+                        </div>
+                        <div class="task-card-description">选择体检套餐并预约时间。</div>
+                        <div class="task-card-dates">12-08</div>
+                        <div class="task-card-progress">
+                            <span class="task-card-progress-track">
+                                <span class="task-card-progress-fill" style="width: 0%"></span>
+                            </span>
+                            <span class="task-card-progress-value">0%</span>
+                        </div>
+                        <div class="task-card-meta">
+                            <span>0 进展</span>
+                            <span>12-08</span>
+                        </div>
+                    </div>
+                </article>
+
+                <article class="task-card priority-1">
+                    <span class="task-card-priority-bar" aria-hidden="true"></span>
+                    <div class="task-card-content">
+                        <div class="task-card-heading">
+                            <span class="task-card-priority-label">P1 中</span>
+                            <span class="task-card-title">更新插件使用文档</span>
+                        </div>
+                        <div class="task-card-description">补充月度笔记与进度条说明。</div>
+                        <div class="task-card-dates">12-09 → 12-12</div>
+                        <div class="task-card-progress">
+                            <span class="task-card-progress-track">
+                                <span class="task-card-progress-fill" style="width: 15%"></span>
+                            </span>
+                            <span class="task-card-progress-value">15%</span>
+                        </div>
+                        <div class="task-card-meta">
+                            <span>0 进展</span>
+                            <span>12-09</span>
+                        </div>
+                    </div>
+                </article>
+            </div>
+        </section>
+
+        <!-- 进行中 -->
+        <section class="kanban-column">
+            <header class="kanban-column-header">
+                <span class="kanban-column-title">进行中</span>
+                <span class="kanban-column-count">2</span>
+            </header>
+            <div class="kanban-column-body">
+                <article class="task-card priority-0">
+                    <span class="task-card-priority-bar" aria-hidden="true"></span>
+                    <div class="task-card-content">
+                        <div class="task-card-heading">
+                            <span class="task-card-priority-label">P0 高</span>
+                            <span class="task-card-title">补齐插件市场说明</span>
+                        </div>
+                        <div class="task-card-description">补齐界面截图、使用说明与版本信息，发布前检查插件包。</div>
+                        <div class="task-card-dates">12-07 → 12-09</div>
+                        <div class="task-card-progress">
+                            <span class="task-card-progress-track">
+                                <span class="task-card-progress-fill" style="width: 65%"></span>
+                            </span>
+                            <span class="task-card-progress-value">65%</span>
+                        </div>
+                        <div class="task-card-meta">
+                            <span>2 进展</span>
+                            <span>12-07</span>
+                        </div>
+                    </div>
+                </article>
+
+                <article class="task-card priority-1">
+                    <span class="task-card-priority-bar" aria-hidden="true"></span>
+                    <div class="task-card-content">
+                        <div class="task-card-heading">
+                            <span class="task-card-priority-label">P1 中</span>
+                            <span class="task-card-title">准备评审材料</span>
+                        </div>
+                        <div class="task-card-description">整理跨日任务示例与验收结果。</div>
+                        <div class="task-card-dates">12-06 → 12-08</div>
+                        <div class="task-card-progress">
+                            <span class="task-card-progress-track">
+                                <span class="task-card-progress-fill" style="width: 45%"></span>
+                            </span>
+                            <span class="task-card-progress-value">45%</span>
+                        </div>
+                        <div class="task-card-meta">
+                            <span>2 进展</span>
+                            <span>12-06</span>
+                        </div>
+                    </div>
+                </article>
+            </div>
+        </section>
+
+        <!-- 已完成：按完成月份堆叠 -->
+        <section class="kanban-column">
+            <header class="kanban-column-header">
+                <span class="kanban-column-title">已完成</span>
+                <span class="kanban-column-count">11</span>
+            </header>
+            <div class="kanban-column-body done-months">
+                <!-- 2026-12 -->
+                <section class="done-month-group is-expanded" data-month="2026-12">
+                    <button
+                        type="button"
+                        class="done-month-header"
+                        aria-expanded="true"
+                        aria-controls="done-month-2026-12"
+                        title="展开 / 收起 2026年12月"
+                    >
+                        <svg class="done-month-chevron" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                            <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                        <span class="done-month-name">2026年12月</span>
+                        <span class="done-month-chip">本月</span>
+                        <span class="done-month-count">2</span>
+                    </button>
+                    <div class="done-month-cards" id="done-month-2026-12">
+                        <div class="done-month-cards-inner">
+                            <article class="task-card priority-0">
+                                <span class="task-card-priority-bar" aria-hidden="true"></span>
+                                <div class="task-card-content">
+                                    <div class="task-card-heading">
+                                        <span class="task-card-priority-label">P0 高</span>
+                                        <span class="task-card-title">完成 v1.1 发布</span>
+                                    </div>
+                                    <div class="task-card-description">打包、打标签并发布市场版本。</div>
+                                    <div class="task-card-dates">12-01 → 12-04</div>
+                                    <div class="task-card-progress">
+                                        <span class="task-card-progress-track">
+                                            <span class="task-card-progress-fill" style="width: 100%"></span>
+                                        </span>
+                                        <span class="task-card-progress-value">100%</span>
+                                    </div>
+                                    <div class="task-card-meta">
+                                        <span>2 进展</span>
+                                        <span>12-04</span>
+                                    </div>
+                                </div>
+                            </article>
+
+                            <article class="task-card priority-2">
+                                <span class="task-card-priority-bar" aria-hidden="true"></span>
+                                <div class="task-card-content">
+                                    <div class="task-card-heading">
+                                        <span class="task-card-priority-label">P2 低</span>
+                                        <span class="task-card-title">备份月度数据</span>
+                                    </div>
+                                    <div class="task-card-description">导出并归档本月任务数据。</div>
+                                    <div class="task-card-dates">12-02 → 12-02</div>
+                                    <div class="task-card-progress">
+                                        <span class="task-card-progress-track">
+                                            <span class="task-card-progress-fill" style="width: 100%"></span>
+                                        </span>
+                                        <span class="task-card-progress-value">100%</span>
+                                    </div>
+                                    <div class="task-card-meta">
+                                        <span>0 进展</span>
+                                        <span>12-02</span>
+                                    </div>
+                                </div>
+                            </article>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 2026-11 -->
+                <section class="done-month-group" data-month="2026-11">
+                    <button
+                        type="button"
+                        class="done-month-header"
+                        aria-expanded="false"
+                        aria-controls="done-month-2026-11"
+                        title="展开 / 收起 2026年11月"
+                    >
+                        <svg class="done-month-chevron" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                            <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                        <span class="done-month-name">2026年11月</span>
+                        <span class="done-month-count">6</span>
+                    </button>
+                    <div class="done-month-cards" id="done-month-2026-11">
+                        <div class="done-month-cards-inner">
+                            <article class="task-card priority-0">
+                                <span class="task-card-priority-bar" aria-hidden="true"></span>
+                                <div class="task-card-content">
+                                    <div class="task-card-heading">
+                                        <span class="task-card-priority-label">P0 高</span>
+                                        <span class="task-card-title">修复导出乱码问题</span>
+                                    </div>
+                                    <div class="task-card-description">统一导出文件的编码与换行处理。</div>
+                                    <div class="task-card-dates">11-18 → 11-21</div>
+                                    <div class="task-card-progress">
+                                        <span class="task-card-progress-track">
+                                            <span class="task-card-progress-fill" style="width: 100%"></span>
+                                        </span>
+                                        <span class="task-card-progress-value">100%</span>
+                                    </div>
+                                    <div class="task-card-meta">
+                                        <span>4 进展</span>
+                                        <span>11-21</span>
+                                    </div>
+                                </div>
+                            </article>
+
+                            <article class="task-card priority-0">
+                                <span class="task-card-priority-bar" aria-hidden="true"></span>
+                                <div class="task-card-content">
+                                    <div class="task-card-heading">
+                                        <span class="task-card-priority-label">P0 高</span>
+                                        <span class="task-card-title">修复同步冲突</span>
+                                    </div>
+                                    <div class="task-card-description">回归验证完成，已合并。</div>
+                                    <div class="task-card-dates">11-28 → 12-05</div>
+                                    <div class="task-card-progress">
+                                        <span class="task-card-progress-track">
+                                            <span class="task-card-progress-fill" style="width: 100%"></span>
+                                        </span>
+                                        <span class="task-card-progress-value">100%</span>
+                                    </div>
+                                    <div class="task-card-meta">
+                                        <span>3 进展</span>
+                                        <span>12-05</span>
+                                    </div>
+                                </div>
+                            </article>
+
+                            <article class="task-card priority-1">
+                                <span class="task-card-priority-bar" aria-hidden="true"></span>
+                                <div class="task-card-content">
+                                    <div class="task-card-heading">
+                                        <span class="task-card-priority-label">P1 中</span>
+                                        <span class="task-card-title">整理客户反馈清单</span>
+                                    </div>
+                                    <div class="task-card-description">按主题归类本月收到的反馈。</div>
+                                    <div class="task-card-dates">11-10 → 11-14</div>
+                                    <div class="task-card-progress">
+                                        <span class="task-card-progress-track">
+                                            <span class="task-card-progress-fill" style="width: 100%"></span>
+                                        </span>
+                                        <span class="task-card-progress-value">100%</span>
+                                    </div>
+                                    <div class="task-card-meta">
+                                        <span>1 进展</span>
+                                        <span>11-14</span>
+                                    </div>
+                                </div>
+                            </article>
+
+                            <article class="task-card priority-1">
+                                <span class="task-card-priority-bar" aria-hidden="true"></span>
+                                <div class="task-card-content">
+                                    <div class="task-card-heading">
+                                        <span class="task-card-priority-label">P1 中</span>
+                                        <span class="task-card-title">完成月度数据归档</span>
+                                    </div>
+                                    <div class="task-card-description">整理 11 月日记与任务导出。</div>
+                                    <div class="task-card-dates">11-29 → 11-30</div>
+                                    <div class="task-card-progress">
+                                        <span class="task-card-progress-track">
+                                            <span class="task-card-progress-fill" style="width: 100%"></span>
+                                        </span>
+                                        <span class="task-card-progress-value">100%</span>
+                                    </div>
+                                    <div class="task-card-meta">
+                                        <span>2 进展</span>
+                                        <span>11-30</span>
+                                    </div>
+                                </div>
+                            </article>
+
+                            <article class="task-card priority-1">
+                                <span class="task-card-priority-bar" aria-hidden="true"></span>
+                                <div class="task-card-content">
+                                    <div class="task-card-heading">
+                                        <span class="task-card-priority-label">P1 中</span>
+                                        <span class="task-card-title">整理季度复盘提纲</span>
+                                    </div>
+                                    <div class="task-card-description">汇总数据与项目结论，形成初稿。</div>
+                                    <div class="task-card-dates">11-30 → 12-03</div>
+                                    <div class="task-card-progress">
+                                        <span class="task-card-progress-track">
+                                            <span class="task-card-progress-fill" style="width: 100%"></span>
+                                        </span>
+                                        <span class="task-card-progress-value">100%</span>
+                                    </div>
+                                    <div class="task-card-meta">
+                                        <span>1 进展</span>
+                                        <span>12-03</span>
+                                    </div>
+                                </div>
+                            </article>
+
+                            <article class="task-card priority-2">
+                                <span class="task-card-priority-bar" aria-hidden="true"></span>
+                                <div class="task-card-content">
+                                    <div class="task-card-heading">
+                                        <span class="task-card-priority-label">P2 低</span>
+                                        <span class="task-card-title">更新团队成员权限</span>
+                                    </div>
+                                    <div class="task-card-description">调整仓库与文档的访问范围。</div>
+                                    <div class="task-card-dates">11-24 → 11-26</div>
+                                    <div class="task-card-progress">
+                                        <span class="task-card-progress-track">
+                                            <span class="task-card-progress-fill" style="width: 100%"></span>
+                                        </span>
+                                        <span class="task-card-progress-value">100%</span>
+                                    </div>
+                                    <div class="task-card-meta">
+                                        <span>0 进展</span>
+                                        <span>11-26</span>
+                                    </div>
+                                </div>
+                            </article>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 2026-10 -->
+                <section class="done-month-group" data-month="2026-10">
+                    <button
+                        type="button"
+                        class="done-month-header"
+                        aria-expanded="false"
+                        aria-controls="done-month-2026-10"
+                        title="展开 / 收起 2026年10月"
+                    >
+                        <svg class="done-month-chevron" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                            <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                        <span class="done-month-name">2026年10月</span>
+                        <span class="done-month-count">3</span>
+                    </button>
+                    <div class="done-month-cards" id="done-month-2026-10">
+                        <div class="done-month-cards-inner">
+                            <article class="task-card priority-0">
+                                <span class="task-card-priority-bar" aria-hidden="true"></span>
+                                <div class="task-card-content">
+                                    <div class="task-card-heading">
+                                        <span class="task-card-priority-label">P0 高</span>
+                                        <span class="task-card-title">发布 1.0 版本</span>
+                                    </div>
+                                    <div class="task-card-description">首个公开版本，完成市场审核。</div>
+                                    <div class="task-card-dates">10-26 → 10-31</div>
+                                    <div class="task-card-progress">
+                                        <span class="task-card-progress-track">
+                                            <span class="task-card-progress-fill" style="width: 100%"></span>
+                                        </span>
+                                        <span class="task-card-progress-value">100%</span>
+                                    </div>
+                                    <div class="task-card-meta">
+                                        <span>6 进展</span>
+                                        <span>10-31</span>
+                                    </div>
+                                </div>
+                            </article>
+
+                            <article class="task-card priority-1">
+                                <span class="task-card-priority-bar" aria-hidden="true"></span>
+                                <div class="task-card-content">
+                                    <div class="task-card-heading">
+                                        <span class="task-card-priority-label">P1 中</span>
+                                        <span class="task-card-title">重写设置面板</span>
+                                    </div>
+                                    <div class="task-card-description">统一表单样式并补充路径校验提示。</div>
+                                    <div class="task-card-dates">10-15 → 10-22</div>
+                                    <div class="task-card-progress">
+                                        <span class="task-card-progress-track">
+                                            <span class="task-card-progress-fill" style="width: 100%"></span>
+                                        </span>
+                                        <span class="task-card-progress-value">100%</span>
+                                    </div>
+                                    <div class="task-card-meta">
+                                        <span>3 进展</span>
+                                        <span>10-22</span>
+                                    </div>
+                                </div>
+                            </article>
+
+                            <article class="task-card priority-2">
+                                <span class="task-card-priority-bar" aria-hidden="true"></span>
+                                <div class="task-card-content">
+                                    <div class="task-card-heading">
+                                        <span class="task-card-priority-label">P2 低</span>
+                                        <span class="task-card-title">清理旧测试数据</span>
+                                    </div>
+                                    <div class="task-card-description">删除临时工作空间中的重复任务。</div>
+                                    <div class="task-card-dates">10-08 → 10-09</div>
+                                    <div class="task-card-progress">
+                                        <span class="task-card-progress-track">
+                                            <span class="task-card-progress-fill" style="width: 100%"></span>
+                                        </span>
+                                        <span class="task-card-progress-value">100%</span>
+                                    </div>
+                                    <div class="task-card-meta">
+                                        <span>0 进展</span>
+                                        <span>10-09</span>
+                                    </div>
+                                </div>
+                            </article>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </section>
+
+        <!-- 已取消 -->
+        <section class="kanban-column">
+            <header class="kanban-column-header">
+                <span class="kanban-column-title">已取消</span>
+                <span class="kanban-column-count">1</span>
+            </header>
+            <div class="kanban-column-body done-months">
+                <section class="done-month-group is-expanded" data-month="2026-12">
+                    <button
+                        type="button"
+                        class="done-month-header"
+                        aria-expanded="true"
+                        aria-controls="cancelled-month-2026-12"
+                        title="展开 / 收起 2026年12月"
+                    >
+                        <svg class="done-month-chevron" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                            <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                        <span class="done-month-name">2026年12月</span>
+                        <span class="done-month-chip">本月</span>
+                        <span class="done-month-count">1</span>
+                    </button>
+                    <div class="done-month-cards" id="cancelled-month-2026-12">
+                        <div class="done-month-cards-inner">
+                            <article class="task-card priority-2">
+                                <span class="task-card-priority-bar" aria-hidden="true"></span>
+                                <div class="task-card-content">
+                                    <div class="task-card-heading">
+                                        <span class="task-card-priority-label">P2 低</span>
+                                        <span class="task-card-title">参加线下分享会</span>
+                                    </div>
+                                    <div class="task-card-description">与客户会议时间冲突，取消。</div>
+                                    <div class="task-card-dates">12-07 → 12-07</div>
+                                    <div class="task-card-progress">
+                                        <span class="task-card-progress-track">
+                                            <span class="task-card-progress-fill" style="width: 0%"></span>
+                                        </span>
+                                        <span class="task-card-progress-value">0%</span>
+                                    </div>
+                                    <div class="task-card-meta">
+                                        <span>0 进展</span>
+                                        <span>12-07</span>
+                                    </div>
+                                </div>
+                            </article>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </section>
+    </div>
+</div>
+
+<div class="preview-controls" role="group" aria-label="预览主题">
+    <span class="preview-label">预览</span>
+    <button type="button" data-theme-btn="light" class="active">浅色</button>
+    <button type="button" data-theme-btn="dark">深色</button>
+</div>
+
+<script>
+    document.querySelectorAll(".done-month-header").forEach(function (button) {
+        button.addEventListener("click", function () {
+            var group = button.closest(".done-month-group");
+            var expanded = group.classList.toggle("is-expanded");
+            button.setAttribute("aria-expanded", expanded ? "true" : "false");
+        });
+    });
+
+    document.querySelectorAll("[data-theme-btn]").forEach(function (button) {
+        button.addEventListener("click", function () {
+            document.documentElement.dataset.theme = button.dataset.themeBtn;
+            document.querySelectorAll("[data-theme-btn]").forEach(function (other) {
+                other.classList.toggle("active", other === button);
+            });
+        });
+    });
+</script>
+</body>
+</html>

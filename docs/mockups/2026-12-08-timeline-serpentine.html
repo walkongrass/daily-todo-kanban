@@ -1,0 +1,2181 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="light dark" />
+<title>日记任务看板 · 蛇形时间线 — 保真预览</title>
+<style>
+    * {
+        box-sizing: border-box;
+    }
+
+    html,
+    body {
+        height: 100%;
+        margin: 0;
+    }
+
+    :root {
+        --page: #fbfbfa;
+        --canvas: #f3f6f5;
+        --card-bg: #fffdfb;
+        --ink: #1e2b2e;
+        --muted: #5a6866;
+        --faint: #697774;
+        --hairline: rgba(30, 43, 46, 0.10);
+        --hairline-strong: rgba(30, 43, 46, 0.17);
+        --thread: #2f8494;
+        --thread-strong: #226e7d;
+        --thread-light: #72b7c2;
+        --thread-soft: rgba(47, 132, 148, 0.10);
+        --today: #c24b3e;
+        --today-soft: rgba(194, 75, 62, 0.12);
+        --done: #4b876a;
+        --done-soft: rgba(75, 135, 106, 0.12);
+        --done-text: #476b58;
+        --cancelled: #8d9896;
+        --p0: #c24b3e;
+        --p1: #a9762f;
+        --p2: #637f95;
+        --doing-bg: #f0f8f9;
+        --doing-border: #b7d9df;
+        --done-bg: #f2f8f4;
+        --done-border: #c3ddcf;
+        --cancelled-bg: #f8f8f6;
+        --cancelled-border: #cfd4d2;
+        --dot-grid: rgba(30, 43, 46, 0.055);
+        --shadow-card: 0 1px 2px rgba(30, 43, 46, 0.05), 0 10px 24px -18px rgba(30, 43, 46, 0.22);
+        --shadow-pop: 0 2px 8px rgba(30, 43, 46, 0.08), 0 28px 70px -32px rgba(30, 43, 46, 0.38);
+        --backdrop: rgba(20, 35, 38, 0.14);
+        --scroll-thumb: #c6cecc;
+    }
+
+    [data-theme="dark"] {
+        --page: #161a1b;
+        --canvas: #1c2223;
+        --card-bg: #232a2b;
+        --ink: #e5eae9;
+        --muted: #a4b0af;
+        --faint: #8f9b99;
+        --hairline: rgba(229, 234, 233, 0.10);
+        --hairline-strong: rgba(229, 234, 233, 0.18);
+        --thread: #5fb3c1;
+        --thread-strong: #7fc7d2;
+        --thread-light: #8fd0da;
+        --thread-soft: rgba(95, 179, 193, 0.14);
+        --today: #ff8578;
+        --today-soft: rgba(255, 133, 120, 0.16);
+        --done: #6fbf94;
+        --done-soft: rgba(111, 191, 148, 0.15);
+        --done-text: #a8d0b9;
+        --cancelled: #838f8e;
+        --p0: #ff8578;
+        --p1: #d9a45c;
+        --p2: #8aa7ba;
+        --doing-bg: #1f3134;
+        --doing-border: #3d6c75;
+        --done-bg: #1f3028;
+        --done-border: #416a55;
+        --cancelled-bg: #202526;
+        --cancelled-border: #454c4c;
+        --dot-grid: rgba(229, 234, 233, 0.06);
+        --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 24px -18px rgba(0, 0, 0, 0.6);
+        --shadow-pop: 0 2px 8px rgba(0, 0, 0, 0.35), 0 28px 70px -32px rgba(0, 0, 0, 0.8);
+        --backdrop: rgba(0, 0, 0, 0.50);
+        --scroll-thumb: #454c4c;
+    }
+
+    body {
+        background: var(--page);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+            "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        font-size: 14px;
+        -webkit-font-smoothing: antialiased;
+    }
+
+    .kanban-board {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        height: 100vh;
+        padding: 12px 18px;
+    }
+
+    /* ── Top bar ─────────────────────────────────────────────── */
+
+    .kanban-topbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 32px;
+    }
+
+    .topbar-left {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        min-width: 0;
+    }
+
+    .kanban-title {
+        margin: 0;
+        font-family: "Songti SC", "Noto Serif SC", "STSong", "SimSun", Georgia, serif;
+        font-size: 21px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        white-space: nowrap;
+    }
+
+    .title-divider {
+        width: 1px;
+        height: 16px;
+        background: var(--hairline);
+    }
+
+    .view-switch {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+    }
+
+    .view-option {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        height: 26px;
+        color: var(--muted);
+        font-size: 12px;
+        text-decoration: none;
+        cursor: pointer;
+    }
+
+    .view-option:hover {
+        color: var(--ink);
+    }
+
+    .view-option.is-active {
+        color: var(--ink);
+        font-weight: 600;
+        cursor: default;
+    }
+
+    .view-option.is-active::after {
+        content: "";
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        height: 2px;
+        border-radius: 1px;
+        background: var(--thread);
+    }
+
+    .view-option:focus-visible,
+    .kanban-select:focus-visible,
+    .kanban-search:focus-visible,
+    .kanban-button:focus-visible,
+    .today-button:focus-visible,
+    .rail-item:focus-visible {
+        outline: 2px solid var(--thread);
+        outline-offset: 1px;
+    }
+
+    .kanban-filters {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .kanban-select,
+    .kanban-search,
+    .kanban-button {
+        height: 28px;
+        padding: 0 8px;
+        border: 1px solid var(--hairline);
+        border-radius: 4px;
+        background: var(--card-bg);
+        color: inherit;
+        font-size: 12px;
+    }
+
+    .kanban-select {
+        appearance: none;
+        padding-right: 24px;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23697774' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 8px center;
+        cursor: pointer;
+    }
+
+    .kanban-search {
+        min-width: 168px;
+    }
+
+    .kanban-search::placeholder {
+        color: var(--faint);
+    }
+
+    .kanban-button {
+        cursor: pointer;
+    }
+
+    .kanban-button:hover {
+        border-color: var(--thread);
+    }
+
+    .kanban-button-primary {
+        border-color: var(--thread-strong);
+        background: var(--thread-strong);
+        color: #fff;
+    }
+
+    .kanban-button-primary:hover {
+        border-color: var(--thread-strong);
+        filter: brightness(1.06);
+    }
+
+    /* ── Timeline toolbar ────────────────────────────────────── */
+
+    .timeline-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 28px;
+    }
+
+    .timeline-toolbar-left {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+    }
+
+    .timeline-filter {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        padding: 0 8px;
+        border-radius: 10px;
+        background: var(--thread-soft);
+        color: var(--thread-strong);
+        font-size: 11px;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .timeline-order {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        color: var(--faint);
+        font-size: 11px;
+        white-space: nowrap;
+    }
+
+    .timeline-order svg {
+        color: var(--thread-strong);
+    }
+
+    .timeline-stats {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        color: var(--faint);
+        font-size: 11px;
+        white-space: nowrap;
+    }
+
+    .meta-stat b {
+        color: var(--ink);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .today-button {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 24px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--muted);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+    }
+
+    .today-button:hover {
+        background: var(--thread-soft);
+        color: var(--thread-strong);
+    }
+
+    .today-button svg {
+        color: var(--thread-strong);
+    }
+
+    .timeline-legend {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+        color: var(--muted);
+        font-size: 11px;
+    }
+
+    .legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+    }
+
+    .legend-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--muted);
+    }
+
+    .legend-dot.doing {
+        background: var(--thread);
+    }
+
+    .legend-dot.done {
+        background: var(--done);
+    }
+
+    .legend-dot.cancelled {
+        background: var(--cancelled);
+    }
+
+    .legend-dot.today {
+        background: var(--today);
+        box-shadow: 0 0 0 3px var(--today-soft);
+    }
+
+    /* ── Timeline layout ─────────────────────────────────────── */
+
+    .timeline-layout {
+        display: flex;
+        flex: 1;
+        gap: 16px;
+        min-height: 0;
+    }
+
+    .timeline-canvas {
+        position: relative;
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+        padding: 10px 28px;
+        overflow: hidden;
+        border: 1px solid var(--hairline);
+        border-radius: 12px;
+        background-color: var(--canvas);
+        background-image: radial-gradient(var(--dot-grid) 1px, transparent 1px);
+        background-size: 22px 22px;
+    }
+
+    .timeline-empty {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--faint);
+        font-size: 12px;
+    }
+
+    /* ── Rows of day nodes ───────────────────────────────────── */
+
+    .timeline-row {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        flex: 1;
+        align-items: center;
+        min-height: 0;
+    }
+
+    .timeline-row-inner {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 18px;
+        width: 100%;
+    }
+
+    .timeline-row.is-rtl .timeline-row-inner {
+        flex-direction: row-reverse;
+    }
+
+    .timeline-node {
+        display: flex;
+        flex: 1 1 0;
+        flex-direction: column;
+        align-items: center;
+        min-width: 0;
+        max-width: 244px;
+    }
+
+    .timeline-node.is-stack {
+        padding-bottom: 12px;
+    }
+
+    .node-date {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 16px;
+        color: var(--muted);
+        font-size: 10px;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.04em;
+        white-space: nowrap;
+    }
+
+    .node-date.is-today {
+        color: var(--today);
+        font-weight: 700;
+    }
+
+    .node-date.is-today::before {
+        content: "";
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--today);
+    }
+
+    .node-dot-wrap {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        height: 18px;
+    }
+
+    .node-dot {
+        --dot-color: var(--faint);
+        position: relative;
+        z-index: 3;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--dot-color);
+        box-shadow: 0 0 0 3px var(--canvas);
+    }
+
+    .node-dot.status-todo {
+        --dot-color: #8b9694;
+    }
+
+    .node-dot.status-doing {
+        --dot-color: var(--thread);
+    }
+
+    .node-dot.status-done {
+        --dot-color: var(--done);
+    }
+
+    .node-dot.status-cancelled {
+        --dot-color: var(--cancelled);
+    }
+
+    .node-dot.is-stack {
+        width: 12px;
+        height: 12px;
+        border: 1.5px solid var(--dot-color);
+        background: transparent;
+    }
+
+    .node-dot.is-stack::after {
+        content: "";
+        position: absolute;
+        inset: 2.5px;
+        border-radius: 50%;
+        background: var(--dot-color);
+    }
+
+    .node-dot.is-today {
+        --dot-color: var(--today);
+        box-shadow: 0 0 0 3px var(--canvas), 0 0 0 5px var(--today-soft);
+    }
+
+    .node-stem {
+        width: 1px;
+        height: 12px;
+        background: var(--thread-soft);
+    }
+
+    /* ── Pinned task tags ────────────────────────────────────── */
+
+    .node-card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        width: 100%;
+        height: 84px;
+        padding: 9px 10px 10px;
+        border: 1px solid var(--hairline);
+        border-left: 3px solid var(--p2);
+        border-radius: 6px;
+        background: var(--card-bg);
+        box-shadow: var(--shadow-card);
+        cursor: pointer;
+        transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+    }
+
+    .node-card::before {
+        content: "";
+        position: absolute;
+        top: -5px;
+        left: 50%;
+        z-index: 2;
+        width: 7px;
+        height: 7px;
+        border: 1.5px solid var(--thread);
+        border-radius: 50%;
+        background: var(--card-bg);
+        box-shadow: 0 0 0 2px var(--canvas);
+        transform: translateX(-50%);
+        pointer-events: none;
+    }
+
+    .node-card:hover {
+        filter: brightness(0.99);
+        box-shadow: 0 2px 4px rgba(30, 43, 46, 0.07), 0 14px 30px -18px rgba(30, 43, 46, 0.28);
+    }
+
+    [data-theme="dark"] .node-card:hover {
+        filter: brightness(1.06);
+    }
+
+    .node-card.prio-0 {
+        border-left-color: var(--p0);
+    }
+
+    .node-card.prio-1 {
+        border-left-color: var(--p1);
+    }
+
+    .node-card.prio-2 {
+        border-left-color: var(--p2);
+    }
+
+    .node-card.status-doing {
+        border-color: var(--doing-border);
+        background: var(--doing-bg);
+    }
+
+    .node-card.status-done {
+        border-color: var(--done-border);
+        background: var(--done-bg);
+    }
+
+    .node-card.status-done .card-title {
+        color: var(--done-text);
+        font-weight: 500;
+    }
+
+    .node-card.status-cancelled {
+        border-style: dashed;
+        border-left-style: solid;
+        border-color: var(--cancelled-border);
+        background: var(--cancelled-bg);
+        opacity: 0.72;
+    }
+
+    .node-card.status-cancelled .card-title {
+        color: var(--muted);
+        text-decoration: line-through;
+    }
+
+    .node-card.is-flash {
+        outline: 2px solid var(--today);
+        outline-offset: 2px;
+    }
+
+    .card-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        min-width: 0;
+    }
+
+    .card-title {
+        display: -webkit-box;
+        flex: 1;
+        overflow: hidden;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.35;
+        word-break: break-word;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+    }
+
+    .prio-pill {
+        flex: 0 0 auto;
+        padding: 0 3px;
+        border-radius: 3px;
+        background: rgba(99, 127, 149, 0.13);
+        color: var(--p2);
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 14px;
+    }
+
+    .node-card.prio-0 .prio-pill {
+        background: rgba(194, 75, 62, 0.13);
+        color: var(--p0);
+    }
+
+    .node-card.prio-1 .prio-pill {
+        background: rgba(169, 118, 47, 0.15);
+        color: var(--p1);
+    }
+
+    .card-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: auto;
+        color: var(--muted);
+        font-size: 10px;
+        white-space: nowrap;
+    }
+
+    .status-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .status-label::before {
+        content: "";
+        flex: 0 0 auto;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--muted);
+    }
+
+    .node-card.status-doing .status-label::before {
+        background: var(--thread);
+    }
+
+    .node-card.status-done .status-label::before {
+        background: var(--done);
+    }
+
+    .node-card.status-done .status-label {
+        color: var(--done-text);
+    }
+
+    .node-card.status-cancelled .status-label::before {
+        background: var(--cancelled);
+    }
+
+    .status-check {
+        color: var(--done);
+        font-weight: 700;
+    }
+
+    .progress-text {
+        color: var(--faint);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .card-progress {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        height: 2px;
+        background: var(--thread-soft);
+    }
+
+    .card-progress-fill {
+        display: block;
+        height: 100%;
+        background: var(--thread);
+    }
+
+    .node-card.status-done .card-progress {
+        background: var(--done-soft);
+    }
+
+    .node-card.status-done .card-progress-fill {
+        background: var(--done);
+    }
+
+    /* ── Same-day bundle card ───────────────────────────────── */
+
+    .node-card.day-card {
+        height: auto;
+        min-height: 76px;
+        padding: 8px 10px 9px;
+        border-left: 3px solid var(--thread);
+    }
+
+    .day-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        color: var(--faint);
+        font-size: 9px;
+        line-height: 1.2;
+    }
+
+    .day-card-count {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--thread-strong);
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .day-card-count::before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        border: 1px solid var(--thread);
+        border-radius: 1.5px;
+        box-shadow: 2px -2px 0 -0.5px var(--thread-light);
+    }
+
+    .day-card-hint {
+        color: var(--faint);
+        font-size: 9px;
+        white-space: nowrap;
+    }
+
+    .day-title-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+        margin: 5px 0 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    .day-title-list li {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+        font-size: 11px;
+        line-height: 1.35;
+    }
+
+    .day-title-dot {
+        flex: 0 0 auto;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--muted);
+    }
+
+    .day-title-dot.status-doing {
+        background: var(--thread);
+    }
+
+    .day-title-dot.status-done {
+        background: var(--done);
+    }
+
+    .day-title-dot.status-cancelled {
+        background: var(--cancelled);
+    }
+
+    .day-title-text {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        color: var(--ink);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .day-title-prio {
+        flex: 0 0 auto;
+        padding: 0 2px;
+        border-radius: 2px;
+        background: rgba(99, 127, 149, 0.13);
+        color: var(--p2);
+        font-size: 8px;
+        font-weight: 700;
+        line-height: 12px;
+    }
+
+    .day-title-prio.prio-0 {
+        background: rgba(194, 75, 62, 0.13);
+        color: var(--p0);
+    }
+
+    .day-title-prio.prio-1 {
+        background: rgba(169, 118, 47, 0.15);
+        color: var(--p1);
+    }
+
+    .day-title-more {
+        color: var(--faint);
+        font-size: 9.5px;
+        padding-left: 10px;
+    }
+
+    /* ── Same-day stacks ─────────────────────────────────────── */
+
+    .stack-trigger {
+        position: relative;
+        width: 100%;
+        padding: 0;
+        border: 0;
+        background: none;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .stack-trigger:focus-visible {
+        outline: none;
+    }
+
+    .stack-trigger:focus-visible .node-card {
+        box-shadow: 0 0 0 2px var(--thread), var(--shadow-card);
+    }
+
+    .stack-trigger .node-card {
+        position: relative;
+        z-index: 2;
+    }
+
+    .stack-trigger:hover .node-card,
+    .stack-trigger.is-open .node-card {
+        transform: translateY(-1px);
+    }
+
+    .stack-sheet {
+        position: absolute;
+        inset: 0;
+        border: 1px solid var(--hairline);
+        border-radius: 6px;
+        background: var(--card-bg);
+        pointer-events: none;
+        transition: transform 0.16s ease;
+    }
+
+    .stack-sheet.sheet-1 {
+        z-index: 1;
+        transform: translate(4px, 6px);
+    }
+
+    .stack-sheet.sheet-2 {
+        z-index: 0;
+        transform: translate(8px, 12px);
+    }
+
+    .stack-trigger:hover .stack-sheet.sheet-1 {
+        transform: translate(5px, 8px);
+    }
+
+    .stack-trigger:hover .stack-sheet.sheet-2 {
+        transform: translate(10px, 16px);
+    }
+
+    /* ── The thread ──────────────────────────────────────────── */
+
+    .timeline-spine {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+        pointer-events: none;
+    }
+
+    .spine-glow {
+        fill: none;
+        stroke: var(--thread);
+        stroke-width: 9;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        opacity: 0.07;
+    }
+
+    .spine-line {
+        fill: none;
+        stroke: var(--thread);
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        opacity: 0.75;
+    }
+
+    .spine-terminal {
+        fill: var(--thread);
+        opacity: 0.8;
+    }
+
+    .spine-arrowhead {
+        fill: var(--thread);
+        opacity: 0.85;
+    }
+
+    /* Year nodes on the thread: a hollow ring, larger and quieter than the
+       status dots so it reads as structure, not as a task state. */
+    .spine-year-ring {
+        fill: var(--canvas);
+        stroke: var(--thread-strong);
+        stroke-width: 2.5;
+    }
+
+    .spine-year-label {
+        fill: var(--thread-strong);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        paint-order: stroke;
+        stroke: var(--canvas);
+        stroke-width: 3px;
+    }
+
+    /* ── Same-day expansion layer ────────────────────────────── */
+
+    .stack-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 80;
+        background: var(--backdrop);
+        animation: backdrop-in 0.16s ease both;
+    }
+
+    .stack-popover {
+        position: fixed;
+        z-index: 90;
+        display: flex;
+        flex-direction: column;
+        width: 304px;
+        max-height: min(60vh, 430px);
+        border: 1px solid var(--hairline-strong);
+        border-radius: 10px;
+        background: var(--card-bg);
+        box-shadow: var(--shadow-pop);
+        color: var(--ink);
+        animation: pop-in 0.16s ease-out both;
+    }
+
+    .pop-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 14px 14px 11px 16px;
+        border-bottom: 1px solid var(--hairline);
+    }
+
+    .pop-date {
+        font-family: "Songti SC", "Noto Serif SC", "STSong", "SimSun", Georgia, serif;
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+    }
+
+    .pop-today {
+        display: inline-block;
+        margin-right: 6px;
+        padding: 0 5px;
+        border-radius: 5px;
+        background: var(--today-soft);
+        color: var(--today);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 15px;
+        vertical-align: 2px;
+    }
+
+    .pop-count {
+        margin-top: 2px;
+        color: var(--faint);
+        font-size: 10px;
+    }
+
+    .pop-close {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--muted);
+        font: inherit;
+        font-size: 18px;
+        line-height: 1;
+        cursor: pointer;
+    }
+
+    .pop-close:hover {
+        background: var(--thread-soft);
+        color: var(--ink);
+    }
+
+    .pop-close:focus-visible {
+        outline: 2px solid var(--thread);
+        outline-offset: 1px;
+    }
+
+    .pop-list {
+        position: relative;
+        min-height: 0;
+        padding: 8px 10px 12px;
+        overflow-y: auto;
+    }
+
+    .pop-list::before {
+        content: "";
+        position: absolute;
+        top: 18px;
+        bottom: 20px;
+        left: 27px;
+        width: 1px;
+        background: var(--thread-soft);
+    }
+
+    .pop-task {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 8px;
+        border-radius: 6px;
+        animation: row-in 0.18s ease both;
+        animation-delay: calc(var(--i) * 30ms);
+    }
+
+    .pop-task:hover {
+        background: var(--thread-soft);
+    }
+
+    .pop-task-node {
+        display: flex;
+        flex: 0 0 18px;
+        align-items: center;
+        justify-content: center;
+        height: 18px;
+    }
+
+    .pop-task-node::before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--muted);
+        box-shadow: 0 0 0 3px var(--card-bg);
+    }
+
+    .pop-task-node.status-doing::before {
+        background: var(--thread);
+    }
+
+    .pop-task-node.status-done::before {
+        background: var(--done);
+    }
+
+    .pop-task-node.status-cancelled::before {
+        background: var(--cancelled);
+    }
+
+    .pop-task-body {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .pop-task-title {
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.35;
+    }
+
+    .pop-task-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 7px;
+        margin-top: 3px;
+        color: var(--muted);
+        font-size: 10px;
+    }
+
+    .pop-prio {
+        padding: 0 3px;
+        border-radius: 3px;
+        background: rgba(99, 127, 149, 0.13);
+        color: var(--p2);
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 14px;
+    }
+
+    .pop-prio.prio-0 {
+        background: rgba(194, 75, 62, 0.13);
+        color: var(--p0);
+    }
+
+    .pop-prio.prio-1 {
+        background: rgba(169, 118, 47, 0.15);
+        color: var(--p1);
+    }
+
+    .pop-progress {
+        color: var(--faint);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .pop-arrow {
+        position: absolute;
+        width: 12px;
+        height: 12px;
+        border: 1px solid var(--hairline-strong);
+        background: var(--card-bg);
+        box-shadow: 2px 2px 6px rgba(30, 43, 46, 0.06);
+        transform: rotate(45deg);
+    }
+
+    .stack-popover.is-above .pop-arrow {
+        bottom: -7px;
+        left: var(--arrow-x, 50%);
+        border-top: 0;
+        border-left: 0;
+        transform: translateX(-50%) rotate(45deg);
+    }
+
+    .stack-popover.is-below .pop-arrow {
+        top: -7px;
+        left: var(--arrow-x, 50%);
+        border-right: 0;
+        border-bottom: 0;
+        transform: translateX(-50%) rotate(45deg);
+    }
+
+    @keyframes backdrop-in {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+
+    @keyframes pop-in {
+        from {
+            opacity: 0;
+            transform: scale(0.985);
+        }
+        to {
+            opacity: 1;
+            transform: none;
+        }
+    }
+
+    @keyframes row-in {
+        from {
+            opacity: 0;
+            transform: translateY(3px);
+        }
+        to {
+            opacity: 1;
+            transform: none;
+        }
+    }
+
+    /* ── Year/month index rail ───────────────────────────────── */
+
+    .year-rail {
+        display: flex;
+        flex: 0 0 190px;
+        flex-direction: column;
+        min-height: 0;
+        padding-left: 14px;
+        border-left: 1px solid var(--hairline);
+    }
+
+    .rail-head {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 1px 2px 10px;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+    }
+
+    .rail-total {
+        color: var(--faint);
+        font-size: 10px;
+        font-weight: 400;
+        letter-spacing: 0;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .rail-body {
+        flex: 1;
+        min-height: 0;
+        padding: 2px 0 12px;
+        overflow-y: auto;
+        scrollbar-width: thin;
+    }
+
+    .rail-tree {
+        position: relative;
+    }
+
+    .rail-tree::before {
+        content: "";
+        position: absolute;
+        top: 10px;
+        bottom: 10px;
+        left: 24px;
+        width: 1px;
+        background: linear-gradient(var(--thread), var(--thread-light, var(--thread)) 78%, transparent);
+        opacity: 0.4;
+    }
+
+    .rail-group {
+        position: relative;
+        padding: 2px 0;
+    }
+
+    .rail-item {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        height: 30px;
+        padding: 0 4px 0 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--ink);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .rail-item:hover {
+        background: var(--thread-soft);
+    }
+
+    .rail-item.is-active {
+        background: var(--thread-soft);
+        color: var(--thread-strong);
+    }
+
+    .rail-node {
+        position: relative;
+        display: flex;
+        flex: 0 0 48px;
+        align-items: center;
+        justify-content: center;
+        height: 100%;
+    }
+
+    .rail-node::before {
+        content: "";
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--cancelled);
+        box-shadow: 0 0 0 3px var(--page);
+    }
+
+    .rail-item.year .rail-node::before,
+    .rail-item.all .rail-node::before {
+        width: 9px;
+        height: 9px;
+        border: 1.5px solid var(--p2);
+        background: transparent;
+    }
+
+    .rail-item.is-active .rail-node::before {
+        border-color: var(--thread);
+        background: var(--thread);
+        box-shadow: 0 0 0 3px var(--page), 0 0 0 5px var(--thread-soft);
+    }
+
+    .rail-label {
+        flex: 1;
+        overflow: hidden;
+        font-size: 12px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .rail-item.year .rail-label {
+        font-weight: 600;
+    }
+
+    .rail-item.month {
+        height: 27px;
+    }
+
+    .rail-item.month .rail-label {
+        padding-left: 10px;
+        color: var(--muted);
+        font-size: 11.5px;
+        font-weight: 400;
+    }
+
+    .rail-item.month.is-active .rail-label {
+        color: var(--thread-strong);
+    }
+
+    .rail-group.is-ancestor .rail-item.year .rail-label {
+        color: var(--thread-strong);
+    }
+
+    .rail-count {
+        flex: 0 0 auto;
+        color: var(--faint);
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .rail-month-chip {
+        flex: 0 0 auto;
+        color: var(--today);
+        font-size: 9px;
+        font-weight: 700;
+    }
+
+    /* Demo-only preview controls */
+    .preview-controls {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        z-index: 100;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        padding: 4px;
+        border: 1px solid var(--hairline);
+        border-radius: 999px;
+        background: var(--card-bg);
+        box-shadow: 0 4px 14px rgba(30, 43, 46, 0.10);
+    }
+
+    .preview-label {
+        padding: 0 8px;
+        color: var(--faint);
+        font-size: 11px;
+        white-space: nowrap;
+    }
+
+    .preview-controls button {
+        height: 24px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--muted);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+    }
+
+    .preview-controls button.active {
+        background: var(--thread);
+        color: #fff;
+    }
+
+    @media (max-height: 780px) {
+        .node-card {
+            height: 76px;
+            padding-bottom: 8px;
+        }
+
+        .card-title {
+            -webkit-line-clamp: 1;
+        }
+
+        .timeline-canvas {
+            padding-top: 6px;
+            padding-bottom: 6px;
+        }
+    }
+
+    @media (max-width: 1180px) {
+        .kanban-search {
+            min-width: 130px;
+        }
+
+        .timeline-legend {
+            gap: 8px;
+        }
+
+        .timeline-row-inner {
+            gap: 12px;
+        }
+
+        .year-rail {
+            flex-basis: 172px;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+            animation-duration: 0.001ms !important;
+            animation-delay: 0ms !important;
+            transition-duration: 0.001ms !important;
+        }
+    }
+</style>
+</head>
+<body>
+<div class="kanban-board">
+    <header class="kanban-topbar">
+        <div class="topbar-left">
+            <h1 class="kanban-title">日记任务看板</h1>
+            <span class="title-divider" aria-hidden="true"></span>
+            <nav class="view-switch" aria-label="视图切换">
+                <a class="view-option" href="2026-12-08-done-month-stack.html">看板</a>
+                <span class="view-option is-active" aria-current="page">时间线</span>
+            </nav>
+        </div>
+        <div class="kanban-filters">
+            <select class="kanban-select" aria-label="日期范围">
+                <option>全部</option>
+                <option>今天</option>
+                <option>本周</option>
+                <option>逾期</option>
+            </select>
+            <select class="kanban-select" aria-label="优先级">
+                <option>全部优先级</option>
+                <option>P0 高</option>
+                <option>P1 中</option>
+                <option>P2 低</option>
+            </select>
+            <input class="kanban-search" type="search" placeholder="搜索任务…" aria-label="搜索任务" />
+            <button class="kanban-button" type="button">刷新</button>
+            <button class="kanban-button kanban-button-primary" type="button">新建任务</button>
+        </div>
+    </header>
+
+    <div class="timeline-toolbar">
+        <div class="timeline-toolbar-left">
+            <span class="timeline-filter" id="timeline-filter">全部</span>
+            <span class="timeline-order">
+                <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true">
+                    <path d="M6 2.2v7.2M3.1 6.6 6 9.4l2.9-2.8" fill="none" stroke="currentColor"
+                        stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                最近在前
+            </span>
+            <div class="timeline-stats" id="timeline-stats"></div>
+            <button class="today-button" type="button" id="jump-today">
+                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                    <circle cx="6" cy="6" r="4.4" fill="none" stroke="currentColor" stroke-width="1.2" />
+                    <circle cx="6" cy="6" r="1.5" fill="currentColor" />
+                </svg>
+                今天
+            </button>
+        </div>
+        <div class="timeline-legend">
+            <span class="legend-item"><i class="legend-dot"></i>未开始</span>
+            <span class="legend-item"><i class="legend-dot doing"></i>进行中</span>
+            <span class="legend-item"><i class="legend-dot done"></i>已完成</span>
+            <span class="legend-item"><i class="legend-dot cancelled"></i>已取消</span>
+            <span class="legend-item"><i class="legend-dot today"></i>今天</span>
+        </div>
+    </div>
+
+    <div class="timeline-layout">
+        <main class="timeline-canvas" id="timeline-canvas">
+            <svg class="timeline-spine" id="timeline-spine" aria-hidden="true"></svg>
+        </main>
+        <aside class="year-rail" aria-label="年月筛选">
+            <div class="rail-head">
+                <span>时间索引</span>
+                <span class="rail-total" id="rail-total"></span>
+            </div>
+            <div class="rail-body" id="year-rail-body"></div>
+        </aside>
+    </div>
+</div>
+
+<div class="preview-controls" role="group" aria-label="预览主题">
+    <span class="preview-label">预览</span>
+    <button type="button" data-theme-btn="light" class="active">浅色</button>
+    <button type="button" data-theme-btn="dark">深色</button>
+</div>
+
+<script>
+    const TODAY = "2026-12-08";
+    const PRIORITY_ORDER = { "0": 0, "1": 1, "2": 2 };
+    const STATUS_LABEL = {
+        todo: "未开始",
+        doing: "进行中",
+        done: "已完成",
+        cancelled: "已取消"
+    };
+
+    // Illustrative data. Only the start date is plotted.
+    const TASKS = [
+        { id: "t01", title: "发布 1.0 版本", start: "2026-11-16", end: "2026-11-20", status: "done", priority: "0", progress: 100, logs: 6 },
+        { id: "t02", title: "修复导出乱码问题", start: "2026-11-18", end: "2026-11-21", status: "done", priority: "0", progress: 100, logs: 4 },
+        { id: "t03", title: "更新团队成员权限", start: "2026-11-24", end: "2026-11-26", status: "done", priority: "2", progress: 100, logs: 0 },
+        { id: "t04", title: "测试与研发团队融合", start: "2026-11-25", end: "2026-12-10", status: "doing", priority: "2", progress: 28, logs: 2 },
+        { id: "t05", title: "修复同步冲突", start: "2026-11-28", end: "2026-12-05", status: "done", priority: "0", progress: 100, logs: 3 },
+        { id: "t06", title: "整理季度复盘提纲", start: "2026-11-30", end: "2026-12-03", status: "done", priority: "1", progress: 100, logs: 1 },
+        { id: "t07", title: "完成 v1.1 发布", start: "2026-12-01", end: "2026-12-04", status: "done", priority: "0", progress: 100, logs: 2 },
+        { id: "t08", title: "备份月度数据", start: "2026-12-02", end: "2026-12-02", status: "done", priority: "2", progress: 100, logs: 0 },
+        { id: "t09", title: "银河证券宽途无法启动问题定位", start: "2026-12-05", end: "2026-12-09", status: "doing", priority: "2", progress: 10, logs: 2 },
+        { id: "t10", title: "准备评审材料", start: "2026-12-06", end: "2026-12-08", status: "doing", priority: "1", progress: 45, logs: 2 },
+        { id: "t11", title: "补齐插件市场说明", start: "2026-12-07", end: "2026-12-09", status: "doing", priority: "0", progress: 65, logs: 2 },
+        { id: "t12", title: "参加线下分享会", start: "2026-12-07", end: "2026-12-07", status: "cancelled", priority: "2", progress: 0, logs: 0 },
+        { id: "t13", title: "预约下季度体检", start: "2026-12-08", end: "2026-12-08", status: "todo", priority: "2", progress: 0, logs: 0 },
+        { id: "t14", title: "更新插件使用文档", start: "2026-12-08", end: "2026-12-12", status: "todo", priority: "1", progress: 0, logs: 0 },
+        { id: "t15", title: "旧版迁移方案", start: "2026-12-10", end: "2026-12-11", status: "cancelled", priority: "1", progress: 0, logs: 0 },
+        { id: "t16", title: "准备年度总结素材", start: "2026-12-14", end: "2026-12-18", status: "todo", priority: "1", progress: 0, logs: 0 },
+        { id: "t17", title: "学习 Web Locks", start: "2026-12-14", end: "2026-12-16", status: "todo", priority: "2", progress: 0, logs: 0 },
+        { id: "t18", title: "整理客户反馈清单", start: "2026-12-21", end: "2026-12-24", status: "todo", priority: "1", progress: 0, logs: 0 },
+        { id: "t19", title: "购买团队礼物", start: "2026-12-21", end: "2026-12-21", status: "todo", priority: "2", progress: 0, logs: 0 },
+        { id: "t20", title: "完成年度复盘", start: "2026-12-28", end: "2026-12-31", status: "todo", priority: "0", progress: 0, logs: 0 },
+        { id: "t21", title: "迁移年度数据", start: "2026-12-29", end: "2027-01-04", status: "doing", priority: "1", progress: 30, logs: 1 },
+        { id: "t22", title: "规划下季度目标", start: "2027-01-04", end: "2027-01-08", status: "todo", priority: "1", progress: 0, logs: 0 },
+        { id: "t23", title: "预约年度体检", start: "2027-01-06", end: "2027-01-06", status: "todo", priority: "2", progress: 0, logs: 0 },
+        { id: "t24", title: "归档 2026 年度数据", start: "2027-01-08", end: "2027-01-08", status: "todo", priority: "2", progress: 0, logs: 0 }
+    ];
+
+    let activeFilter = "all";
+    let dayGroupMap = new Map();
+    let currentPopover = null;
+
+    function shortDate(value) {
+        return value.slice(5).replace("-", "/");
+    }
+
+    function monthDayLabel(value) {
+        return `${Number(value.slice(5, 7))}月${Number(value.slice(8, 10))}日`;
+    }
+
+    function compareDayTasks(a, b) {
+        const byPriority = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+        if (byPriority !== 0) {
+            return byPriority;
+        }
+        return a.title.localeCompare(b.title, "zh-CN");
+    }
+
+    function groupTasksByDay(tasks) {
+        const days = new Map();
+        for (const task of tasks) {
+            const list = days.get(task.start);
+            if (list) {
+                list.push(task);
+            } else {
+                days.set(task.start, [task]);
+            }
+        }
+        return [...days.entries()]
+            .sort(([a], [b]) => (a < b ? 1 : -1))
+            .map(([date, list]) => {
+                const sorted = [...list].sort(compareDayTasks);
+                return { date, tasks: sorted, count: sorted.length };
+            });
+    }
+
+    function filterIncludesToday(filter) {
+        return filter === "all" || TODAY.startsWith(filter);
+    }
+
+    function filterLabel(filter) {
+        if (filter === "all") {
+            return "全部";
+        }
+        const parts = filter.split("-");
+        if (parts.length === 1) {
+            return `${parts[0]}年`;
+        }
+        return `${parts[0]}年${Number(parts[1])}月`;
+    }
+
+    function tasksForFilter(filter) {
+        if (filter === "all") {
+            return TASKS;
+        }
+        return TASKS.filter((task) => task.start.startsWith(`${filter}-`));
+    }
+
+    function groupTasksByYear(tasks) {
+        const years = new Map();
+        for (const task of tasks) {
+            const year = task.start.slice(0, 4);
+            const month = task.start.slice(5, 7);
+            let yearGroup = years.get(year);
+            if (!yearGroup) {
+                yearGroup = { year, count: 0, months: new Map() };
+                years.set(year, yearGroup);
+            }
+            yearGroup.count += 1;
+            let monthGroup = yearGroup.months.get(month);
+            if (!monthGroup) {
+                monthGroup = { month, count: 0 };
+                yearGroup.months.set(month, monthGroup);
+            }
+            monthGroup.count += 1;
+        }
+        return [...years.values()]
+            .sort((a, b) => (a.year < b.year ? 1 : -1))
+            .map((group) => ({
+                ...group,
+                months: [...group.months.values()].sort((a, b) => (a.month < b.month ? 1 : -1))
+            }));
+    }
+
+    function buildRows(groups) {
+        if (groups.length === 0) {
+            return [];
+        }
+        const rowCount = Math.min(4, Math.max(1, Math.ceil(groups.length / 5)));
+        const perRow = Math.max(1, Math.min(6, Math.ceil(groups.length / rowCount)));
+        const rows = [];
+        for (let i = 0; i < groups.length; i += perRow) {
+            rows.push(groups.slice(i, i + perRow));
+        }
+        return rows;
+    }
+
+    function cardBody(task) {
+        const check = task.status === "done" ? '<span class="status-check">✓ </span>' : "";
+        const showProgress = task.status === "doing" || task.status === "done" || task.progress > 0;
+        const tooltip = [
+            task.title,
+            `开始：${task.start}`,
+            `状态：${STATUS_LABEL[task.status]} · 优先级：P${task.priority} · 进度：${task.progress}%`,
+            `${task.logs} 条进展`
+        ].join("\n");
+
+        return `
+            <article
+                class="node-card status-${task.status} prio-${task.priority}"
+                title="${tooltip.replace(/"/g, "&quot;")}"
+            >
+                <div class="card-head">
+                    <span class="card-title">${task.title}</span>
+                    <span class="prio-pill">P${task.priority}</span>
+                </div>
+                <div class="card-foot">
+                    <span class="status-label">${check}${STATUS_LABEL[task.status]}</span>
+                    <span class="progress-text">${showProgress ? `${task.progress}%` : ""}</span>
+                </div>
+                ${showProgress ? `
+                <span class="card-progress">
+                    <span class="card-progress-fill" style="width:${task.progress}%"></span>
+                </span>` : ""}
+            </article>
+        `;
+    }
+
+    function dayCardBody(group) {
+        const visible = group.tasks.slice(0, 3);
+        const remaining = group.count - visible.length;
+        const items = visible.map((task) => `
+            <li>
+                <span class="day-title-dot status-${task.status}"></span>
+                <span class="day-title-text" title="${task.title.replace(/"/g, "&quot;")}">${task.title}</span>
+                <span class="day-title-prio prio-${task.priority}">P${task.priority}</span>
+            </li>
+        `).join("");
+        const more = remaining > 0
+            ? `<li class="day-title-more">还有 ${remaining} 项…</li>`
+            : "";
+
+        return `
+            <article class="node-card day-card">
+                <div class="day-card-head">
+                    <span class="day-card-count">同日 ${group.count} 项</span>
+                    <span class="day-card-hint">展开 <span aria-hidden="true">›</span></span>
+                </div>
+                <ul class="day-title-list">${items}${more}</ul>
+            </article>
+        `;
+    }
+
+    function nodeHtml(group, isToday) {
+        const top = group.tasks[0];
+        const isStack = group.count > 1;
+        const dateLabel = isToday ? `今天 · ${shortDate(group.date)}` : shortDate(group.date);
+        const sheets = isStack
+            ? Array.from({ length: Math.min(group.count - 1, 2) }, (_, index) =>
+                `<span class="stack-sheet sheet-${index + 1}"></span>`).join("")
+            : "";
+        const content = isStack
+            ? `<div
+                    class="stack-trigger"
+                    role="button"
+                    tabindex="0"
+                    aria-haspopup="dialog"
+                    aria-expanded="false"
+                    aria-label="展开 ${monthDayLabel(group.date)} 的 ${group.count} 项任务"
+                    data-date="${group.date}"
+                >${sheets}${dayCardBody(group)}</div>`
+            : cardBody(top);
+
+        return `
+            <div class="timeline-node ${isToday ? "is-today" : ""} ${isStack ? "is-stack" : ""}"
+                data-date="${group.date}">
+                <span class="node-date ${isToday ? "is-today" : ""}">${dateLabel}</span>
+                <span class="node-dot-wrap">
+                    <span class="node-dot status-${top.status} ${isStack ? "is-stack" : ""} ${isToday ? "is-today" : ""}"></span>
+                </span>
+                <span class="node-stem"></span>
+                ${content}
+            </div>
+        `;
+    }
+
+    function renderMeta(taskCount, dayCount, rowCount) {
+        document.getElementById("timeline-filter").textContent = filterLabel(activeFilter);
+        document.getElementById("timeline-stats").innerHTML = `
+            <span class="meta-stat"><b>${taskCount}</b> 项</span>
+            <span class="meta-stat"><b>${dayCount}</b> 天</span>
+            <span class="meta-stat"><b>${rowCount}</b> 行</span>
+        `;
+    }
+
+    function renderTimeline() {
+        closePopover(false);
+        const filtered = tasksForFilter(activeFilter);
+        const groups = groupTasksByDay(filtered);
+        dayGroupMap = new Map(groups.map((group) => [group.date, group]));
+        const rows = buildRows(groups);
+
+        const canvas = document.getElementById("timeline-canvas");
+        const svg = '<svg class="timeline-spine" id="timeline-spine" aria-hidden="true"></svg>';
+        const rowsHtml = rows.map((row, rowIndex) => {
+            const ltr = rowIndex % 2 === 0;
+            const nodes = row.map((group) => nodeHtml(
+                group,
+                group.date === TODAY && filterIncludesToday(activeFilter)
+            )).join("");
+            return `
+                <section class="timeline-row ${ltr ? "is-ltr" : "is-rtl"}" data-row="${rowIndex}">
+                    <div class="timeline-row-inner">${nodes}</div>
+                </section>
+            `;
+        }).join("");
+
+        canvas.innerHTML = groups.length === 0
+            ? `${svg}<div class="timeline-empty">该时间段暂无任务</div>`
+            : `${svg}${rowsHtml}`;
+        renderMeta(filtered.length, groups.length, rows.length);
+        updateRailActive();
+        requestAnimationFrame(drawSpine);
+    }
+
+    function renderRail() {
+        const groups = groupTasksByYear(TASKS);
+        const body = document.getElementById("year-rail-body");
+        const groupsHtml = groups.map((group) => `
+            <div class="rail-group" data-year="${group.year}">
+                <button class="rail-item year" type="button" data-filter="${group.year}" aria-pressed="false">
+                    <span class="rail-node"></span>
+                    <span class="rail-label">${group.year}年</span>
+                    <span class="rail-count">${group.count}</span>
+                </button>
+                ${group.months.map((month) => {
+                    const isCurrentMonth = group.year === TODAY.slice(0, 4)
+                        && month.month === TODAY.slice(5, 7);
+                    return `
+                        <button class="rail-item month" type="button" data-filter="${group.year}-${month.month}" aria-pressed="false">
+                            <span class="rail-node"></span>
+                            <span class="rail-label">${Number(month.month)}月</span>
+                            ${isCurrentMonth ? '<span class="rail-month-chip">本月</span>' : ""}
+                            <span class="rail-count">${month.count}</span>
+                        </button>
+                    `;
+                }).join("")}
+            </div>
+        `).join("");
+
+        body.innerHTML = `
+            <div class="rail-tree">
+                <button class="rail-item all" type="button" data-filter="all" aria-pressed="false">
+                    <span class="rail-node"></span>
+                    <span class="rail-label">全部</span>
+                    <span class="rail-count">${TASKS.length}</span>
+                </button>
+                ${groupsHtml}
+            </div>
+        `;
+        document.getElementById("rail-total").textContent = String(TASKS.length);
+        body.querySelectorAll("[data-filter]").forEach((button) => {
+            button.addEventListener("click", () => {
+                if (activeFilter === button.dataset.filter) {
+                    return;
+                }
+                activeFilter = button.dataset.filter;
+                renderTimeline();
+            });
+        });
+        updateRailActive();
+    }
+
+    function updateRailActive() {
+        document.querySelectorAll(".rail-item").forEach((item) => {
+            const active = item.dataset.filter === activeFilter;
+            item.classList.toggle("is-active", active);
+            item.setAttribute("aria-pressed", String(active));
+        });
+        document.querySelectorAll(".rail-group").forEach((group) => {
+            group.classList.toggle(
+                "is-ancestor",
+                activeFilter.startsWith(`${group.dataset.year}-`)
+            );
+        });
+    }
+
+    function drawSpine() {
+        const canvas = document.getElementById("timeline-canvas");
+        const spine = document.getElementById("timeline-spine");
+        const rowElements = Array.from(canvas.querySelectorAll(".timeline-row"));
+        if (rowElements.length === 0 || spine === null) {
+            return;
+        }
+        const canvasRect = canvas.getBoundingClientRect();
+        spine.setAttribute("viewBox", `0 0 ${canvasRect.width} ${canvasRect.height}`);
+        spine.setAttribute("width", String(canvasRect.width));
+        spine.setAttribute("height", String(canvasRect.height));
+
+        const rows = rowElements.map((rowElement, index) => {
+            const dots = Array.from(rowElement.querySelectorAll(".node-dot")).map((dot) => {
+                const rect = dot.getBoundingClientRect();
+                return {
+                    x: rect.left - canvasRect.left + rect.width / 2,
+                    y: rect.top - canvasRect.top + rect.height / 2,
+                    date: dot.closest(".timeline-node")?.dataset.date ?? ""
+                };
+            });
+            return { ltr: index % 2 === 0, dots };
+        }).filter((row) => row.dots.length > 0);
+
+        if (rows.length === 0) {
+            spine.innerHTML = "";
+            return;
+        }
+
+        rows.forEach((row, rowIndex) => {
+            row.dots.forEach((dot) => {
+                dot.rowIndex = rowIndex;
+            });
+        });
+
+        // The thread reads from the future end back to the past. The arrowhead
+        // marks the future end; the terminal dot closes the oldest end.
+        const firstRow = rows[0];
+        const first = firstRow.dots[0];
+        const startDir = firstRow.ltr ? -1 : 1;
+        const startX = first.x + startDir * 30;
+        let path = `M ${startX} ${first.y} L ${first.x} ${first.y}`;
+
+        rows.forEach((row, rowIndex) => {
+            for (let i = 1; i < row.dots.length; i += 1) {
+                path += ` L ${row.dots[i].x} ${row.dots[i].y}`;
+            }
+            if (rowIndex >= rows.length - 1) {
+                return;
+            }
+            const end = row.dots[row.dots.length - 1];
+            const next = rows[rowIndex + 1].dots[0];
+            const edgeX = row.ltr ? canvasRect.width - 20 : 20;
+            const direction = row.ltr ? 1 : -1;
+            const radius = 10;
+            path += ` L ${edgeX - direction * radius} ${end.y}`;
+            path += ` Q ${edgeX} ${end.y} ${edgeX} ${end.y + radius}`;
+            path += ` L ${edgeX} ${next.y - radius}`;
+            path += ` Q ${edgeX} ${next.y} ${edgeX - direction * radius} ${next.y}`;
+            path += ` L ${next.x} ${next.y}`;
+        });
+
+        const lastRow = rows[rows.length - 1];
+        const last = lastRow.dots[lastRow.dots.length - 1];
+        const endX = last.x + (lastRow.ltr ? 1 : -1) * 30;
+        path += ` L ${endX} ${last.y}`;
+
+        // Year nodes: one at the start year, then one wherever the thread
+        // crosses into another year. They sit on the line, not in a card slot.
+        const ordered = rows.flatMap((row) => row.dots);
+        const yearNodes = [];
+        if (ordered.length > 0 && ordered[0].date !== "") {
+            yearNodes.push({
+                x: startX,
+                y: first.y,
+                label: `${ordered[0].date.slice(0, 4)}年`,
+                atStart: true
+            });
+        }
+        for (let i = 1; i < ordered.length; i += 1) {
+            const previous = ordered[i - 1];
+            const current = ordered[i];
+            const previousYear = previous.date.slice(0, 4);
+            const currentYear = current.date.slice(0, 4);
+            if (previousYear === "" || currentYear === "" || previousYear === currentYear) {
+                continue;
+            }
+            const sameRow = previous.rowIndex === current.rowIndex;
+            const row = rows[previous.rowIndex];
+            yearNodes.push({
+                x: sameRow
+                    ? (previous.x + current.x) / 2
+                    : (row.ltr ? canvasRect.width - 20 : 20),
+                y: (previous.y + current.y) / 2,
+                label: `${currentYear}年`,
+                atStart: false
+            });
+        }
+
+        const yearMarkup = yearNodes.map((node) => {
+            // The start-year label sits over the future spur so it doesn't
+            // collide with the first date label.
+            const labelX = node.atStart ? node.x + startDir * 18 : node.x;
+            return `
+            <g class="spine-year">
+                <circle class="spine-year-ring" cx="${node.x}" cy="${node.y}" r="7.5"></circle>
+                <text class="spine-year-label" x="${labelX}" y="${node.y - 12}"
+                    text-anchor="middle">${node.label}</text>
+            </g>
+        `;
+        }).join("");
+
+        // A short spur beyond the future end: the only arrowhead on the thread.
+        const futureArrow = `M ${startX} ${first.y} L ${startX + startDir * 26} ${first.y}`;
+
+        spine.innerHTML = `
+            <defs>
+                <marker id="spine-arrow" viewBox="0 0 8 8" refX="6.5" refY="4"
+                    markerWidth="5" markerHeight="5" orient="auto">
+                    <path class="spine-arrowhead" d="M0 0 L8 4 L0 8 Z"></path>
+                </marker>
+            </defs>
+            <path class="spine-glow" d="${path}"></path>
+            <path class="spine-line" d="${path}"></path>
+            <path class="spine-line spine-future-arrow" d="${futureArrow}"
+                marker-end="url(#spine-arrow)"></path>
+            <circle class="spine-terminal" cx="${endX}" cy="${last.y}" r="3.5"></circle>
+            ${yearMarkup}
+        `;
+    }
+
+    function popoverHtml(group, isToday) {
+        const rows = group.tasks.map((task, index) => {
+            const showProgress = task.status === "doing" || task.status === "done" || task.progress > 0;
+            return `
+                <div class="pop-task" style="--i:${index}">
+                    <span class="pop-task-node status-${task.status}"></span>
+                    <div class="pop-task-body">
+                        <div class="pop-task-title">${task.title}</div>
+                        <div class="pop-task-meta">
+                            <span class="pop-prio prio-${task.priority}">P${task.priority}</span>
+                            <span>${STATUS_LABEL[task.status]}</span>
+                            ${showProgress ? `<span class="pop-progress">${task.progress}%</span>` : ""}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join("");
+
+        return `
+            <header class="pop-head">
+                <div>
+                    <div class="pop-date" id="pop-date">
+                        ${isToday ? '<span class="pop-today">今天</span>' : ""}${monthDayLabel(group.date)}
+                    </div>
+                    <div class="pop-count">${group.count} 项任务</div>
+                </div>
+                <button class="pop-close" type="button" aria-label="关闭任务展开层">×</button>
+            </header>
+            <div class="pop-list">${rows}</div>
+            <span class="pop-arrow"></span>
+        `;
+    }
+
+    function positionPopover() {
+        if (!currentPopover) {
+            return;
+        }
+        const { trigger, pop } = currentPopover;
+        const rect = trigger.getBoundingClientRect();
+        const popRect = pop.getBoundingClientRect();
+        const gap = 14;
+        let placement = "above";
+        let top = rect.top - popRect.height - gap;
+        if (top < 12) {
+            placement = "below";
+            top = rect.bottom + gap;
+        }
+        if (top + popRect.height > window.innerHeight - 12) {
+            top = Math.max(12, window.innerHeight - popRect.height - 12);
+        }
+        let left = rect.left + rect.width / 2 - popRect.width / 2;
+        left = Math.max(12, Math.min(left, window.innerWidth - popRect.width - 12));
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.top = `${Math.round(top)}px`;
+        pop.classList.toggle("is-above", placement === "above");
+        pop.classList.toggle("is-below", placement === "below");
+        const arrowX = rect.left + rect.width / 2 - left;
+        pop.style.setProperty("--arrow-x", `${Math.max(20, Math.min(arrowX, popRect.width - 20))}px`);
+    }
+
+    function openPopover(trigger) {
+        const group = dayGroupMap.get(trigger.dataset.date);
+        if (!group) {
+            return;
+        }
+        const isToday = trigger.closest(".timeline-node.is-today") !== null;
+        closePopover(false);
+
+        const backdrop = document.createElement("div");
+        backdrop.className = "stack-backdrop";
+        backdrop.setAttribute("aria-hidden", "true");
+        backdrop.addEventListener("click", () => closePopover(true));
+
+        const pop = document.createElement("section");
+        pop.className = "stack-popover is-above";
+        pop.setAttribute("role", "dialog");
+        pop.setAttribute("aria-modal", "false");
+        pop.setAttribute("aria-labelledby", "pop-date");
+        pop.innerHTML = popoverHtml(group, isToday);
+        pop.querySelector(".pop-close").addEventListener("click", () => closePopover(true));
+
+        document.body.append(backdrop, pop);
+        trigger.setAttribute("aria-expanded", "true");
+        trigger.classList.add("is-open");
+        currentPopover = { trigger, pop, backdrop };
+
+        requestAnimationFrame(() => {
+            positionPopover();
+            pop.querySelector(".pop-close").focus({ preventScroll: true });
+        });
+    }
+
+    function closePopover(restoreFocus) {
+        if (!currentPopover) {
+            return;
+        }
+        const { trigger, pop, backdrop } = currentPopover;
+        currentPopover = null;
+        pop.remove();
+        backdrop.remove();
+        trigger.setAttribute("aria-expanded", "false");
+        trigger.classList.remove("is-open");
+        if (restoreFocus) {
+            trigger.focus({ preventScroll: true });
+        }
+    }
+
+    function flashToday() {
+        const card = document.querySelector(".timeline-node.is-today .node-card");
+        if (!card) {
+            return;
+        }
+        card.classList.add("is-flash");
+        card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        setTimeout(() => card.classList.remove("is-flash"), 900);
+    }
+
+    function bindInteractions() {
+        document.querySelectorAll("[data-theme-btn]").forEach((button) => {
+            button.addEventListener("click", () => {
+                document.documentElement.dataset.theme = button.dataset.themeBtn;
+                document.querySelectorAll("[data-theme-btn]").forEach((other) => {
+                    other.classList.toggle("active", other === button);
+                });
+            });
+        });
+
+        document.getElementById("jump-today").addEventListener("click", () => {
+            closePopover(false);
+            if (!filterIncludesToday(activeFilter)) {
+                activeFilter = TODAY.slice(0, 7);
+                renderTimeline();
+                requestAnimationFrame(flashToday);
+                return;
+            }
+            flashToday();
+        });
+
+        const canvas = document.getElementById("timeline-canvas");
+        canvas.addEventListener("click", (event) => {
+            if (!(event.target instanceof Element)) {
+                return;
+            }
+            const trigger = event.target.closest(".stack-trigger");
+            if (trigger) {
+                event.preventDefault();
+                openPopover(trigger);
+            }
+        });
+        canvas.addEventListener("keydown", (event) => {
+            if (event.key !== "Enter" && event.key !== " ") {
+                return;
+            }
+            if (!(event.target instanceof Element)) {
+                return;
+            }
+            const trigger = event.target.closest(".stack-trigger");
+            if (trigger) {
+                event.preventDefault();
+                openPopover(trigger);
+            }
+        });
+
+        document.addEventListener("keydown", (event) => {
+            if (event.key === "Escape") {
+                closePopover(true);
+            }
+        });
+
+        window.addEventListener("resize", () => {
+            drawSpine();
+            positionPopover();
+        });
+        if (typeof ResizeObserver !== "undefined") {
+            new ResizeObserver(drawSpine).observe(canvas);
+        }
+    }
+
+    renderRail();
+    renderTimeline();
+    bindInteractions();
+</script>
+</body>
+</html>
