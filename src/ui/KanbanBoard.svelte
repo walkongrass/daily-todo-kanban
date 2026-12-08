@@ -5,6 +5,7 @@
     import { filterTasks, groupTasksByMonth, sortTasks } from "@/model/tasks";
     import type { Priority, Task, TaskFilter, TaskStatus } from "@/model/tasks";
     import TaskCard from "@/ui/TaskCard.svelte";
+    import TimelineView from "@/ui/TimelineView.svelte";
 
     let {
         tasks,
@@ -36,6 +37,8 @@
         onOpenSettings(): void;
     } = $props();
 
+    let view = $state<"board" | "timeline">("board");
+
     const COLUMN_DEFS: ReadonlyArray<{ status: TaskStatus; labelKey: string }> = [
         { status: "todo", labelKey: "columnTodo" },
         { status: "doing", labelKey: "columnDoing" },
@@ -47,11 +50,12 @@
     // doing stay flat: they are the working set and intentionally unbounded.
     const GROUPED_STATUSES: ReadonlySet<TaskStatus> = new Set(["done", "cancelled"]);
 
+    const visibleTasks = $derived(filterTasks(tasks, filter));
+
     const columns = $derived.by(() => {
-        const visible = filterTasks(tasks, filter);
         return COLUMN_DEFS.map((definition) => {
             const columnTasks = sortTasks(
-                visible.filter((task) => task.status === definition.status)
+                visibleTasks.filter((task) => task.status === definition.status)
             );
             const grouped = GROUPED_STATUSES.has(definition.status);
             return {
@@ -235,9 +239,29 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_element_interactions -->
-<div class="kanban-board" onclick={handleBoardClick}>
+<div class="kanban-board">
     <header class="kanban-topbar">
-        <h1 class="kanban-title">{t("topBarTitle")}</h1>
+        <div class="kanban-topbar-left">
+            <h1 class="kanban-title">{t("topBarTitle")}</h1>
+            <nav class="view-switch" aria-label={t("viewSwitch")}>
+                <button
+                    class="view-option"
+                    class:is-active={view === "board"}
+                    type="button"
+                    data-testid="view-board"
+                    aria-current={view === "board" ? "page" : undefined}
+                    onclick={() => (view = "board")}
+                >{t("viewBoard")}</button>
+                <button
+                    class="view-option"
+                    class:is-active={view === "timeline"}
+                    type="button"
+                    data-testid="view-timeline"
+                    aria-current={view === "timeline" ? "page" : undefined}
+                    onclick={() => (view = "timeline")}
+                >{t("viewTimeline")}</button>
+            </nav>
+        </div>
         <div class="kanban-filters">
             <select
                 class="kanban-select"
@@ -320,7 +344,8 @@
         </div>
     {/if}
 
-    <div class="kanban-columns">
+    {#if view === "board"}
+        <div class="kanban-columns" onclick={handleBoardClick}>
         {#each columns as column (column.status)}
             <!-- Card interactions are delegated per column: clicks open the
                  detail, drags start on a card and drops know their target. -->
@@ -421,7 +446,10 @@
                 {/if}
             </section>
         {/each}
-    </div>
+        </div>
+    {:else}
+        <TimelineView tasks={visibleTasks} {filter} onOpenDetail={onOpenDetail} />
+    {/if}
 </div>
 
 <style>

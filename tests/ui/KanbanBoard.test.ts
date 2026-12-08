@@ -29,7 +29,22 @@ setMessages({
     notebookNotConfigured: "请先选择并配置日记笔记本",
     openSettings: "打开设置",
     logs: "进展",
-    monthCurrent: "本月"
+    monthCurrent: "本月",
+    viewSwitch: "切换视图",
+    viewBoard: "看板",
+    viewTimeline: "时间线",
+    timelineRecentFirst: "最近在前",
+    timelineSameDay: "同日 {count} 项",
+    timelineMore: "还有 {count} 项…",
+    timelineExpand: "展开",
+    timelineEmpty: "该时间段暂无任务",
+    timelineItemCount: "{count} 项",
+    timelineDayCount: "{count} 天",
+    timelineRowCount: "{count} 行",
+    timelineIndex: "时间索引",
+    timelineYear: "{year}年",
+    timelineCloseDay: "关闭任务展开层",
+    timelineOpenDay: "展开 {date} 的 {count} 项任务"
 }, "zh-CN");
 
 interface BoardProps {
@@ -689,5 +704,30 @@ describe("KanbanBoard", () => {
         expect(
             getByTestId("month-header-done-2026-11").getAttribute("aria-expanded")
         ).toBe("true");
+    });
+
+    it("switches from the board to the timeline and back", async () => {
+        const { getByTestId, queryByTestId } = render(KanbanBoard, {
+            props: baseProps([task("t1", "todo", "写周报")])
+        });
+        expect(getByTestId("column-todo")).toBeTruthy();
+        await fireEvent.click(getByTestId("view-timeline"));
+        expect(getByTestId("timeline-view")).toBeTruthy();
+        expect(queryByTestId("column-todo")).toBeNull();
+        await fireEvent.click(getByTestId("view-board"));
+        expect(getByTestId("column-todo")).toBeTruthy();
+        expect(queryByTestId("timeline-view")).toBeNull();
+    });
+
+    it("keeps the shared filter when switching views", async () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "todo", "写周报")]),
+                filter: { ...baseProps([]).filter, search: "周报" }
+            }
+        });
+        await fireEvent.click(getByTestId("view-timeline"));
+        expect((getByTestId("filter-search") as HTMLInputElement).value).toBe("周报");
+        expect(getByTestId("timeline-task-t1")).toBeTruthy();
     });
 });

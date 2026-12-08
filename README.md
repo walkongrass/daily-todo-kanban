@@ -20,7 +20,8 @@ Done / Cancelled**. Cards show priority, a description excerpt, a progress
 bar, date range and entry count; drag a card to another column to change
 its status. Done and Cancelled cards are stacked by the month of their
 start date; click a month header to expand or collapse it, with the most
-recent month open by default.
+recent month open by default. The same tab switches to a timeline view
+that plots tasks by start date, with same-day titles and year markers.
 
 ### Task details
 
