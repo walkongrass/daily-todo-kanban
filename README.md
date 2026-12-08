@@ -1,6 +1,6 @@
 # Daily Todo Kanban
 
-**Version V1.1.0** · Requires SiYuan 3.8.3 or later (desktop, including the browser desktop UI)
+**Version V1.2.0** · Requires SiYuan 3.8.3 or later (desktop, including the browser desktop UI)
 
 A SiYuan plugin that gathers the task checkboxes scattered across your daily
 notes into one kanban board. Tasks stay in your documents as native
