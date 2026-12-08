@@ -10,6 +10,7 @@
         type TimelineRowLayout,
         type TimelineSpine
     } from "@/model/timeline";
+    import TimelineDayPopover from "@/ui/TimelineDayPopover.svelte";
 
     let {
         tasks,
@@ -75,6 +76,30 @@
             observer?.disconnect();
         };
     });
+
+    let openDay = $state<TimelineDayGroup | null>(null);
+    let anchor = $state({ left: 0, top: 0, bottom: 0 });
+
+    function openDayFromElement(element: HTMLElement, group: TimelineDayGroup): void {
+        const rect = element.getBoundingClientRect();
+        anchor = {
+            left: rect.left + rect.width / 2,
+            top: rect.top,
+            bottom: rect.bottom
+        };
+        openDay = group;
+    }
+
+    function openDayCard(event: MouseEvent, group: TimelineDayGroup): void {
+        openDayFromElement(event.currentTarget as HTMLElement, group);
+    }
+
+    function handleDayKeydown(event: KeyboardEvent, group: TimelineDayGroup): void {
+        if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openDayFromElement(event.currentTarget as HTMLElement, group);
+        }
+    }
 
     function statusLabel(status: TaskStatus): string {
         return t(`column${status[0].toUpperCase()}${status.slice(1)}`);
@@ -206,6 +231,8 @@
                                             date: dayLabel(group),
                                             count: group.tasks.length
                                         })}
+                                        onclick={(event) => openDayCard(event, group)}
+                                        onkeydown={(event) => handleDayKeydown(event, group)}
                                     >
                                         <span class="day-card-head">
                                             <span class="day-card-count">
@@ -282,6 +309,19 @@
             {/if}
         </main>
     </div>
+
+    {#if openDay}
+        <TimelineDayPopover
+            group={openDay}
+            today={filter.today}
+            {anchor}
+            onClose={() => (openDay = null)}
+            onOpenTask={(taskId) => {
+                openDay = null;
+                onOpenDetail(taskId);
+            }}
+        />
+    {/if}
 </div>
 
 <style>

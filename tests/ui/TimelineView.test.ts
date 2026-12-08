@@ -154,4 +154,19 @@ describe("TimelineView", () => {
         expect(labels).toEqual(["2027年", "2026年"]);
         expect(container.querySelectorAll(".spine-year-ring")).toHaveLength(2);
     });
+
+    it("opens the day popover from a same-day card", async () => {
+        const onOpenDetail = vi.fn();
+        const { getByTestId, getByRole } = render(TimelineView, {
+            props: {
+                tasks: [task("a", "2026-12-07"), task("b", "2026-12-07")],
+                filter,
+                onOpenDetail
+            }
+        });
+        await fireEvent.click(getByTestId("timeline-day-2026-12-07"));
+        expect(getByRole("dialog")).toBeTruthy();
+        await fireEvent.click(getByRole("button", { name: /Task a/ }));
+        expect(onOpenDetail).toHaveBeenCalledWith("a");
+    });
 });
