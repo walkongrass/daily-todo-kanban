@@ -50,6 +50,7 @@
             return;
         }
         const rect = canvasEl.getBoundingClientRect();
+        const scrollTop = canvasEl.scrollTop;
         const layouts: TimelineRowLayout[] = [
             ...canvasEl.querySelectorAll<HTMLElement>(".timeline-row")
         ]
@@ -59,16 +60,16 @@
                     const dotRect = dotEl.getBoundingClientRect();
                     return {
                         x: dotRect.left - rect.left + dotRect.width / 2,
-                        y: dotRect.top - rect.top + dotRect.height / 2,
+                        y: dotRect.top - rect.top + scrollTop + dotRect.height / 2,
                         date:
                             dotEl.closest<HTMLElement>(".timeline-node")?.dataset.date ?? ""
                     };
                 })
             }))
             .filter((row) => row.dots.length > 0);
-        spineWidth = rect.width;
-        spineHeight = rect.height;
-        spine = buildTimelineSpine(layouts, rect.width);
+        spineWidth = canvasEl.clientWidth;
+        spineHeight = canvasEl.scrollHeight;
+        spine = buildTimelineSpine(layouts, spineWidth);
     }
 
     $effect(() => {
@@ -93,16 +94,25 @@
     });
 
     let openDay = $state<TimelineDayGroup | null>(null);
+    let triggerEl = $state<HTMLElement | null>(null);
     let anchor = $state({ left: 0, top: 0, bottom: 0 });
 
     function openDayFromElement(element: HTMLElement, group: TimelineDayGroup): void {
         const rect = element.getBoundingClientRect();
+        triggerEl = element;
         anchor = {
             left: rect.left + rect.width / 2,
             top: rect.top,
             bottom: rect.bottom
         };
         openDay = group;
+    }
+
+    function closeDay(): void {
+        openDay = null;
+        const element = triggerEl;
+        triggerEl = null;
+        element?.focus({ preventScroll: true });
     }
 
     function openDayCard(event: MouseEvent, group: TimelineDayGroup): void {
@@ -119,6 +129,7 @@
     function setPeriod(next: string): void {
         period = next;
         openDay = null;
+        triggerEl = null;
     }
 
     async function jumpToToday(): Promise<void> {
@@ -202,7 +213,8 @@
     </div>
 
     <div class="timeline-layout">
-        <main class="timeline-canvas" bind:this={canvasEl}>
+        <main class="timeline-canvas">
+            <div class="timeline-scroll" bind:this={canvasEl}>
             <svg
                 class="timeline-spine"
                 viewBox={`0 0 ${spineWidth} ${spineHeight}`}
@@ -286,6 +298,10 @@
                                         tabindex="0"
                                         data-testid="timeline-day-{group.date}"
                                         aria-haspopup="dialog"
+                                        aria-expanded={openDay?.date === group.date}
+                                        aria-controls={openDay?.date === group.date
+                                            ? "timeline-day-popover"
+                                            : undefined}
                                         aria-label={tf("timelineOpenDay", {
                                             date: dayLabel(group),
                                             count: group.tasks.length
@@ -366,6 +382,7 @@
             {#if days.length === 0}
                 <div class="timeline-empty">{t("timelineEmpty")}</div>
             {/if}
+            </div>
         </main>
         <aside class="year-rail" aria-label={t("timelineIndex")}>
             <div class="rail-head">
@@ -435,9 +452,10 @@
             group={openDay}
             today={filter.today}
             {anchor}
-            onClose={() => (openDay = null)}
+            onClose={closeDay}
             onOpenTask={(taskId) => {
                 openDay = null;
+                triggerEl = null;
                 onOpenDetail(taskId);
             }}
         />
@@ -615,7 +633,6 @@
         flex-direction: column;
         min-width: 0;
         min-height: 0;
-        padding: 10px 28px;
         overflow: hidden;
         border: 1px solid var(--timeline-hairline);
         border-radius: 12px;
@@ -625,6 +642,15 @@
             transparent 1px
         );
         background-size: 22px 22px;
+    }
+
+    .timeline-scroll {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        padding: 10px 28px;
+        overflow-y: auto;
+        scrollbar-width: thin;
     }
 
     .timeline-empty {
@@ -641,10 +667,9 @@
 
     .timeline-spine {
         position: absolute;
-        inset: 0;
+        top: 0;
+        left: 0;
         z-index: 1;
-        width: 100%;
-        height: 100%;
         overflow: visible;
         pointer-events: none;
     }
@@ -699,9 +724,9 @@
         position: relative;
         z-index: 2;
         display: flex;
-        flex: 1;
+        flex: 0 0 auto;
         align-items: center;
-        min-height: 0;
+        min-height: 170px;
     }
 
     .timeline-row-inner {

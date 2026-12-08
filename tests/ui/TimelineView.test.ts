@@ -213,4 +213,35 @@ describe("TimelineView", () => {
         );
         expect(getByTestId("timeline-filter").textContent).toContain("2026年12月");
     });
+
+    it("wraps long histories in a scrollable timeline layer", () => {
+        const tasks = Array.from({ length: 30 }, (_, index) => {
+            const date = new Date(2026, 10, 1 + index);
+            const iso = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+            return task(`d${index}`, iso);
+        });
+        const { container } = render(TimelineView, {
+            props: { tasks, filter, onOpenDetail: vi.fn() }
+        });
+        expect(container.querySelectorAll(".timeline-row")).toHaveLength(5);
+        expect(container.querySelector(".timeline-scroll")).toBeTruthy();
+        expect(container.querySelector(".timeline-scroll .timeline-spine")).toBeTruthy();
+    });
+
+    it("marks the day trigger expanded and restores focus when the popover closes", async () => {
+        const { getByTestId } = render(TimelineView, {
+            props: {
+                tasks: [task("a", "2026-12-07"), task("b", "2026-12-07")],
+                filter,
+                onOpenDetail: vi.fn()
+            }
+        });
+        const card = getByTestId("timeline-day-2026-12-07");
+        card.focus();
+        await fireEvent.click(card);
+        expect(card.getAttribute("aria-expanded")).toBe("true");
+        await fireEvent.keyDown(document, { key: "Escape" });
+        expect(card.getAttribute("aria-expanded")).toBe("false");
+        expect(document.activeElement).toBe(card);
+    });
 });

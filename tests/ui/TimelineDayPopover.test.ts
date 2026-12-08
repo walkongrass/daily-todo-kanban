@@ -54,6 +54,21 @@ describe("TimelineDayPopover", () => {
         expect(onOpenTask).toHaveBeenCalledWith("a");
     });
 
+    it("names the dialog after the day", () => {
+        const { getByRole } = render(TimelineDayPopover, {
+            props: {
+                group: { date: "2026-12-07", tasks: [task("a", "Alpha")] },
+                today: "2026-12-07",
+                anchor: { left: 200, top: 100, bottom: 140 },
+                onClose: vi.fn(),
+                onOpenTask: vi.fn()
+            }
+        });
+        const dialog = getByRole("dialog");
+        expect(dialog.getAttribute("aria-labelledby")).toBe("timeline-pop-day-date");
+        expect(dialog.textContent).toContain("12月7日");
+    });
+
     it("closes from the close button, the backdrop, and Escape", async () => {
         const onClose = vi.fn();
         const { getByRole, getByTestId } = render(TimelineDayPopover, {

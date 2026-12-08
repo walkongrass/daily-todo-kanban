@@ -62,6 +62,15 @@ describe("buildTimelineRows", () => {
         );
         expect(buildTimelineRows(days).map((row) => row.days.length)).toEqual([4, 3]);
     });
+
+    it("keeps at most six days per row and lets long histories exceed four rows", () => {
+        const days = Array.from({ length: 30 }, (_, index) =>
+            day(`2026-12-${String(30 - index).padStart(2, "0")}`)
+        );
+        const rows = buildTimelineRows(days);
+        expect(rows).toHaveLength(5);
+        expect(rows.every((row) => row.days.length <= 6)).toBe(true);
+    });
 });
 
 describe("groupTasksByYear", () => {
@@ -140,5 +149,27 @@ describe("buildTimelineSpine", () => {
     it("returns null when there are no dots", () => {
         expect(buildTimelineSpine([], 400)).toBeNull();
         expect(buildTimelineSpine([{ ltr: true, dots: [] }], 400)).toBeNull();
+    });
+
+    it("places a year boundary on the edge when the year changes across a row wrap", () => {
+        const spine = buildTimelineSpine(
+            [
+                { ltr: true, dots: [dot(100, 50, "2026-12-31"), dot(200, 50, "2026-12-30")] },
+                { ltr: false, dots: [dot(300, 150, "2025-12-31"), dot(100, 150, "2025-12-30")] }
+            ],
+            400
+        );
+        expect(spine!.yearNodes).toEqual([
+            { x: 70, y: 50, year: "2026", atStart: true, labelX: 52 },
+            { x: 380, y: 100, year: "2025", atStart: false, labelX: 380 }
+        ]);
+    });
+
+    it("omits year nodes when the first dot has no date", () => {
+        const spine = buildTimelineSpine(
+            [{ ltr: true, dots: [dot(100, 50, ""), dot(200, 50, "2026-12-07")] }],
+            400
+        );
+        expect(spine!.yearNodes).toEqual([]);
     });
 });

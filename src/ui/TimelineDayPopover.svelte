@@ -84,15 +84,16 @@
     class="stack-popover"
     class:is-above={placement === "above"}
     class:is-below={placement === "below"}
+    id="timeline-day-popover"
     role="dialog"
     aria-modal="false"
-    aria-label={tf("timelineItemCount", { count: group.tasks.length })}
+    aria-labelledby="timeline-pop-day-date"
     style="left: {left}px; top: {top}px;"
     bind:this={panelEl}
 >
     <header class="pop-head">
         <div>
-            <div class="pop-date">
+            <div class="pop-date" id="timeline-pop-day-date">
                 {#if group.date === today}
                     <span class="pop-today">{t("filterToday")}</span>
                 {/if}
