@@ -1,6 +1,7 @@
 <script lang="ts">
-    import { t } from "@/i18n";
+    import { formatPriorityLabel, t } from "@/i18n";
     import { formatMmDd, isOverdueRange, todayStr } from "@/model/dates";
+    import { settingsStore } from "@/model/settings";
     import type { Task } from "@/model/tasks";
 
     let { task }: { task: Task } = $props();
@@ -9,13 +10,18 @@
     // enough that a stale day across midnight is not a concern here.
     const today = todayStr();
 
-    const overdue = $derived(isOverdueRange(task.start, task.end, today));
+    const overdue = $derived(
+        (task.status === "todo" || task.status === "doing") &&
+            isOverdueRange(task.start, task.end, today)
+    );
     const dateText = $derived(
         task.end === ""
             ? formatMmDd(task.start)
             : `${formatMmDd(task.start)} → ${formatMmDd(task.end)}`
     );
-    const priorityLabel = $derived(t(`priority${task.priority}`, `P${task.priority}`));
+    const priorityText = $derived(
+        formatPriorityLabel(task.priority, $settingsStore.priorityLabels[task.priority])
+    );
 </script>
 
 <div
@@ -26,7 +32,7 @@
     <span class="task-card-priority-bar" aria-hidden="true"></span>
     <div class="task-card-content">
         <div class="task-card-heading">
-            <span class="task-card-priority-label">{priorityLabel}</span>
+            <span class="task-card-priority-label">{priorityText}</span>
             <span class="task-card-title" title={task.title}>{task.title}</span>
         </div>
         {#if task.description}

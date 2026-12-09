@@ -1,6 +1,7 @@
 <script lang="ts">
-    import { t } from "@/i18n";
+    import { formatPriorityLabel, t } from "@/i18n";
     import { compareDates, isDateStr } from "@/model/dates";
+    import { settingsStore } from "@/model/settings";
     import type { CreateTaskInput } from "@/model/taskActions";
     import type { Priority } from "@/model/tasks";
 
@@ -98,9 +99,15 @@
                     value={priority}
                     onchange={handlePriorityChange}
                 >
-                    <option value="0">{t("priority0")}</option>
-                    <option value="1">{t("priority1")}</option>
-                    <option value="2">{t("priority2")}</option>
+                    <option value="0">
+                        {formatPriorityLabel("0", $settingsStore.priorityLabels["0"])}
+                    </option>
+                    <option value="1">
+                        {formatPriorityLabel("1", $settingsStore.priorityLabels["1"])}
+                    </option>
+                    <option value="2">
+                        {formatPriorityLabel("2", $settingsStore.priorityLabels["2"])}
+                    </option>
                 </select>
             </label>
 

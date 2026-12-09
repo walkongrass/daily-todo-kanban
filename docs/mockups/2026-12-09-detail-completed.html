@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>已完成任务详情 · 交互预览</title>
+    <style>
+        :root {
+            --page-bg: #eef1f5;
+            --page-fg: #1c2024;
+            --page-muted: #667085;
+            --page-line: #d8dde4;
+            --accent: #3b82f6;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 0 0 56px;
+            background:
+                radial-gradient(1200px 600px at 15% -10%, rgb(59 130 246 / 10%), transparent 60%),
+                radial-gradient(900px 500px at 95% 0%, rgb(20 184 166 / 8%), transparent 55%),
+                var(--page-bg);
+            color: var(--page-fg);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .page-head {
+            max-width: 1120px;
+            margin: 0 auto;
+            padding: 40px 24px 8px;
+        }
+
+        .eyebrow {
+            margin: 0 0 10px;
+            color: var(--accent);
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: clamp(26px, 3vw, 34px);
+            font-weight: 650;
+            letter-spacing: -0.02em;
+        }
+
+        .subtitle {
+            max-width: 720px;
+            margin: 10px 0 0;
+            color: var(--page-muted);
+            font-size: 14px;
+            line-height: 1.7;
+        }
+
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px;
+            margin-top: 24px;
+        }
+
+        .seg {
+            display: inline-flex;
+            gap: 2px;
+            padding: 3px;
+            border: 1px solid var(--page-line);
+            border-radius: 9px;
+            background: #fff;
+            box-shadow: 0 1px 2px rgb(16 24 40 / 4%);
+        }
+
+        .seg button {
+            padding: 7px 14px;
+            border: 0;
+            border-radius: 6px;
+            background: transparent;
+            color: #475467;
+            font: inherit;
+            font-size: 13px;
+            cursor: pointer;
+            transition: background 120ms ease, color 120ms ease;
+        }
+
+        .seg button:hover {
+            background: #f2f4f7;
+            color: #101828;
+        }
+
+        .seg button.active {
+            background: #1c2024;
+            color: #fff;
+        }
+
+        .hint {
+            margin: 0;
+            color: var(--page-muted);
+            font-size: 12px;
+        }
+
+        .stage {
+            display: flex;
+            align-items: flex-start;
+            gap: 28px;
+            max-width: 1120px;
+            margin: 0 auto;
+            padding: 20px 24px 8px;
+        }
+
+        .theme-col {
+            flex: 1 1 0;
+            min-width: 0;
+        }
+
+        .theme-label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin: 0 0 10px 4px;
+            color: var(--page-muted);
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+        }
+
+        .theme-label::before {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #f5b942;
+            content: "";
+        }
+
+        .theme-col.dark .theme-label::before {
+            background: #4c8ef7;
+        }
+
+        .drawer {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            width: 100%;
+            max-width: 420px;
+            min-height: 712px;
+            margin: 0 auto;
+            padding: 16px;
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            background: var(--bg);
+            color: var(--fg);
+            box-shadow: 0 22px 60px rgb(15 23 42 / 14%);
+        }
+
+        .light .drawer {
+            --bg: #ffffff;
+            --fg: #202124;
+            --muted: #8a8f98;
+            --border: #d8d8d8;
+            --surface: #f5f5f5;
+            --primary: #3b82f6;
+            --danger: #e5534b;
+        }
+
+        .dark .drawer {
+            --bg: #1f2023;
+            --fg: #d7d9dd;
+            --muted: #8d939c;
+            --border: #3d4045;
+            --surface: #2a2c30;
+            --primary: #4c8ef7;
+            --danger: #e5534b;
+            box-shadow: 0 22px 60px rgb(0 0 0 / 45%);
+        }
+
+        .d-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .d-title {
+            margin: 0;
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        .d-close {
+            padding: 2px 8px;
+            border: 0;
+            border-radius: 4px;
+            background: none;
+            color: inherit;
+            font: inherit;
+            font-size: 12px;
+            cursor: pointer;
+            opacity: 0.75;
+        }
+
+        .d-field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            font-size: 12px;
+        }
+
+        .d-field > span {
+            color: var(--fg);
+        }
+
+        .d-row {
+            display: flex;
+            gap: 8px;
+        }
+
+        .d-row .d-field {
+            flex: 1;
+        }
+
+        .d-input,
+        .d-select,
+        .d-textarea {
+            width: 100%;
+            padding: 4px 8px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            background: var(--bg);
+            color: inherit;
+            font: inherit;
+            font-size: 13px;
+        }
+
+        .d-input {
+            height: 28px;
+        }
+
+        .d-select {
+            height: 28px;
+            padding-right: 26px;
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a8f98' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 9px center;
+        }
+
+        .d-textarea {
+            box-sizing: border-box;
+            min-height: 58px;
+            line-height: 1.5;
+            resize: vertical;
+        }
+
+        .d-readonly {
+            padding: 8px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: var(--surface);
+            font-size: 13px;
+            line-height: 1.6;
+            white-space: pre-wrap;
+        }
+
+        .d-empty {
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+        .d-btn {
+            align-self: flex-start;
+            padding: 4px 10px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            background: var(--surface);
+            color: inherit;
+            font: inherit;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .d-btn-primary {
+            border-color: var(--primary);
+            background: var(--primary);
+            color: #fff;
+        }
+
+        .d-btn-danger {
+            border-color: var(--danger);
+            color: var(--danger);
+        }
+
+        .d-progress-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 12px;
+        }
+
+        .d-progress-value {
+            font-variant-numeric: tabular-nums;
+        }
+
+        .d-range {
+            width: 100%;
+            margin: 6px 0 0;
+            accent-color: var(--primary);
+        }
+
+        .d-range:disabled {
+            opacity: 0.45;
+        }
+
+        .d-section-title {
+            margin: 0;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .d-logs {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .d-log-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            margin: 0;
+            padding: 0 0 0 16px;
+            font-size: 12px;
+        }
+
+        .d-log {
+            padding-left: 2px;
+            line-height: 1.55;
+        }
+
+        .d-log::marker {
+            color: var(--muted);
+        }
+
+        .d-auto {
+            display: inline-block;
+            margin-left: 6px;
+            padding: 0 5px;
+            border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+            border-radius: 999px;
+            background: color-mix(in srgb, var(--primary) 12%, transparent);
+            color: var(--primary);
+            font-size: 10px;
+            line-height: 16px;
+            vertical-align: 1px;
+        }
+
+        .d-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: auto;
+            padding-top: 8px;
+            border-top: 1px solid var(--border);
+        }
+
+        .notes {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 14px;
+            max-width: 1120px;
+            margin: 28px auto 0;
+            padding: 0 24px;
+        }
+
+        .note {
+            padding: 16px 18px;
+            border: 1px solid var(--page-line);
+            border-radius: 12px;
+            background: rgb(255 255 255 / 78%);
+            backdrop-filter: blur(6px);
+        }
+
+        .note h3 {
+            margin: 0 0 8px;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .note p {
+            margin: 0;
+            color: var(--page-muted);
+            font-size: 12px;
+            line-height: 1.7;
+        }
+
+        .note code {
+            padding: 1px 5px;
+            border-radius: 4px;
+            background: #eef2f7;
+            color: #344054;
+            font-family: "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+            font-size: 11px;
+        }
+
+        .preview-tag {
+            display: inline-block;
+            margin-left: 4px;
+            padding: 0 5px;
+            border: 1px dashed #b6c2d2;
+            border-radius: 999px;
+            color: #667085;
+            font-size: 10px;
+            line-height: 15px;
+            vertical-align: 1px;
+        }
+
+        .page-foot {
+            max-width: 1120px;
+            margin: 28px auto 0;
+            padding: 0 24px;
+            color: #98a2b3;
+            font-size: 11px;
+        }
+
+        @media (max-width: 940px) {
+            .stage {
+                flex-direction: column;
+            }
+
+            .notes {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header class="page-head">
+        <p class="eyebrow">Daily Todo Kanban · 交互预览</p>
+        <h1>已完成任务详情</h1>
+        <p class="subtitle">
+            已完成 / 已取消任务：描述只读，隐藏「保存描述」；隐藏进展输入框和「添加进展」，历史进展保留。
+            状态或进度变化时，自动追加一条进展动态。
+        </p>
+        <div class="controls">
+            <div class="seg" role="tablist" aria-label="任务状态预览">
+                <button type="button" data-state="done" class="active">已完成</button>
+                <button type="button" data-state="cancelled">已取消</button>
+                <button type="button" data-state="doing">进行中（对照）</button>
+            </div>
+            <p class="hint">切换状态，浅色 / 深色两列同步更新。进行中用于对照现有可编辑形态。</p>
+        </div>
+    </header>
+
+    <main class="stage">
+        <section class="theme-col light">
+            <p class="theme-label">浅色主题</p>
+            <div class="drawer" data-state></div>
+        </section>
+        <section class="theme-col dark">
+            <p class="theme-label">深色主题</p>
+            <div class="drawer" data-state></div>
+        </section>
+    </main>
+
+    <section class="notes">
+        <div class="note">
+            <h3>已完成 / 已取消</h3>
+            <p>
+                描述变为只读展示，无「保存描述」按钮；进展输入框、添加按钮一并隐藏。
+                历史进展与底部操作（打开源日记、解除管理、删除）保持不变。
+            </p>
+        </div>
+        <div class="note">
+            <h3>自动动态</h3>
+            <p>
+                状态变更写入 <code>状态：进行中 → 已完成</code>，进度调整写入
+                <code>进度：40% → 60%</code>。完成 / 重置带动的进度变化只记状态一条。
+                时间戳前缀沿用现有格式。
+            </p>
+        </div>
+        <div class="note">
+            <h3>预览标注</h3>
+            <p>
+                蓝色「自动」小标签只用于本次预览，实际界面不会显示。
+                待确认：已取消是否同样隐藏？文案是否合适？日记里直接勾选 checkbox 暂不记录，能否接受？
+            </p>
+        </div>
+    </section>
+
+    <p class="page-foot">2026-12-09 · 设计预览，尚未改动插件代码</p>
+
+    <script>
+        const STATUS_LABELS = {
+            todo: "未开始",
+            doing: "进行中",
+            done: "已完成",
+            cancelled: "已取消"
+        };
+
+        const PRIORITY_LABELS = {
+            "0": "P0 高",
+            "1": "P1 中",
+            "2": "P2 低"
+        };
+
+        const TASKS = {
+            done: {
+                title: "写周报",
+                description: "汇总本周完成的功能，整理下周计划。",
+                start: "2026-12-05",
+                end: "2026-12-08",
+                status: "done",
+                priority: "1",
+                progress: 100,
+                logs: [
+                    "2026-12-05 10:20 · 开始梳理本周任务",
+                    "2026-12-07 16:40 · 进度：40% → 70%",
+                    "2026-12-08 18:05 · 状态：进行中 → 已完成"
+                ]
+            },
+            cancelled: {
+                title: "整理旧笔记",
+                description: "把 2025 年的会议记录归档到资料库。",
+                start: "2026-12-03",
+                end: "2026-12-06",
+                status: "cancelled",
+                priority: "2",
+                progress: 30,
+                logs: [
+                    "2026-12-03 09:10 · 开始整理",
+                    "2026-12-06 11:25 · 状态：进行中 → 已取消"
+                ]
+            },
+            doing: {
+                title: "评审设计稿",
+                description: "确认新版看板的间距、配色与空状态。",
+                start: "2026-12-09",
+                end: "2026-12-12",
+                status: "doing",
+                priority: "1",
+                progress: 60,
+                logs: [
+                    "2026-12-09 09:30 · 收集反馈",
+                    "2026-12-09 14:05 · 进度：40% → 60%"
+                ]
+            }
+        };
+
+        function isAutoLog(line) {
+            return line.includes("状态：") || line.includes("进度：");
+        }
+
+        function options(map, current) {
+            return Object.keys(map)
+                .map((value) => {
+                    const selected = value === current ? " selected" : "";
+                    return `<option value="${value}"${selected}>${map[value]}</option>`;
+                })
+                .join("");
+        }
+
+        function drawerHtml(task) {
+            const finished = task.status === "done" || task.status === "cancelled";
+            const progress = task.status === "done" ? 100 : task.progress;
+
+            const description = finished
+                ? `<div class="d-readonly">${task.description}</div>`
+                : `<textarea class="d-textarea" rows="3" placeholder="添加描述…">${task.description}</textarea>
+                   <button class="d-btn" type="button">保存描述</button>`;
+
+            const logs = task.logs
+                .map((line) => {
+                    const tag = isAutoLog(line)
+                        ? '<span class="d-auto">自动</span>'
+                        : "";
+                    return `<li class="d-log">${line}${tag}</li>`;
+                })
+                .join("");
+
+            const composer = finished
+                ? ""
+                : `<textarea class="d-textarea" rows="3" placeholder="写点什么…"></textarea>
+                   <button class="d-btn d-btn-primary" type="button">添加进展</button>`;
+
+            return `
+                <header class="d-header">
+                    <h2 class="d-title">任务详情</h2>
+                    <button class="d-close" type="button">关闭</button>
+                </header>
+
+                <label class="d-field">
+                    <span>标题</span>
+                    <input class="d-input" type="text" value="${task.title}">
+                </label>
+
+                <div class="d-field">
+                    <span>描述</span>
+                    ${description}
+                </div>
+
+                <div class="d-row">
+                    <label class="d-field">
+                        <span>开始日期</span>
+                        <input class="d-input" type="date" value="${task.start}">
+                    </label>
+                    <label class="d-field">
+                        <span>结束日期</span>
+                        <input class="d-input" type="date" value="${task.end}">
+                    </label>
+                </div>
+
+                <div class="d-row">
+                    <label class="d-field">
+                        <span>状态</span>
+                        <select class="d-select">${options(STATUS_LABELS, task.status)}</select>
+                    </label>
+                    <label class="d-field">
+                        <span>优先级</span>
+                        <select class="d-select">${options(PRIORITY_LABELS, task.priority)}</select>
+                    </label>
+                </div>
+
+                <div class="d-field">
+                    <div class="d-progress-head">
+                        <span>进度</span>
+                        <span class="d-progress-value">${progress}%</span>
+                    </div>
+                    <input class="d-range" type="range" min="0" max="100" step="1"
+                        value="${progress}"${task.status === "done" ? " disabled" : ""}>
+                </div>
+
+                <section class="d-logs">
+                    <h3 class="d-section-title">进展</h3>
+                    <ol class="d-log-list">${logs}</ol>
+                    ${composer}
+                </section>
+
+                <footer class="d-actions">
+                    <button class="d-btn" type="button">打开源日记</button>
+                    <button class="d-btn" type="button">解除任务管理</button>
+                    <button class="d-btn d-btn-danger" type="button">删除任务</button>
+                </footer>
+            `;
+        }
+
+        const drawers = Array.from(document.querySelectorAll(".drawer"));
+        const buttons = Array.from(document.querySelectorAll(".seg button"));
+
+        function render(stateKey) {
+            const task = TASKS[stateKey];
+            drawers.forEach((drawer) => {
+                drawer.dataset.state = stateKey;
+                drawer.innerHTML = drawerHtml(task);
+            });
+            buttons.forEach((button) => {
+                button.classList.toggle("active", button.dataset.state === stateKey);
+            });
+        }
+
+        buttons.forEach((button) => {
+            button.addEventListener("click", () => render(button.dataset.state));
+        });
+
+        render("done");
+    </script>
+</body>
+</html>

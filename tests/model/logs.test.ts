@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { configureApi } from "@/api";
 import { TaskValidationError } from "@/model/errors";
-import { addLog, formatLogLine, loadLogs } from "@/model/logs";
+import { addAutoLog, addLog, formatLogLine, loadLogs } from "@/model/logs";
 
 interface RecordedCall {
     url: string;
@@ -70,8 +70,33 @@ describe("addLog", () => {
 
         const entry = await addLog("t1", " 完成联调 ", NOW);
 
-        expect(entry).toEqual({ id: "p1", content: LINE, created: "" });
+        expect(entry).toEqual({ id: "p1", content: LINE, created: "", auto: false });
         expect(urls()).toEqual(["/api/block/appendBlock", "/api/attr/setBlockAttrs"]);
+    });
+
+    it("marks an automatic entry separately from a manual one", async () => {
+        fakeKernel({
+            "/api/block/appendBlock": () => appendOk("p2"),
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({
+                    id: "p2",
+                    attrs: {
+                        "custom-todo-log": "1",
+                        "custom-todo-log-auto": "1"
+                    }
+                });
+                return ok(null);
+            }
+        });
+
+        const entry = await addAutoLog("t1", "状态：未开始 → 进行中", NOW);
+
+        expect(entry).toEqual({
+            id: "p2",
+            content: "2026-12-07 14:30 · 状态：未开始 → 进行中",
+            created: "",
+            auto: true
+        });
     });
 
     it("normalizes the text before appending it", async () => {
@@ -110,6 +135,7 @@ describe("loadLogs", () => {
                 expect(stmt).toContain(
                     "b.id IN (SELECT block_id FROM attributes WHERE name='custom-todo-log' AND value='1')"
                 );
+                expect(stmt).toContain("custom-todo-log-auto");
                 expect(stmt).toContain("ORDER BY b.created ASC");
                 // An explicit LIMIT disables the kernel's implicit 64-row cap.
                 expect(stmt).toMatch(/\bLIMIT 1000000\b/);
@@ -117,20 +143,32 @@ describe("loadLogs", () => {
                     {
                         id: "p1",
                         content: "2026-12-07 09:00 · 开始",
-                        created: "20261207090000-aaaaaaa"
+                        created: "20261207090000-aaaaaaa",
+                        auto: null
                     },
                     {
                         id: "p2",
                         content: "2026-12-07 14:30 · 完成联调",
-                        created: "20261207143000-bbbbbbb"
+                        created: "20261207143000-bbbbbbb",
+                        auto: "1"
                     }
                 ]);
             }
         });
 
         await expect(loadLogs("t1")).resolves.toEqual([
-            { id: "p1", content: "2026-12-07 09:00 · 开始", created: "20261207090000-aaaaaaa" },
-            { id: "p2", content: "2026-12-07 14:30 · 完成联调", created: "20261207143000-bbbbbbb" }
+            {
+                id: "p1",
+                content: "2026-12-07 09:00 · 开始",
+                created: "20261207090000-aaaaaaa",
+                auto: false
+            },
+            {
+                id: "p2",
+                content: "2026-12-07 14:30 · 完成联调",
+                created: "20261207143000-bbbbbbb",
+                auto: true
+            }
         ]);
         expect(urls()).toEqual(["/api/query/sql"]);
     });

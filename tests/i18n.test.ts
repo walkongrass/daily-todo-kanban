@@ -5,6 +5,7 @@ import {
     formatMonthDayLabel,
     formatMonthLabel,
     formatMonthShortLabel,
+    formatPriorityLabel,
     setMessages,
     t,
     tf
@@ -86,6 +87,23 @@ describe("tf", () => {
         expect(tf("greet", { name: "Ada" })).toBe("Hi Ada");
         expect(tf("keep", {})).toBe("{missing}");
         expect(tf("absent", {})).toBe("absent");
+    });
+});
+
+describe("formatPriorityLabel", () => {
+    it("prefers a trimmed custom label over the localized default", () => {
+        setMessages({ priority0: "P0 高", priority1: "P1 中", priority2: "P2 低" });
+
+        expect(formatPriorityLabel("0", "  紧急  ")).toBe("紧急");
+        expect(formatPriorityLabel("0", "   ")).toBe("P0 高");
+        expect(formatPriorityLabel("0")).toBe("P0 高");
+    });
+
+    it("uses the compact fallback when no message exists", () => {
+        setMessages({});
+
+        expect(formatPriorityLabel("2", "", "P2")).toBe("P2");
+        expect(formatPriorityLabel("2")).toBe("P2");
     });
 });
 

@@ -1,7 +1,14 @@
 <script lang="ts">
     import { tick } from "svelte";
-    import { formatMonthLabel, formatMonthShortLabel, t, tf } from "@/i18n";
+    import {
+        formatMonthLabel,
+        formatMonthShortLabel,
+        formatPriorityLabel,
+        t,
+        tf
+    } from "@/i18n";
     import { formatMmDd } from "@/model/dates";
+    import { settingsStore } from "@/model/settings";
     import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
     import {
         buildTimelineRows,
@@ -326,7 +333,11 @@
                                                         {item.title}
                                                     </span>
                                                     <span class="day-title-prio prio-{item.priority}">
-                                                        P{item.priority}
+                                                        {formatPriorityLabel(
+                                                            item.priority,
+                                                            $settingsStore.priorityLabels[item.priority],
+                                                            `P${item.priority}`
+                                                        )}
                                                     </span>
                                                 </li>
                                             {/each}
@@ -350,7 +361,13 @@
                                     >
                                         <div class="card-head">
                                             <span class="card-title" title={top.title}>{top.title}</span>
-                                            <span class="prio-pill">P{top.priority}</span>
+                                            <span class="prio-pill">
+                                                {formatPriorityLabel(
+                                                    top.priority,
+                                                    $settingsStore.priorityLabels[top.priority],
+                                                    `P${top.priority}`
+                                                )}
+                                            </span>
                                         </div>
                                         <div class="card-foot">
                                             <span class="status-label">{statusLabel(top.status)}</span>

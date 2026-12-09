@@ -1,6 +1,7 @@
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setMessages } from "@/i18n";
+import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
 import type { Task, TaskFilter } from "@/model/tasks";
 import TimelineView from "@/ui/TimelineView.svelte";
 
@@ -55,7 +56,33 @@ function task(id: string, start: string, overrides: Partial<Task> = {}): Task {
     };
 }
 
+beforeEach(() => {
+    settingsStore.set({
+        ...DEFAULT_SETTINGS,
+        priorityLabels: { ...DEFAULT_SETTINGS.priorityLabels }
+    });
+});
+
 describe("TimelineView", () => {
+    it("renders custom priority names in its badges", () => {
+        settingsStore.set({
+            ...DEFAULT_SETTINGS,
+            priorityLabels: { "0": "紧急", "1": "高", "2": "普通" }
+        });
+        const { getByTestId } = render(TimelineView, {
+            props: {
+                tasks: [
+                    task("a", "2026-12-07", { priority: "0" }),
+                    task("b", "2026-12-07", { priority: "0" })
+                ],
+                filter,
+                onOpenDetail: vi.fn()
+            }
+        });
+
+        expect(getByTestId("timeline-day-2026-12-07").textContent).toContain("紧急");
+    });
+
     it("lists every title in a same-day card", () => {
         const { getByTestId } = render(TimelineView, {
             props: {

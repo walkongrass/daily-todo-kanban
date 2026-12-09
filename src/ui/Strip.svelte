@@ -1,8 +1,9 @@
 <script lang="ts">
     import { untrack } from "svelte";
-    import { t } from "@/i18n";
+    import { formatPriorityLabel, t } from "@/i18n";
     import { formatMmDd } from "@/model/dates";
     import type { DateStr } from "@/model/dates";
+    import { settingsStore } from "@/model/settings";
     import type { Task } from "@/model/tasks";
 
     let {
@@ -41,8 +42,11 @@
             : `${formatMmDd(task.start)} → ${formatMmDd(task.end)}`;
     }
 
-    function priorityLabel(task: Task): string {
-        return t(`priority${task.priority}`, `P${task.priority}`);
+    function priorityText(task: Task): string {
+        return formatPriorityLabel(
+            task.priority,
+            $settingsStore.priorityLabels[task.priority]
+        );
     }
 
     function handleToggleDone(task: Task, event: Event): void {
@@ -87,7 +91,7 @@
                     >{task.title}</button>
                     <span class="todo-strip-dates">{dateRange(task)}</span>
                     <span class="todo-strip-priority priority-{task.priority}">
-                        {priorityLabel(task)}
+                        {priorityText(task)}
                     </span>
                     <span class="todo-strip-progress" data-testid="strip-progress-{task.id}"
                         >{task.progress}%</span

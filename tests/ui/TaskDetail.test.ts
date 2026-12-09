@@ -1,7 +1,8 @@
 import { act, fireEvent, render, waitFor } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setMessages } from "@/i18n";
 import type { LogEntry } from "@/model/logs";
+import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
 import type { Priority, Task, TaskStatus } from "@/model/tasks";
 import TaskDetail from "@/ui/TaskDetail.svelte";
 
@@ -30,6 +31,8 @@ setMessages({
     logPlaceholder: "写点什么…",
     logDisabled: "任务已完成或已取消，不能添加进展",
     addLog: "添加进展",
+    showAllLogs: "展开全部动态（{count}）",
+    showManualLogs: "只看我添加的",
     openSource: "打开源日记",
     detach: "解除任务管理",
     delete: "删除任务"
@@ -102,6 +105,13 @@ function baseProps(overrides: Partial<DetailProps> = {}): DetailProps {
     };
 }
 
+beforeEach(() => {
+    settingsStore.set({
+        ...DEFAULT_SETTINGS,
+        priorityLabels: { ...DEFAULT_SETTINGS.priorityLabels }
+    });
+});
+
 describe("TaskDetail", () => {
     it("renders title, dates, status, priority and the progress timeline", () => {
         const { getByTestId, getAllByTestId, getByText } = render(TaskDetail, {
@@ -117,6 +127,19 @@ describe("TaskDetail", () => {
         expect(getAllByTestId("log-entry")).toHaveLength(2);
         expect(getByText("调研竞品")).toBeTruthy();
         expect(getByText("整理提纲")).toBeTruthy();
+    });
+
+    it("renders custom priority names", () => {
+        settingsStore.set({
+            ...DEFAULT_SETTINGS,
+            priorityLabels: { "0": "紧急", "1": "高", "2": "普通" }
+        });
+        const { getByTestId } = render(TaskDetail, { props: baseProps() });
+        const select = getByTestId("detail-priority") as HTMLSelectElement;
+
+        expect(select.options[0].textContent).toBe("紧急");
+        expect(select.options[1].textContent).toBe("高");
+        expect(select.options[2].textContent).toBe("普通");
     });
 
     it("saves a non-empty title on Enter", async () => {
@@ -198,27 +221,103 @@ describe("TaskDetail", () => {
         expect(onAddLog).not.toHaveBeenCalled();
     });
 
+    it("renders progress entries newest first", () => {
+        const { getAllByTestId } = render(TaskDetail, {
+            props: baseProps({ logs: logEntries() })
+        });
+
+        const entries = getAllByTestId("log-entry").map((entry) => entry.textContent);
+        expect(entries).toEqual(["整理提纲", "调研竞品"]);
+    });
+
+    it("places the progress composer above the progress entries", () => {
+        const { getByTestId, getAllByTestId } = render(TaskDetail, {
+            props: baseProps()
+        });
+        const input = getByTestId("log-input");
+        const firstEntry = getAllByTestId("log-entry")[0];
+
+        expect(
+            input.compareDocumentPosition(firstEntry) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+    });
+
+    it("shows only manual updates by default and expands to all updates", async () => {
+        const logs: LogEntry[] = [
+            { id: "l1", content: "手动一", created: "2026-12-05 11:00", auto: false },
+            { id: "l2", content: "自动一", created: "2026-12-06 09:30", auto: true },
+            { id: "l3", content: "手动二", created: "2026-12-07 10:00", auto: false }
+        ];
+        const { getAllByTestId, getByTestId, queryByText } = render(TaskDetail, {
+            props: baseProps({ logs })
+        });
+
+        expect(getAllByTestId("log-entry").map((entry) => entry.textContent)).toEqual([
+            "手动二",
+            "手动一"
+        ]);
+        expect(queryByText("自动一")).toBeNull();
+
+        await fireEvent.click(getByTestId("toggle-logs-button"));
+
+        expect(getAllByTestId("log-entry").map((entry) => entry.textContent)).toEqual([
+            "手动二",
+            "自动一",
+            "手动一"
+        ]);
+
+        await fireEvent.click(getByTestId("toggle-logs-button"));
+        expect(queryByText("自动一")).toBeNull();
+    });
+
+    it("does not offer the all-updates toggle without automatic updates", () => {
+        const { queryByTestId } = render(TaskDetail, { props: baseProps() });
+
+        expect(queryByTestId("toggle-logs-button")).toBeNull();
+    });
+
     it.each(["done", "cancelled"] as const)(
-        "disables progress input when the task is %s",
+        "hides description save and the progress composer when the task is %s",
         (status) => {
-            const { getByTestId, getByText } = render(TaskDetail, {
-                props: baseProps({ task: task({ status }) })
+            const { queryByTestId, queryByText, getByTestId } = render(TaskDetail, {
+                props: baseProps({
+                    task: task({ status, description: "现有描述" })
+                })
             });
 
-            expect((getByTestId("log-input") as HTMLTextAreaElement).disabled).toBe(true);
-            expect((getByTestId("add-log-button") as HTMLButtonElement).disabled).toBe(true);
-            expect(getByText("任务已完成或已取消，不能添加进展")).toBeTruthy();
+            expect(queryByTestId("detail-description-input")).toBeNull();
+            expect(queryByTestId("save-description-button")).toBeNull();
+            expect(queryByTestId("log-input")).toBeNull();
+            expect(queryByTestId("add-log-button")).toBeNull();
+            expect(queryByText("任务已完成或已取消，不能添加进展")).toBeNull();
+            expect(getByTestId("detail-description-readonly").textContent).toContain(
+                "现有描述"
+            );
         }
     );
 
-    it("keeps the progress input enabled while the task is in progress", () => {
-        const { getByTestId, queryByText } = render(TaskDetail, {
+    it("keeps description and progress editing for an active task", () => {
+        const { getByTestId } = render(TaskDetail, {
             props: baseProps({ task: task({ status: "doing" }) })
         });
 
-        expect((getByTestId("log-input") as HTMLTextAreaElement).disabled).toBe(false);
-        expect((getByTestId("add-log-button") as HTMLButtonElement).disabled).toBe(false);
-        expect(queryByText("任务已完成或已取消，不能添加进展")).toBeNull();
+        expect(getByTestId("detail-description-input")).toBeTruthy();
+        expect(getByTestId("save-description-button")).toBeTruthy();
+        expect(getByTestId("log-input")).toBeTruthy();
+        expect(getByTestId("add-log-button")).toBeTruthy();
+    });
+
+    it("restores description and progress editing when a finished task is reopened", async () => {
+        const { queryByTestId, getByTestId, rerender } = render(TaskDetail, {
+            props: baseProps({ task: task({ status: "done" }) })
+        });
+        expect(queryByTestId("detail-description-input")).toBeNull();
+        expect(queryByTestId("add-log-button")).toBeNull();
+
+        await rerender({ task: task({ status: "doing" }) });
+
+        await waitFor(() => expect(getByTestId("detail-description-input")).toBeTruthy());
+        expect(getByTestId("add-log-button")).toBeTruthy();
     });
 
     it("shows a loading state while logs are loading", () => {

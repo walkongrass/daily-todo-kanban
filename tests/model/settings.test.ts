@@ -26,7 +26,8 @@ const EXPECTED_DEFAULTS: Settings = {
     showCrossDayStrip: true,
     includeDoneInStrip: false,
     autoAdoptDailyNoteTasks: false,
-    defaultPriority: "2"
+    defaultPriority: "2",
+    priorityLabels: { "0": "", "1": "", "2": "" }
 };
 
 interface SavedData {
@@ -101,15 +102,34 @@ describe("normalizeSettings", () => {
                 showCrossDayStrip: false,
                 includeDoneInStrip: true,
                 autoAdoptDailyNoteTasks: true,
-                defaultPriority: "0"
+                defaultPriority: "0",
+                priorityLabels: { "0": "紧急", "1": "高", "2": "普通" }
             })
         ).toEqual({
             dailyNoteNotebook: "nb",
             showCrossDayStrip: false,
             includeDoneInStrip: true,
             autoAdoptDailyNoteTasks: true,
-            defaultPriority: "0"
+            defaultPriority: "0",
+            priorityLabels: { "0": "紧急", "1": "高", "2": "普通" }
         });
+    });
+
+    it("trims custom priority labels and ignores invalid values", () => {
+        expect(
+            normalizeSettings({
+                priorityLabels: { "0": "  紧急  ", "1": 42, "2": "   " }
+            }).priorityLabels
+        ).toEqual({ "0": "紧急", "1": "", "2": "" });
+    });
+
+    it("caps priority labels and drops unknown priority keys", () => {
+        const labels = normalizeSettings({
+            priorityLabels: { "0": "x".repeat(30), "9": "other" }
+        }).priorityLabels;
+
+        expect(labels["0"]).toHaveLength(20);
+        expect(labels).not.toHaveProperty("9");
     });
 
     it.each(["0", "1", "2"] as const)("accepts priority %s", (priority) => {

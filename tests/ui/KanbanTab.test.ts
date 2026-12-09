@@ -27,7 +27,8 @@ vi.mock("@/stores/taskStore", async (importOriginal) => {
 
 vi.mock("@/model/logs", () => ({
     loadLogs: vi.fn(),
-    addLog: vi.fn()
+    addLog: vi.fn(),
+    addAutoLog: vi.fn()
 }));
 
 vi.mock("@/model/taskActions", () => ({
@@ -43,7 +44,7 @@ vi.mock("@/model/taskActions", () => ({
 }));
 
 import { setMessages } from "@/i18n";
-import { loadLogs } from "@/model/logs";
+import { addAutoLog, addLog, loadLogs } from "@/model/logs";
 import { settingsStore, DEFAULT_SETTINGS } from "@/model/settings";
 import { createTask, saveTaskDescription, setTaskProgress, setTaskStatus } from "@/model/taskActions";
 import { loadTasks } from "@/model/tasks";
@@ -91,10 +92,15 @@ setMessages({
     addLog: "添加进展",
     logPlaceholder: "写点什么…",
     logDisabled: "任务已完成或已取消，不能添加进展",
+    autoLogStatus: "状态：{from} → {to}",
+    autoLogProgress: "进度：{from}% → {to}%",
+    showAllLogs: "展开全部动态（{count}）",
+    showManualLogs: "只看我添加的",
     openSource: "打开源日记",
     detach: "解除任务管理",
     delete: "删除任务",
-    updateDescriptionFailed: "更新任务描述失败"
+    updateDescriptionFailed: "更新任务描述失败",
+    addLogFailed: "添加进展失败"
 });
 
 const APP = {} as unknown as App;
@@ -118,8 +124,8 @@ function task(overrides: Partial<Task> = {}): Task {
     };
 }
 
-function log(id: string, content: string): LogEntry {
-    return { id, content, created: "2026-12-07 10:00" };
+function log(id: string, content: string, auto = false): LogEntry {
+    return { id, content, created: "2026-12-07 10:00", auto };
 }
 
 function renderTab() {
@@ -138,6 +144,10 @@ beforeEach(() => {
     taskState.set({ tasks: [], loading: false, error: "" });
     vi.mocked(loadTasks).mockResolvedValue([]);
     vi.mocked(loadLogs).mockResolvedValue([]);
+    vi.mocked(addLog).mockImplementation(async (_taskId, text) => log("manual", text));
+    vi.mocked(addAutoLog).mockImplementation(async (_taskId, text) =>
+        log("auto", text, true)
+    );
 });
 
 describe("KanbanTab", () => {
@@ -327,5 +337,174 @@ describe("KanbanTab", () => {
         expect(ids).not.toContain("t1");
         expect(ids).toContain("t2");
         expect(scheduleRefresh).toHaveBeenCalledWith("nb", 3500);
+    });
+
+    it("writes an automatic status update after a status change", async () => {
+        const base = task({ status: "todo" });
+        const updated = { ...base, status: "doing" as const };
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+        vi.mocked(setTaskStatus).mockResolvedValue(updated);
+
+        const { getByTestId, getByText, queryByText } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-status")).toBeTruthy());
+
+        await fireEvent.change(getByTestId("detail-status"), { target: { value: "doing" } });
+
+        await waitFor(() =>
+            expect(addAutoLog).toHaveBeenCalledWith("t1", "状态：未开始 → 进行中")
+        );
+        expect(addAutoLog).toHaveBeenCalledTimes(1);
+        expect(get(taskState).tasks[0].logCount).toBe(1);
+        expect(queryByText("状态：未开始 → 进行中")).toBeNull();
+        await fireEvent.click(getByTestId("toggle-logs-button"));
+        await waitFor(() => expect(getByText("状态：未开始 → 进行中")).toBeTruthy());
+    });
+
+    it("keeps the status change when the automatic log fails", async () => {
+        const base = task({ status: "todo" });
+        const updated = { ...base, status: "doing" as const };
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+        vi.mocked(setTaskStatus).mockResolvedValue(updated);
+        vi.mocked(addAutoLog).mockRejectedValue(new Error("kernel down"));
+
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-status")).toBeTruthy());
+
+        await fireEvent.change(getByTestId("detail-status"), { target: { value: "doing" } });
+
+        await waitFor(() => expect(get(taskState).tasks[0].status).toBe("doing"));
+        await waitFor(() =>
+            expect(showMessage).toHaveBeenCalledWith(
+                expect.stringContaining("添加进展失败"),
+                5000,
+                "error"
+            )
+        );
+        expect(get(taskState).tasks[0].logCount).toBe(0);
+    });
+
+    it("writes an automatic progress update after a progress change", async () => {
+        const base = task({ progress: 0 });
+        const updated = { ...base, progress: 60 };
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+        vi.mocked(setTaskProgress).mockResolvedValue(updated);
+
+        const { getByTestId, getByText, queryByText } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-progress")).toBeTruthy());
+
+        await fireEvent.change(getByTestId("detail-progress"), { target: { value: "60" } });
+
+        await waitFor(() => expect(addAutoLog).toHaveBeenCalledWith("t1", "进度：0% → 60%"));
+        expect(get(taskState).tasks[0].logCount).toBe(1);
+        expect(queryByText("进度：0% → 60%")).toBeNull();
+        await fireEvent.click(getByTestId("toggle-logs-button"));
+        await waitFor(() => expect(getByText("进度：0% → 60%")).toBeTruthy());
+    });
+
+    it("does not write a progress update when the value did not change", async () => {
+        const base = task({ progress: 40 });
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+        vi.mocked(setTaskProgress).mockResolvedValue(base);
+
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-progress")).toBeTruthy());
+
+        await fireEvent.change(getByTestId("detail-progress"), { target: { value: "40" } });
+
+        await waitFor(() => expect(setTaskProgress).toHaveBeenCalled());
+        expect(addLog).not.toHaveBeenCalled();
+        expect(addAutoLog).not.toHaveBeenCalled();
+    });
+
+    it("keeps an automatic entry when the reloaded timeline lags", async () => {
+        const base = task({ id: "t1", logCount: 1 });
+        const rebuilt = {
+            ...base,
+            id: "t2",
+            status: "done" as const,
+            progress: 100,
+            marker: "x" as const
+        };
+        let resolveReload: (entries: LogEntry[]) => void = () => {};
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+        vi.mocked(setTaskStatus).mockResolvedValue(rebuilt);
+        vi.mocked(loadLogs).mockImplementation((taskId) => {
+            if (taskId === "t1") {
+                return Promise.resolve([log("l1", "旧进展")]);
+            }
+            return new Promise<LogEntry[]>((resolve) => {
+                resolveReload = resolve;
+            });
+        });
+
+        const { getByTestId, getByText } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByText("旧进展")).toBeTruthy());
+
+        await fireEvent.change(getByTestId("detail-status"), { target: { value: "done" } });
+        await waitFor(() =>
+            expect(addAutoLog).toHaveBeenCalledWith("t2", "状态：未开始 → 已完成")
+        );
+
+        // The SQL index has not caught up: the rebuilt task's reload omits the
+        // entry that was just written.
+        resolveReload([log("l1", "旧进展")]);
+
+        await waitFor(() => expect(getByTestId("toggle-logs-button")).toBeTruthy());
+        await fireEvent.click(getByTestId("toggle-logs-button"));
+        await waitFor(() => expect(getByText("状态：未开始 → 已完成")).toBeTruthy());
+    });
+
+    it("keeps automatic entries when a manual add-log reload lags", async () => {
+        const base = task({ status: "todo" });
+        const updated = { ...base, status: "doing" as const };
+        let resolveManualReload: (entries: LogEntry[]) => void = () => {};
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+        vi.mocked(setTaskStatus).mockResolvedValue(updated);
+        vi.mocked(loadLogs)
+            .mockResolvedValueOnce([])
+            .mockImplementationOnce(
+                () =>
+                    new Promise<LogEntry[]>((resolve) => {
+                        resolveManualReload = resolve;
+                    })
+            );
+
+        const { getByTestId, getByText, queryByText } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("log-input")).toBeTruthy());
+
+        await fireEvent.input(getByTestId("log-input"), {
+            target: { value: "手动进展" }
+        });
+        await fireEvent.click(getByTestId("add-log-button"));
+        await waitFor(() => expect(addLog).toHaveBeenCalledWith("t1", "手动进展"));
+        await waitFor(() => expect(getByText("手动进展")).toBeTruthy());
+
+        // The manual reload is still in flight when an automatic entry lands.
+        await fireEvent.change(getByTestId("detail-status"), { target: { value: "doing" } });
+        await waitFor(() =>
+            expect(addAutoLog).toHaveBeenCalledWith("t1", "状态：未开始 → 进行中")
+        );
+        expect(queryByText("状态：未开始 → 进行中")).toBeNull();
+
+        // The lagging reload returns only the old (empty) timeline.
+        resolveManualReload([]);
+
+        // The automatic entry must survive the manual reload's merge.
+        await waitFor(() => expect(getByTestId("toggle-logs-button")).toBeTruthy());
+        await fireEvent.click(getByTestId("toggle-logs-button"));
+        await waitFor(() => expect(getByText("状态：未开始 → 进行中")).toBeTruthy());
+        expect(getByText("手动进展")).toBeTruthy();
     });
 });

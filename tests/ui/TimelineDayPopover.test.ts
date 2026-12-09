@@ -1,6 +1,7 @@
 import { fireEvent, render } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setMessages } from "@/i18n";
+import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
 import type { Task } from "@/model/tasks";
 import TimelineDayPopover from "@/ui/TimelineDayPopover.svelte";
 
@@ -35,7 +36,32 @@ function task(id: string, title: string): Task {
     };
 }
 
+beforeEach(() => {
+    settingsStore.set({
+        ...DEFAULT_SETTINGS,
+        priorityLabels: { ...DEFAULT_SETTINGS.priorityLabels }
+    });
+});
+
 describe("TimelineDayPopover", () => {
+    it("renders custom priority names", () => {
+        settingsStore.set({
+            ...DEFAULT_SETTINGS,
+            priorityLabels: { "0": "紧急", "1": "高", "2": "普通" }
+        });
+        const { getByRole } = render(TimelineDayPopover, {
+            props: {
+                group: { date: "2026-12-07", tasks: [task("a", "Alpha")] },
+                today: "2026-12-07",
+                anchor: { left: 200, top: 100, bottom: 140 },
+                onClose: vi.fn(),
+                onOpenTask: vi.fn()
+            }
+        });
+
+        expect(getByRole("dialog").textContent).toContain("普通");
+    });
+
     it("lists every task and opens one", async () => {
         const onOpenTask = vi.fn();
         const { getByRole, getByText } = render(TimelineDayPopover, {

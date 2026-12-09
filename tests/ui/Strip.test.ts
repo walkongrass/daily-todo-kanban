@@ -1,6 +1,7 @@
 import { fireEvent, render } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setMessages } from "@/i18n";
+import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
 import type { Task } from "@/model/tasks";
 import Strip from "@/ui/Strip.svelte";
 
@@ -68,6 +69,13 @@ function baseProps(overrides: Partial<StripProps> = {}): StripProps {
     };
 }
 
+beforeEach(() => {
+    settingsStore.set({
+        ...DEFAULT_SETTINGS,
+        priorityLabels: { ...DEFAULT_SETTINGS.priorityLabels }
+    });
+});
+
 describe("Strip", () => {
     it("renders the cross-day header with a count", () => {
         const { getByTestId } = render(Strip, { props: baseProps() });
@@ -86,6 +94,17 @@ describe("Strip", () => {
         expect(getByTestId("strip-task-t2").textContent).toContain("准备评审");
         expect(getByTestId("strip-task-t2").textContent).toContain("12-06 → 12-07");
         expect(getByTestId("strip-task-t2").textContent).toContain("P0 高");
+    });
+
+    it("renders custom priority names", () => {
+        settingsStore.set({
+            ...DEFAULT_SETTINGS,
+            priorityLabels: { "0": "紧急", "1": "高", "2": "普通" }
+        });
+        const { getByTestId } = render(Strip, { props: baseProps() });
+
+        expect(getByTestId("strip-task-t1").textContent).toContain("高");
+        expect(getByTestId("strip-task-t2").textContent).toContain("紧急");
     });
 
     it("renders each task's progress percentage", () => {

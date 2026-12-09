@@ -1,4 +1,5 @@
 import { parseDateStr } from "@/model/dates";
+import type { Priority } from "@/model/tasks";
 
 let messages: Record<string, string> = {};
 let locale = "";
@@ -12,6 +13,20 @@ export function setMessages(next: Record<string, string>, nextLocale?: string): 
 
 export function t(key: string, fallback?: string): string {
     return messages[key] ?? fallback ?? key;
+}
+
+/**
+ * Formats a priority level for display: the user's custom name when set,
+ * otherwise the localized default. `fallback` covers compact contexts
+ * (P0 badges) where no localized message is available.
+ */
+export function formatPriorityLabel(
+    priority: Priority,
+    custom?: string,
+    fallback?: string
+): string {
+    const value = custom?.trim() ?? "";
+    return value !== "" ? value : t(`priority${priority}`, fallback ?? `P${priority}`);
 }
 
 function currentLocale(): string {

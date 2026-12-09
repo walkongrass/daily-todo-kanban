@@ -3,9 +3,9 @@
     import { get } from "svelte/store";
     import { confirm, openTab, showMessage } from "siyuan";
     import type { App } from "siyuan";
-    import { t } from "@/i18n";
+    import { t, tf } from "@/i18n";
     import { compareDates, isDateStr, todayStr } from "@/model/dates";
-    import { addLog, loadLogs } from "@/model/logs";
+    import { addAutoLog, addLog, loadLogs } from "@/model/logs";
     import type { LogEntry } from "@/model/logs";
     import { settingsStore } from "@/model/settings";
     import {
@@ -20,7 +20,7 @@
         updateTaskTitle
     } from "@/model/taskActions";
     import type { CreateTaskInput } from "@/model/taskActions";
-    import type { Priority, TaskFilter, TaskStatus } from "@/model/tasks";
+    import type { Priority, Task, TaskFilter, TaskStatus } from "@/model/tasks";
     import {
         applyTask,
         refreshTasks,
@@ -31,6 +31,13 @@
     import CreateTaskDialog from "@/ui/CreateTaskDialog.svelte";
     import KanbanBoard from "@/ui/KanbanBoard.svelte";
     import TaskDetail from "@/ui/TaskDetail.svelte";
+
+    const STATUS_LABEL_KEYS: Record<TaskStatus, string> = {
+        todo: "columnTodo",
+        doing: "columnDoing",
+        done: "columnDone",
+        cancelled: "columnCancelled"
+    };
 
     let { app, onOpenSettings }: { app: App; onOpenSettings: () => void } = $props();
 
@@ -123,6 +130,41 @@
         }
     }
 
+    function autoStatusLogText(from: TaskStatus, to: TaskStatus): string {
+        return tf("autoLogStatus", {
+            from: t(STATUS_LABEL_KEYS[from]),
+            to: t(STATUS_LABEL_KEYS[to])
+        });
+    }
+
+    function autoProgressLogText(from: number, to: number): string {
+        return tf("autoLogProgress", { from, to });
+    }
+
+    /**
+     * Appends an automatic progress entry after a mutation succeeded.
+     *
+     * A failed log write is reported but never rolls back the mutation: the
+     * status/progress change already landed in the document. When the open
+     * drawer shows the affected task its list is updated optimistically; the
+     * lagging SQL index is reconciled later by `loadTaskLogs`.
+     */
+    async function appendAutoLog(task: Task, text: string): Promise<void> {
+        const notebook = settings.dailyNoteNotebook;
+        if (!notebook) {
+            return;
+        }
+        try {
+            const entry = await addAutoLog(task.id, text);
+            applyTask({ ...task, logCount: task.logCount + 1 }, notebook);
+            if (selectedTaskId === task.id) {
+                logs = [...logs, entry];
+            }
+        } catch (err) {
+            showMessage(`${t("addLogFailed")}: ${String(err)}`, 5000, "error");
+        }
+    }
+
     async function handleStatusChange(taskId: string, status: TaskStatus): Promise<void> {
         const notebook = settings.dailyNoteNotebook;
         const task = board.tasks.find((item) => item.id === taskId);
@@ -140,6 +182,7 @@
                 }
             }
             applyTask(updated, notebook);
+            await appendAutoLog(updated, autoStatusLogText(task.status, status));
             scheduleRefresh(notebook, 3500);
         } catch (err) {
             showMessage(`${t("statusChangeFailed", "更新任务状态失败")}: ${String(err)}`, 5000, "error");
@@ -159,11 +202,22 @@
         logsLoading = false;
     }
 
+    /**
+     * Merges a SQL snapshot with local entries the lagging index has not
+     * returned yet (optimistic adds and automatic entries). Local entries
+     * keep their order after the snapshot.
+     */
+    function mergeLogs(entries: LogEntry[], current: LogEntry[]): LogEntry[] {
+        const loadedIds = new Set(entries.map((entry) => entry.id));
+        const pending = current.filter((entry) => !loadedIds.has(entry.id));
+        return pending.length > 0 ? [...entries, ...pending] : entries;
+    }
+
     async function loadTaskLogs(taskId: string): Promise<void> {
         try {
             const entries = await loadLogs(taskId);
             if (selectedTaskId === taskId) {
-                logs = entries;
+                logs = mergeLogs(entries, logs);
             }
         } catch (err) {
             if (selectedTaskId === taskId) {
@@ -252,6 +306,12 @@
         try {
             const updated = await setTaskProgress(task, progress);
             applyTask(updated, notebook);
+            if (updated.progress !== task.progress) {
+                await appendAutoLog(
+                    updated,
+                    autoProgressLogText(task.progress, updated.progress)
+                );
+            }
             scheduleRefresh(notebook, 3500);
         } catch (err) {
             showMessage(
@@ -338,8 +398,7 @@
             // does not include it yet.
             const fresh = await loadLogs(task.id);
             if (selectedTaskId === task.id) {
-                const hasEntry = fresh.some((item) => item.id === entry.id);
-                logs = hasEntry ? fresh : [...fresh, entry];
+                logs = mergeLogs(fresh, logs);
             }
         } catch (err) {
             // The write succeeded; keep the optimistic entry and let the next

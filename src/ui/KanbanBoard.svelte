@@ -1,7 +1,8 @@
 <script lang="ts">
     import { onDestroy } from "svelte";
-    import { formatMonthLabel, t } from "@/i18n";
+    import { formatMonthLabel, formatPriorityLabel, t } from "@/i18n";
     import { compareDates } from "@/model/dates";
+    import { settingsStore } from "@/model/settings";
     import { filterTasks, groupTasksByMonth, sortTasks } from "@/model/tasks";
     import type { Priority, Task, TaskFilter, TaskStatus } from "@/model/tasks";
     import TaskCard from "@/ui/TaskCard.svelte";
@@ -283,9 +284,15 @@
                 onchange={handlePriorityChange}
             >
                 <option value="all">{t("priorityAll")}</option>
-                <option value="0">{t("priority0")}</option>
-                <option value="1">{t("priority1")}</option>
-                <option value="2">{t("priority2")}</option>
+                <option value="0">
+                    {formatPriorityLabel("0", $settingsStore.priorityLabels["0"])}
+                </option>
+                <option value="1">
+                    {formatPriorityLabel("1", $settingsStore.priorityLabels["1"])}
+                </option>
+                <option value="2">
+                    {formatPriorityLabel("2", $settingsStore.priorityLabels["2"])}
+                </option>
             </select>
             <input
                 class="kanban-search"

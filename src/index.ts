@@ -13,14 +13,20 @@ import {
 import "./index.scss";
 import { configureApi, lsNotebooks, sql } from "@/api";
 import type { Notebook } from "@/api";
-import { setMessages, t } from "@/i18n";
+import { formatPriorityLabel, setMessages, t } from "@/i18n";
 import { getDocBox, listNotebooksWithDailyNotes } from "@/model/dailyNote";
 import type { NotebookInfo } from "@/model/dailyNote";
 import { todayStr } from "@/model/dates";
 import { getMonthNoteInfo, monthOfDate, updateMonthNote } from "@/model/monthNote";
 import { parseTaskTitle } from "@/model/tasks";
 import type { Priority } from "@/model/tasks";
-import { DEFAULT_SETTINGS, loadSettings, saveSettings, settingsStore } from "@/model/settings";
+import {
+    DEFAULT_SETTINGS,
+    loadSettings,
+    normalizeSettings,
+    saveSettings,
+    settingsStore
+} from "@/model/settings";
 import type { Settings } from "@/model/settings";
 import { adoptTask, adoptUnmanagedInDoc, setTaskStatus } from "@/model/taskActions";
 import {
@@ -556,7 +562,10 @@ export default class DailyTodoPlugin extends Plugin {
             for (const priority of ["0", "1", "2"] as const) {
                 const option = document.createElement("option");
                 option.value = priority;
-                option.textContent = t(`priority${priority}`);
+                option.textContent = formatPriorityLabel(
+                    priority,
+                    current.priorityLabels[priority]
+                );
                 select.append(option);
             }
             select.value = current.defaultPriority;
@@ -566,9 +575,40 @@ export default class DailyTodoPlugin extends Plugin {
             return select;
         };
 
+        const buildPriorityLabels = (): HTMLElement => {
+            const current = get(settingsStore);
+            draft.priorityLabels = { ...current.priorityLabels };
+            const container = document.createElement("div");
+            container.style.cssText =
+                "display:flex;flex-direction:column;gap:6px;width:240px;max-width:100%;";
+            for (const priority of ["0", "1", "2"] as const) {
+                const row = document.createElement("label");
+                row.style.cssText =
+                    "display:grid;grid-template-columns:max-content minmax(0,1fr);" +
+                    "align-items:center;gap:8px;";
+                const badge = document.createElement("span");
+                badge.textContent = `P${priority}`;
+                badge.style.cssText =
+                    "color:var(--b3-theme-on-surface-light);white-space:nowrap;";
+                const input = document.createElement("input");
+                input.type = "text";
+                input.className = "b3-text-field";
+                input.style.cssText = "width:100%;min-width:0;box-sizing:border-box;";
+                input.maxLength = 20;
+                input.placeholder = t(`priority${priority}`);
+                input.value = current.priorityLabels[priority] ?? "";
+                input.addEventListener("input", () => {
+                    draft.priorityLabels[priority] = input.value;
+                });
+                row.append(badge, input);
+                container.append(row);
+            }
+            return container;
+        };
+
         const setting = new Setting({
             confirmCallback: async () => {
-                const next: Settings = { ...draft };
+                const next: Settings = normalizeSettings(draft);
                 try {
                     await saveSettings(this, next);
                 } catch (error) {
@@ -605,6 +645,11 @@ export default class DailyTodoPlugin extends Plugin {
         setting.addItem({
             title: t("settingsDefaultPriority"),
             createActionElement: buildPrioritySelect
+        });
+        setting.addItem({
+            title: t("settingsPriorityLabels"),
+            description: t("settingsPriorityLabelsDesc"),
+            createActionElement: buildPriorityLabels
         });
 
         this.setting = setting;

@@ -1,6 +1,7 @@
 import { fireEvent, render } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CreateTaskInput } from "@/model/taskActions";
+import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
 import type { Priority } from "@/model/tasks";
 import CreateTaskDialog from "@/ui/CreateTaskDialog.svelte";
 
@@ -23,6 +24,13 @@ function baseProps(overrides: Partial<DialogProps> = {}): DialogProps {
     };
 }
 
+beforeEach(() => {
+    settingsStore.set({
+        ...DEFAULT_SETTINGS,
+        priorityLabels: { ...DEFAULT_SETTINGS.priorityLabels }
+    });
+});
+
 describe("CreateTaskDialog", () => {
     it("renders the form with today's date and the default priority", () => {
         const { getByTestId } = render(CreateTaskDialog, { props: baseProps() });
@@ -33,6 +41,19 @@ describe("CreateTaskDialog", () => {
         expect((getByTestId("end-input") as HTMLInputElement).value).toBe("");
         expect((getByTestId("priority-select") as HTMLSelectElement).value).toBe("2");
         expect(getByTestId("submit-button")).toBeTruthy();
+    });
+
+    it("renders custom priority names", () => {
+        settingsStore.set({
+            ...DEFAULT_SETTINGS,
+            priorityLabels: { "0": "紧急", "1": "高", "2": "普通" }
+        });
+        const { getByTestId } = render(CreateTaskDialog, { props: baseProps() });
+        const select = getByTestId("priority-select") as HTMLSelectElement;
+
+        expect(select.options[0].textContent).toBe("紧急");
+        expect(select.options[1].textContent).toBe("高");
+        expect(select.options[2].textContent).toBe("普通");
     });
 
     it("renders nothing while closed", () => {

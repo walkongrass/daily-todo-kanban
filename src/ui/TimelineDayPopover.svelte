@@ -1,7 +1,8 @@
 <script lang="ts">
     import { onMount } from "svelte";
-    import { formatMonthDayLabel, t, tf } from "@/i18n";
+    import { formatMonthDayLabel, formatPriorityLabel, t, tf } from "@/i18n";
     import type { DateStr } from "@/model/dates";
+    import { settingsStore } from "@/model/settings";
     import type { TaskStatus } from "@/model/tasks";
     import type { TimelineDayGroup } from "@/model/timeline";
 
@@ -116,7 +117,13 @@
                 <span class="pop-task-body">
                     <span class="pop-task-title">{item.title}</span>
                     <span class="pop-task-meta">
-                        <span class="pop-prio prio-{item.priority}">P{item.priority}</span>
+                        <span class="pop-prio prio-{item.priority}">
+                            {formatPriorityLabel(
+                                item.priority,
+                                $settingsStore.priorityLabels[item.priority],
+                                `P${item.priority}`
+                            )}
+                        </span>
                         <span>{statusLabel(item.status)}</span>
                         {#if item.status === "doing" ||
                         item.status === "done" ||

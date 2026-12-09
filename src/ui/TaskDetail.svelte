@@ -1,7 +1,8 @@
 <script lang="ts">
     import { untrack } from "svelte";
-    import { t } from "@/i18n";
+    import { formatPriorityLabel, t, tf } from "@/i18n";
     import type { LogEntry } from "@/model/logs";
+    import { settingsStore } from "@/model/settings";
     import type { Priority, Task, TaskStatus } from "@/model/tasks";
 
     let {
@@ -49,6 +50,7 @@
     let priority = $state(untrack(() => task.priority));
     let progress = $state(untrack(() => task.progress));
     let logText = $state("");
+    let showAllLogs = $state(false);
 
     // The values the latest saves submitted; used to skip duplicate saves and
     // to detect external updates without clobbering an unsaved draft.
@@ -76,6 +78,7 @@
             savedDescription = task.description;
         }
         if (taskChanged) {
+            showAllLogs = false;
             shownTaskId = task.id;
         }
     });
@@ -84,7 +87,15 @@
     // slider reports 100 even if a stale prop still carries another value.
     const shownProgress = $derived(status === "done" ? 100 : progress);
 
-    const logDisabled = $derived(status === "done" || status === "cancelled");
+    // Automatic entries are hidden by default; expanding shows the full
+    // timeline. Progress is stored oldest-first and displayed newest-first.
+    const autoLogCount = $derived(logs.filter((log) => log.auto === true).length);
+    const visibleLogs = $derived(
+        showAllLogs ? logs : logs.filter((log) => log.auto !== true)
+    );
+    const orderedLogs = $derived([...visibleLogs].reverse());
+
+    const finished = $derived(status === "done" || status === "cancelled");
     const priorities: ReadonlyArray<Priority> = ["0", "1", "2"];
     const statuses: ReadonlyArray<{ value: TaskStatus; labelKey: string }> = [
         { value: "todo", labelKey: "columnTodo" },
@@ -171,7 +182,7 @@
 
     function handleAddLog(): void {
         const text = logText.trim();
-        if (text === "" || logDisabled) {
+        if (text === "" || finished) {
             return;
         }
         onAddLog(text);
@@ -207,22 +218,29 @@
 
         <div class="task-detail-field">
             <span>{t("description")}</span>
-            <textarea
-                class="task-detail-description-input"
-                data-testid="detail-description-input"
-                rows="3"
-                placeholder={t("descriptionPlaceholder")}
-                bind:value={description}
-                onblur={saveDescription}
-            ></textarea>
-            <button
-                class="task-detail-button"
-                data-testid="save-description-button"
-                type="button"
-                onclick={saveDescription}
-            >
-                {t("saveDescription")}
-            </button>
+            {#if finished}
+                <div
+                    class="task-detail-description-readonly"
+                    data-testid="detail-description-readonly"
+                >{description}</div>
+            {:else}
+                <textarea
+                    class="task-detail-description-input"
+                    data-testid="detail-description-input"
+                    rows="3"
+                    placeholder={t("descriptionPlaceholder")}
+                    bind:value={description}
+                    onblur={saveDescription}
+                ></textarea>
+                <button
+                    class="task-detail-button"
+                    data-testid="save-description-button"
+                    type="button"
+                    onclick={saveDescription}
+                >
+                    {t("saveDescription")}
+                </button>
+            {/if}
         </div>
     </div>
 
@@ -272,7 +290,9 @@
                 onchange={handlePriorityChange}
             >
                 {#each priorities as value (value)}
-                    <option {value}>{t(`priority${value}`)}</option>
+                    <option {value}>
+                        {formatPriorityLabel(value, $settingsStore.priorityLabels[value])}
+                    </option>
                 {/each}
             </select>
         </label>
@@ -299,37 +319,48 @@
 
     <section class="task-detail-logs">
         <h3 class="task-detail-section-title">{t("logs")}</h3>
+
+        {#if !finished}
+            <textarea
+                class="task-detail-log-input"
+                data-testid="log-input"
+                rows="3"
+                placeholder={t("logPlaceholder")}
+                bind:value={logText}
+            ></textarea>
+            <button
+                class="task-detail-button task-detail-button-primary"
+                data-testid="add-log-button"
+                type="button"
+                onclick={handleAddLog}
+            >
+                {t("addLog")}
+            </button>
+        {/if}
+
+        {#if autoLogCount > 0}
+            <button
+                class="task-log-toggle"
+                data-testid="toggle-logs-button"
+                type="button"
+                onclick={() => (showAllLogs = !showAllLogs)}
+            >
+                {showAllLogs
+                    ? t("showManualLogs", "只看我添加的")
+                    : tf("showAllLogs", { count: autoLogCount })}
+            </button>
+        {/if}
+
         {#if logsLoading}
             <div class="task-detail-status">{t("loading")}</div>
-        {:else if logs.length === 0}
+        {:else if visibleLogs.length === 0}
             <div class="task-detail-empty">{t("noLogs", "暂无进展")}</div>
         {:else}
             <ol class="task-log-list">
-                {#each logs as log (log.id)}
+                {#each orderedLogs as log (log.id)}
                     <li class="task-log-entry" data-testid="log-entry">{log.content}</li>
                 {/each}
             </ol>
-        {/if}
-
-        <textarea
-            class="task-detail-log-input"
-            data-testid="log-input"
-            rows="3"
-            placeholder={t("logPlaceholder")}
-            bind:value={logText}
-            disabled={logDisabled}
-        ></textarea>
-        <button
-            class="task-detail-button task-detail-button-primary"
-            data-testid="add-log-button"
-            type="button"
-            disabled={logDisabled}
-            onclick={handleAddLog}
-        >
-            {t("addLog")}
-        </button>
-        {#if logDisabled}
-            <p class="task-detail-hint">{t("logDisabled")}</p>
         {/if}
     </section>
 
@@ -446,13 +477,44 @@
         flex-direction: column;
         gap: 6px;
         margin: 0;
-        padding: 0 0 0 16px;
+        padding: 0;
         font-size: 12px;
+        list-style: none;
+    }
+
+    .task-log-toggle {
+        align-self: flex-start;
+        padding: 0;
+        border: none;
+        background: none;
+        color: var(--b3-theme-primary, #3b82f6);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+    }
+
+    .task-log-toggle:hover {
+        text-decoration: underline;
     }
 
     .task-log-entry {
         padding-left: 2px;
         line-height: 1.5;
+    }
+
+    .task-detail-description-readonly {
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 58px;
+        padding: 6px 8px;
+        border: 1px solid var(--b3-border-color, #d0d0d0);
+        border-radius: 4px;
+        background: var(--b3-theme-surface, #f5f5f5);
+        color: inherit;
+        font-size: 13px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
     }
 
     .task-detail-log-input,
@@ -493,12 +555,6 @@
     .task-detail-button-danger {
         border-color: #e5534b;
         color: #e5534b;
-    }
-
-    .task-detail-hint {
-        margin: 0;
-        color: var(--b3-theme-on-surface-light, #888);
-        font-size: 12px;
     }
 
     .task-detail-actions {

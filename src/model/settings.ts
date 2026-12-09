@@ -2,12 +2,16 @@ import { writable } from "svelte/store";
 import { listNotebooksWithDailyNotes } from "@/model/dailyNote";
 import type { Priority } from "@/model/tasks";
 
+/** Display names for the three fixed priority levels; empty means default. */
+export type PriorityLabels = Record<Priority, string>;
+
 export interface Settings {
     dailyNoteNotebook: string;
     showCrossDayStrip: boolean;
     includeDoneInStrip: boolean;
     autoAdoptDailyNoteTasks: boolean;
     defaultPriority: Priority;
+    priorityLabels: PriorityLabels;
 }
 
 /**
@@ -21,19 +25,46 @@ export interface PluginLike {
 
 const SETTINGS_FILE = "settings.json";
 
+export const DEFAULT_PRIORITY_LABELS: PriorityLabels = {
+    "0": "",
+    "1": "",
+    "2": ""
+};
+
 export const DEFAULT_SETTINGS: Settings = {
     dailyNoteNotebook: "",
     showCrossDayStrip: true,
     includeDoneInStrip: false,
     autoAdoptDailyNoteTasks: false,
-    defaultPriority: "2"
+    defaultPriority: "2",
+    priorityLabels: { ...DEFAULT_PRIORITY_LABELS }
 };
 
 /** Restores the initial value; loadSettings replaces it with persisted settings. */
-export const settingsStore = writable<Settings>({ ...DEFAULT_SETTINGS });
+export const settingsStore = writable<Settings>({
+    ...DEFAULT_SETTINGS,
+    priorityLabels: { ...DEFAULT_SETTINGS.priorityLabels }
+});
 
 function isPriority(value: unknown): value is Priority {
     return value === "0" || value === "1" || value === "2";
+}
+
+const MAX_PRIORITY_LABEL_LENGTH = 20;
+
+function normalizePriorityLabels(value: unknown): PriorityLabels {
+    const source =
+        value !== null && typeof value === "object" && !Array.isArray(value)
+            ? (value as Record<string, unknown>)
+            : {};
+    const labels: PriorityLabels = { ...DEFAULT_PRIORITY_LABELS };
+    for (const priority of ["0", "1", "2"] as const) {
+        const raw = source[priority];
+        if (typeof raw === "string") {
+            labels[priority] = raw.trim().slice(0, MAX_PRIORITY_LABEL_LENGTH);
+        }
+    }
+    return labels;
 }
 
 function booleanOr(value: unknown, fallback: boolean): boolean {
@@ -72,7 +103,8 @@ export function normalizeSettings(raw: unknown): Settings {
         ),
         defaultPriority: isPriority(source.defaultPriority)
             ? source.defaultPriority
-            : DEFAULT_SETTINGS.defaultPriority
+            : DEFAULT_SETTINGS.defaultPriority,
+        priorityLabels: normalizePriorityLabels(source.priorityLabels)
     };
 }
 

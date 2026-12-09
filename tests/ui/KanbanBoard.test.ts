@@ -2,6 +2,7 @@ import { fireEvent, render } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import KanbanBoard from "@/ui/KanbanBoard.svelte";
 import { setMessages } from "@/i18n";
+import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
 import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
 
 setMessages({
@@ -111,6 +112,10 @@ const OPEN_DELAY_MS = 250;
 
 beforeEach(() => {
     vi.useFakeTimers();
+    settingsStore.set({
+        ...DEFAULT_SETTINGS,
+        priorityLabels: { ...DEFAULT_SETTINGS.priorityLabels }
+    });
 });
 
 afterEach(() => {
@@ -118,6 +123,23 @@ afterEach(() => {
 });
 
 describe("KanbanBoard", () => {
+    it("renders custom priority names in the filter and on cards", () => {
+        settingsStore.set({
+            ...DEFAULT_SETTINGS,
+            priorityLabels: { "0": "紧急", "1": "高", "2": "普通" }
+        });
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([task("t1", "todo", "高优任务", { priority: "0" })])
+        });
+
+        const filter = getByTestId("filter-priority") as HTMLSelectElement;
+        expect(filter.options[0].textContent).toBe("全部优先级");
+        expect(filter.options[1].textContent).toBe("紧急");
+        expect(
+            getByTestId("task-t1").querySelector(".task-card-priority-label")?.textContent
+        ).toBe("紧急");
+    });
+
     it("renders four columns with counts and cards", () => {
         const { getByTestId, getByText } = render(KanbanBoard, {
             props: baseProps([
@@ -545,6 +567,23 @@ describe("KanbanBoard", () => {
             ])
         });
         expect(getByTestId("task-t1").querySelector(".task-card-dates.overdue")).toBeTruthy();
+    });
+
+    it("does not mark dates as overdue for finished tasks", () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([
+                task("t1", "done", "已完成任务", {
+                    start: "2020-01-01",
+                    end: "2020-01-02"
+                }),
+                task("t2", "cancelled", "已取消任务", {
+                    start: "2020-01-01",
+                    end: "2020-01-02"
+                })
+            ])
+        });
+        expect(getByTestId("task-t1").querySelector(".task-card-dates.overdue")).toBeNull();
+        expect(getByTestId("task-t2").querySelector(".task-card-dates.overdue")).toBeNull();
     });
 
     it("does not emit onStatusChange without drag and drop", () => {
