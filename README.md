@@ -1,6 +1,6 @@
 # Daily Todo Kanban
 
-**Version V1.2.1** · Requires SiYuan 3.8.3 or later (desktop, including the browser desktop UI)
+**Version V1.3.0** · Requires SiYuan 3.8.3 or later (desktop, including the browser desktop UI)
 
 A SiYuan plugin that gathers the task checkboxes scattered across your daily
 notes into one kanban board. Tasks stay in your documents as native
@@ -28,9 +28,12 @@ that plots tasks by start date, with same-day titles and year markers.
 ![Task details](images/task-detail.png)
 
 Click a card to open the details: the description sits directly under the
-title and saves automatically on blur. Set start/end dates, status, priority
-and 0–100 progress; read or add updates; open the source daily note; detach
-the task from management; or delete it.
+title and saves automatically on blur (read-only once the task is done or
+cancelled). Set start/end dates, status, priority and 0–100 progress; read
+updates (finished tasks cannot add new ones). Status and progress changes
+append an automatic update; manual updates are shown by default, with a
+toggle to expand all. Open the source daily note; detach the task from
+management; or delete it.
 
 ### Native tasks and the cross-day strip
 
@@ -55,7 +58,8 @@ priority. The task is appended to the daily note of its start date.
 
 - A kanban tab with four columns; drag cards between columns to change status.
 - Tasks live in the daily note of their start date as native task list items.
-- Start/end dates, priority (P0/P1/P2) and timestamped updates.
+- Start/end dates, priority (P0/P1/P2, renameable in settings) and timestamped updates.
+- Automatic updates on status/progress changes; manual updates shown by default with an expand-all toggle.
 - Optional multi-line description, manual 0–100 progress and progress bars.
 - A virtual cross-day strip above daily notes, listing tasks that span the day.
 - Monthly-note aggregation: the parent document above the daily notes (e.g. `/daily note/2026/12`) embeds every daily note of that month; open it with the **Open this month's note** command.
@@ -87,6 +91,7 @@ path configured in its notebook settings.
 | Show completed/cancelled tasks in cross-day task strip | off | Include finished tasks in the strip |
 | Automatically adopt unmanaged task list items in daily notes | off | Turn existing checkboxes into tasks on open |
 | Default priority | P2 | Priority for new and adopted tasks |
+| Priority labels | Default P0 high / P1 medium / P2 low | Rename the three levels; leave blank for defaults |
 
 \* The notebook is auto-detected only when exactly one open notebook has a
 daily-note save path configured; otherwise choose it manually.
@@ -121,7 +126,11 @@ daily-note save path configured; otherwise choose it manually.
   saving an empty value removes the description. Drag the 0–100 slider to set
   progress. Completion is binary: Done sets progress to 100 and disables the
   slider, and moving a task back to To do resets progress to 0. In progress
-  and Cancelled tasks keep the manual value.
+  and Cancelled tasks keep the manual value. Once a task is done or
+  cancelled, the description is read-only and the update composer is hidden.
+  A status change or progress adjustment appends an automatic update
+  (`Status: old → new` / `Progress: old% → new%`). Manual updates are shown
+  by default; expand to see all, newest first.
 - **Early start/completion**: dragging a task whose start date is in the
   future straight to In progress first moves it to today's daily note and
   sets its start date to today (an end date before today is raised to
@@ -149,7 +158,9 @@ daily-note save path configured; otherwise choose it manually.
 - The manual progress value is the `custom-todo-progress` block attribute,
   an integer from 0 to 100; a done task always stores 100.
 - Updates are paragraph child blocks under the task, marked with
-  `custom-todo-log=1` and prefixed with a timestamp.
+  `custom-todo-log=1` and prefixed with a timestamp. Automatic updates also
+  carry `custom-todo-log-auto=1`; the detail view shows manual updates by
+  default and can expand to all.
 - An optional description is a paragraph child block marked
   `custom-todo-desc=1`. It is kept in a single paragraph: blank lines are
   folded, and a line that starts with block-level Markdown (such as a list
