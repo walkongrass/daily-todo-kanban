@@ -6,3 +6,4 @@ package.zip
 *.log
 *.swp
 .claude/settings.local.json
+.superpowers/
