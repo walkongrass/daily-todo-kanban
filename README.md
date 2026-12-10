@@ -1,6 +1,6 @@
 # Daily Todo Kanban
 
-**Version 1.4.2** · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
+**Version 1.5.0** · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
 
 Gathers the native task checkboxes scattered across your daily notes into one
 kanban board. Tasks stay `- [ ]` list items in their daily notes; descriptions
@@ -21,7 +21,7 @@ without the plugin.
 - **Collapsed finished months**: Done and Cancelled are grouped by start month and all collapsed by default; click a month header to expand.
 - **Update ordering**: newest-first / oldest-first in the detail drawer, newest first by default.
 - **Quick create**: the new-task dialog focuses the title; the task is written to the daily note of its start date.
-- **One-click export**: all tasks or a year-month range to one Markdown file, grouped by daily-note date and including status, priority, date, description and updates. Choose the update order and whether automatic updates are included; the system save dialog picks the location.
+- **One-click export**: all tasks or a year-month range as a self-contained zip — the Markdown, a static HTML share page you can double-click, and every referenced image or file under `assets/`. Choose the update order and whether automatic updates are included; missing files are listed inside the zip instead of stopping the export. With no referenced files it stays a single Markdown file.
 - **Cross-day strip**: tasks covering the day appear above the editor; toggling a checkbox writes back to the source note.
 - **Monthly aggregation**: **Open this month's note** embeds every daily note of the month into the parent document.
 - **Filters and search**: today / this week / overdue, priority, title search; Chinese and English UI.
@@ -58,6 +58,7 @@ Native tasks in a daily note and the cross-day strip.
 
 | Version | Date | Highlights |
 | --- | --- | --- |
+| 1.5.0 | 2026-12-10 | Export packages images and file attachments with a shareable HTML page; missing files listed |
 | 1.4.2 | 2026-12-10 | Due-reminder bell on kanban cards, the cross-day strip and timeline cards until the task is opened; reminder state checked immediately when the board opens |
 | 1.4.1 | 2026-12-10 | Description and images separated in task details; card description thumbnails; image-only progress entries; no image cap and separate description/progress counters; minimum input height |
 | 1.4.0 | 2026-12-10 | Images in task descriptions and progress (paste/upload, lightbox, delete with undo); image references in Markdown export |
