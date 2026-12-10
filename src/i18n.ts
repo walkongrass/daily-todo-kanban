@@ -39,6 +39,11 @@ function currentLocale(): string {
     return "zh-CN";
 }
 
+/** The plugin UI locale (normalized), or the browser's when none was set. */
+export function getLocale(): string {
+    return currentLocale();
+}
+
 /**
  * Formats a `YYYY-MM` month key for a group header. The label follows the
  * SiYuan UI language when the plugin passed it to `setMessages`, falling back

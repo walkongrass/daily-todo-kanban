@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { setMessages } from "@/i18n";
 import { buildExportHtml, escapeHtml, renderRichText } from "@/model/exportHtml";
 import type { ExportDoc } from "@/model/export";
 
@@ -49,4 +50,11 @@ it("builds a script-free page with the doc content in order", () => {
     expect(html).toContain('<img src="assets/a.png"');
     expect(html.indexOf("2026-12-07")).toBeLessThan(html.indexOf("&lt;script&gt;"));
     expect(html).toContain("<ul><li>第一项</li></ul>");
+});
+
+it("uses the plugin language for the html lang attribute", () => {
+    setMessages({}, "zh_CN");
+    expect(buildExportHtml(doc)).toContain('<html lang="zh-CN">');
+    setMessages({}, "en_US");
+    expect(buildExportHtml(doc)).toContain('<html lang="en">');
 });

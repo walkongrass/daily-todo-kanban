@@ -115,6 +115,10 @@
     // No plan yet and no failure means the first result is still pending.
     const planPending = $derived(onPlan !== undefined && plan === null && !planError);
     const planBusy = $derived(planLoading || planPending);
+    // Existing files include ones whose size could not be determined.
+    const existingCount = $derived(
+        plan === null ? 0 : Math.max(0, plan.refCount - plan.missingCount)
+    );
 
     const countText = $derived.by(() => {
         if (invalid) {
@@ -444,10 +448,10 @@
                             <span>
                                 {plan.sizeKnown
                                     ? tf("exportPackSummary", {
-                                          files: plan.fileCount,
+                                          files: existingCount,
                                           size: formatBytes(plan.bytes)
                                       })
-                                    : tf("exportPackSummaryPartial", { files: plan.fileCount })}
+                                    : tf("exportPackSummaryPartial", { files: existingCount })}
                             </span>
                             {#if plan.missingCount > 0}
                                 <span class="export-pack-missing">

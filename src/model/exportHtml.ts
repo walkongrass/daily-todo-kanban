@@ -1,4 +1,4 @@
-import { t } from "@/i18n";
+import { getLocale, t } from "@/i18n";
 import type { ExportDoc, ExportTaskView } from "@/model/export";
 import { encodeAssetPath, parseAssetDestination } from "@/model/exportAssets";
 
@@ -126,8 +126,8 @@ const STYLE = [
 ].join("");
 
 function pageLang(): string {
-    const lang = typeof navigator !== "undefined" ? navigator.language : "";
-    return lang.toLowerCase().startsWith("zh") ? "zh-CN" : "en";
+    // The share page follows the plugin UI language, not the browser's.
+    return getLocale().toLowerCase().startsWith("zh") ? "zh-CN" : "en";
 }
 
 function renderTaskArticle(view: ExportTaskView): string {

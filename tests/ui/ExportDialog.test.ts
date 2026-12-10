@@ -284,6 +284,14 @@ it("shows a calculating size instead of a full number when sizes are unknown", a
     expect(queryByText(/约 /)).toBeNull();
 });
 
+it("counts unknown-size files as existing in the partial summary", async () => {
+    const onPlan = vi.fn().mockResolvedValue({
+        refCount: 3, fileCount: 1, missingCount: 1, bytes: 1234, sizeKnown: false
+    });
+    const { getByText } = render(ExportDialog, { props: baseProps({ onPlan } as any) });
+    await waitFor(() => expect(getByText("2 个文件 · 大小计算中")).toBeTruthy());
+});
+
 it("keeps the old md behavior without onPlan", () => {
     const { getByTestId } = render(ExportDialog, { props: baseProps() });
     expect(getByTestId("export-filename").textContent).toBe("日记任务导出-2026-12-10.md");
