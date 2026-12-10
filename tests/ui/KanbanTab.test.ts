@@ -1,6 +1,7 @@
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import { get } from "svelte/store";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { tick } from "svelte";
 import { todayStr } from "@/model/dates";
 import type { LogEntry } from "@/model/logs";
 import type { Task } from "@/model/tasks";
@@ -29,7 +30,8 @@ vi.mock("@/model/logs", () => ({
     loadLogs: vi.fn(),
     loadLogsForTasks: vi.fn(),
     addLog: vi.fn(),
-    addAutoLog: vi.fn()
+    addAutoLog: vi.fn(),
+    appendLogImages: vi.fn()
 }));
 
 vi.mock("@/ui/saveFile", () => ({
@@ -48,10 +50,12 @@ vi.mock("@/model/taskActions", () => ({
     updateTaskTitle: vi.fn()
 }));
 
+import { configureAssetUpload } from "@/api";
 import { setMessages } from "@/i18n";
 import {
     addAutoLog,
     addLog,
+    appendLogImages,
     loadLogs,
     loadLogsForTasks
 } from "@/model/logs";
@@ -158,6 +162,10 @@ function flushPromises(): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+function imageFile(type = "image/png", name = "shot.png"): File {
+    return new File([new Uint8Array(8)], name, { type });
+}
+
 let autoSeq = 0;
 
 beforeEach(() => {
@@ -179,6 +187,11 @@ beforeEach(() => {
         const marker: " " | "x" = status === "done" ? "x" : " ";
         return { ...task, status, progress, marker };
     });
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+    configureAssetUpload(null);
 });
 
 describe("KanbanTab", () => {
@@ -658,6 +671,72 @@ describe("KanbanTab", () => {
         await fireEvent.click(getByTestId("toggle-logs-button"));
         await waitFor(() => expect(getByText("状态：未开始 → 进行中")).toBeTruthy());
         expect(getByText("手动进展")).toBeTruthy();
+    });
+
+    it("retries the log reload once after the SQL index lag when an image is appended", async () => {
+        vi.useFakeTimers();
+        configureAssetUpload(async () => "assets/2.png");
+
+        const base = task({ logCount: 1 });
+        const stale: LogEntry[] = [
+            {
+                id: "l1",
+                content: "带图日志",
+                created: "",
+                images: [{ id: "i1", asset: "assets/1.png" }]
+            }
+        ];
+        const fresh: LogEntry[] = [
+            {
+                id: "l1",
+                content: "带图日志",
+                created: "",
+                images: [
+                    { id: "i1", asset: "assets/1.png" },
+                    { id: "i2", asset: "assets/2.png" }
+                ]
+            }
+        ];
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+        vi.mocked(loadLogs)
+            .mockResolvedValueOnce(stale) // opening the drawer
+            .mockResolvedValueOnce(stale) // immediate reload: index has not caught up
+            .mockResolvedValueOnce(fresh); // delayed retry: the block is indexed now
+        vi.mocked(appendLogImages).mockResolvedValue([{ id: "i2", asset: "assets/2.png" }]);
+
+        const { getByTestId, getAllByTestId } = renderTab();
+        await vi.advanceTimersByTimeAsync(0);
+        await fireEvent.click(getByTestId("task-t1"));
+        await vi.advanceTimersByTimeAsync(250); // board click-open delay
+        await tick();
+
+        expect(getAllByTestId("log-thumb")).toHaveLength(1);
+
+        const entry = getByTestId("log-entry");
+        await fireEvent.click(
+            entry.querySelector('[data-testid="log-add-image"]') as HTMLElement
+        );
+        await fireEvent.change(getByTestId("log-file-input"), {
+            target: { files: [imageFile()] }
+        });
+        await vi.advanceTimersByTimeAsync(10); // upload, append and immediate reload
+        await tick();
+
+        expect(appendLogImages).toHaveBeenCalledWith("t1", "l1", ["assets/2.png"], "i1");
+        // The immediate reload ran while the SQL index still lacked the new block.
+        expect(getAllByTestId("log-thumb")).toHaveLength(1);
+        expect(loadLogs).toHaveBeenCalledTimes(2);
+
+        await vi.advanceTimersByTimeAsync(3500); // one delayed retry
+        await tick();
+
+        expect(loadLogs).toHaveBeenCalledTimes(3);
+        expect(getAllByTestId("log-thumb")).toHaveLength(2);
+
+        // A retry, not a poll: nothing more reloads afterwards.
+        await vi.advanceTimersByTimeAsync(3500);
+        await tick();
+        expect(loadLogs).toHaveBeenCalledTimes(3);
     });
 
     it("opens the export dialog and saves the generated Markdown", async () => {

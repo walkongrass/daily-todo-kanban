@@ -106,6 +106,7 @@
         return () => {
             unsubscribeSettings();
             unsubscribeTasks();
+            clearLogsRetry();
         };
     });
 
@@ -343,6 +344,38 @@
         selectedTaskId = null;
         logs = [];
         logsLoading = false;
+        clearLogsRetry();
+    }
+
+    /** Delay matching the kernel's SQL index lag for freshly written blocks. */
+    const LOGS_RETRY_DELAY_MS = 3500;
+    let logsRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function clearLogsRetry(): void {
+        if (logsRetryTimer !== null) {
+            clearTimeout(logsRetryTimer);
+            logsRetryTimer = null;
+        }
+    }
+
+    /**
+     * Re-reads the open task's logs once after the SQL index lag window.
+     *
+     * Appending image blocks is followed by an immediate reload, but the kernel
+     * indexes a new block ~1.5-3 s after the write; when that reload ran too
+     * early the drawer keeps stale thumbnails and an old image count. One
+     * delayed retry (not polling) reconciles it, and it is skipped once another
+     * task — or no task — is open.
+     */
+    function scheduleLogsRetry(taskId: string): void {
+        clearLogsRetry();
+        logsRetryTimer = setTimeout(() => {
+            logsRetryTimer = null;
+            if (selectedTaskId !== taskId) {
+                return;
+            }
+            void loadTaskLogs(taskId);
+        }, LOGS_RETRY_DELAY_MS);
     }
 
     /**
@@ -614,6 +647,9 @@
         const previousID = log.images?.at(-1)?.id ?? log.id;
         try {
             await appendLogImages(task.id, log.id, assets, previousID);
+            // The re-read below may run before the SQL index sees the new
+            // image blocks; one delayed retry picks them up when it has.
+            scheduleLogsRetry(task.id);
             const fresh = await loadLogs(task.id);
             if (selectedTaskId === task.id) {
                 logs = mergeLogs(fresh, logs);
