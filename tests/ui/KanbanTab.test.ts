@@ -40,7 +40,14 @@ vi.mock("@/model/logs", () => ({
 }));
 
 vi.mock("@/ui/saveFile", () => ({
-    saveTextFile: vi.fn()
+    saveTextFile: vi.fn(),
+    saveBlobFile: vi.fn()
+}));
+
+vi.mock("@/ui/assetTransport", () => ({
+    assetUrl: vi.fn(),
+    probeAsset: vi.fn(),
+    fetchAssetBytes: vi.fn()
 }));
 
 vi.mock("@/model/taskActions", () => ({
@@ -76,7 +83,8 @@ import {
 import { loadTasks } from "@/model/tasks";
 import { scheduleRefresh, taskState } from "@/stores/taskStore";
 import KanbanTab from "@/ui/KanbanTab.svelte";
-import { saveTextFile } from "@/ui/saveFile";
+import { fetchAssetBytes, probeAsset } from "@/ui/assetTransport";
+import { saveBlobFile, saveTextFile } from "@/ui/saveFile";
 
 setMessages({
     topBarTitle: "任务看板",
@@ -102,8 +110,38 @@ setMessages({
     exportRangeAll: "全部任务",
     exportRangeCustom: "指定范围",
     exportFileBase: "日记任务导出",
+    exportDocTitle: "日记任务导出",
+    exportedAt: "导出时间：{time}",
+    exportRangeLine: "范围：{range}",
+    exportSummary: "共 {count} 个任务：{breakdown}",
+    exportMetaStatus: "状态：{status}",
+    exportMetaPriority: "优先级：{priority}",
+    exportMetaDate: "日期：{date}",
+    exportMetaSpan: "起止：{start} → {end}",
+    exportMetaProgress: "进度：{progress}%",
+    exportDescription: "描述：{text}",
+    exportLogsHeading: "进展：",
     exportSuccess: "已导出 {count} 个任务：{fileName}",
     exportFailed: "导出失败",
+    exportDialogSubtitle: "按任务所在日记的日期筛选，导出为 Markdown 与附件文件（zip）。",
+    exportPackSection: "内容打包",
+    exportPackSummary: "{files} 个文件 · 约 {size}",
+    exportPackSummaryPartial: "{files} 个文件 · 大小计算中",
+    exportPackPlanFailed: "统计文件失败。可重试，或直接导出为 Markdown。",
+    exportPackRetry: "重试",
+    exportPackMissing: "{missing} 个缺失",
+    exportPackHint: "缺失不中断导出，完成后在包内「缺失文件.txt」中列出；同一文件只打包一次。",
+    exportPackHtmlNote: "包内另含可直接双击打开的 HTML 分享页（无需 Markdown 软件）；Markdown 保留可再编辑。",
+    exportPackCalculating: "正在统计文件…",
+    exportConfirmFiles: "导出 {count} 个任务（含文件）",
+    exportProgressReading: "正在读取文件 {done}/{total}…",
+    exportProgressZipping: "正在生成 zip…",
+    exportCancelled: "已取消导出",
+    exportSuccessFiles: "已导出 {tasks} 个任务：{files} 个文件（{size}）",
+    exportSuccessMissing: "；{missing} 个文件缺失，已列在「{fileName}」",
+    exportMissingFileName: "缺失文件.txt",
+    exportLargePackTitle: "导出大文件",
+    exportLargePackConfirm: "将打包 {files} 个文件（约 {size}），继续导出？",
     newTask: "新建任务",
     loading: "加载中…",
     loadFailed: "加载失败",
@@ -790,6 +828,9 @@ describe("KanbanTab", () => {
             "1 个任务"
         );
 
+        await waitFor(() =>
+            expect((getByTestId("export-confirm-button") as HTMLButtonElement).disabled).toBe(false)
+        );
         await fireEvent.click(getByTestId("export-confirm-button"));
         await waitFor(() => expect(saveTextFile).toHaveBeenCalledTimes(1));
         expect(loadLogsForTasks).toHaveBeenCalledWith(["t1"]);
@@ -799,12 +840,77 @@ describe("KanbanTab", () => {
         await waitFor(() => expect(showMessage).toHaveBeenCalled());
     });
 
+    it("exports a zip when tasks reference assets", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([
+            task({ title: "写周报", description: "![](assets/a.png)" })
+        ]);
+        vi.mocked(probeAsset).mockResolvedValue({ status: "ok", size: 3 });
+        vi.mocked(fetchAssetBytes).mockResolvedValue(new Uint8Array([1, 2, 3]));
+        vi.mocked(saveBlobFile).mockResolvedValue("saved");
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+
+        await fireEvent.click(getByTestId("export-button"));
+        await waitFor(() => expect(getByTestId("export-dialog")).toBeTruthy());
+        await waitFor(() =>
+            expect((getByTestId("export-confirm-button") as HTMLButtonElement).disabled).toBe(false)
+        );
+        await fireEvent.click(getByTestId("export-confirm-button"));
+
+        await waitFor(() => expect(saveBlobFile).toHaveBeenCalledTimes(1));
+        const [fileName, blob] = vi.mocked(saveBlobFile).mock.calls[0];
+        expect(fileName).toBe(`日记任务导出-${todayStr()}.zip`);
+        expect(blob).toBeInstanceOf(Blob);
+        await waitFor(() =>
+            expect(showMessage).toHaveBeenCalledWith(
+                expect.stringContaining("已导出"),
+                6000
+            )
+        );
+    });
+
+    it("shows cancelled and keeps the dialog open on abort", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([
+            task({ title: "写周报", description: "![](assets/a.png)" })
+        ]);
+        vi.mocked(probeAsset).mockResolvedValue({ status: "ok", size: 3 });
+        vi.mocked(fetchAssetBytes).mockImplementation(
+            (_path, signal) =>
+                new Promise<Uint8Array>((_resolve, reject) => {
+                    signal?.addEventListener("abort", () =>
+                        reject(new DOMException("aborted", "AbortError"))
+                    );
+                })
+        );
+        vi.mocked(saveBlobFile).mockResolvedValue("saved");
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+
+        await fireEvent.click(getByTestId("export-button"));
+        await waitFor(() => expect(getByTestId("export-dialog")).toBeTruthy());
+        await waitFor(() =>
+            expect((getByTestId("export-confirm-button") as HTMLButtonElement).disabled).toBe(false)
+        );
+        await fireEvent.click(getByTestId("export-confirm-button"));
+        await waitFor(() => expect(fetchAssetBytes).toHaveBeenCalled());
+        await fireEvent.click(getByTestId("export-cancel-button"));
+
+        await waitFor(() =>
+            expect(showMessage).toHaveBeenCalledWith("已取消导出", 4000)
+        );
+        expect(getByTestId("export-dialog")).toBeTruthy();
+    });
+
     it("keeps the dialog open when saving fails", async () => {
         vi.mocked(loadTasks).mockResolvedValue([task()]);
         vi.mocked(saveTextFile).mockRejectedValue(new Error("disk full"));
         const { getByTestId } = renderTab();
         await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
         await fireEvent.click(getByTestId("export-button"));
+        await waitFor(() => expect(getByTestId("export-dialog")).toBeTruthy());
+        await waitFor(() =>
+            expect((getByTestId("export-confirm-button") as HTMLButtonElement).disabled).toBe(false)
+        );
         await fireEvent.click(getByTestId("export-confirm-button"));
         await waitFor(() =>
             expect(showMessage).toHaveBeenCalledWith(
