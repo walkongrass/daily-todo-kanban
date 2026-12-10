@@ -79,13 +79,21 @@ export function exportYearOptions(tasks: Task[], today: DateStr): string[] {
 }
 
 /**
+ * `日记任务导出-YYYY-MM-DD` for all tasks, or
+ * `日记任务导出-YYYY-MM_YYYY-MM` for a month range.
+ */
+export function exportBaseName(range: ExportRange, today: DateStr): string {
+    const bounds = rangeMonthBounds(range);
+    const suffix = bounds === null ? today : `${bounds.start}_${bounds.end}`;
+    return `${t("exportFileBase", "日记任务导出")}-${suffix}`;
+}
+
+/**
  * `日记任务导出-YYYY-MM-DD.md` for all tasks, or
  * `日记任务导出-YYYY-MM_YYYY-MM.md` for a month range.
  */
 export function exportFileName(range: ExportRange, today: DateStr): string {
-    const bounds = rangeMonthBounds(range);
-    const suffix = bounds === null ? today : `${bounds.start}_${bounds.end}`;
-    return `${t("exportFileBase", "日记任务导出")}-${suffix}.md`;
+    return `${exportBaseName(range, today)}.md`;
 }
 
 export function exportRangeLabel(range: ExportRange): string {
@@ -118,14 +126,47 @@ export function groupTasksByStartDate(tasks: Task[]): ExportTaskGroup[] {
         }));
 }
 
-export interface BuildExportInput {
-    tasks: Task[];
-    logsByTask: Map<string, LogEntry[]>;
+/** Export options a caller can replay for planning and packaging. */
+export interface ExportOptions {
     range: ExportRange;
     logOrder: ExportLogOrder;
     includeAuto: boolean;
+}
+
+export interface BuildExportInput extends ExportOptions {
+    tasks: Task[];
+    logsByTask: Map<string, LogEntry[]>;
     priorityLabels: PriorityLabels;
     now?: Date;
+}
+
+/** One progress entry as it appears in the export. */
+export interface ExportLogView {
+    content: string;
+    images: string[];
+}
+
+/** One task as it appears in the export document. */
+export interface ExportTaskView {
+    task: Task;
+    meta: string;
+    description: string;
+    logs: ExportLogView[];
+}
+
+/** One daily-note section of the export document. */
+export interface ExportDayView {
+    date: DateStr;
+    tasks: ExportTaskView[];
+}
+
+/** The whole export in structured form: rendered to Markdown and HTML. */
+export interface ExportDoc {
+    title: string;
+    exportedAtLine: string;
+    rangeLine: string;
+    summaryLine: string;
+    days: ExportDayView[];
 }
 
 const STATUS_ORDER: readonly TaskStatus[] = ["todo", "doing", "done", "cancelled"];
@@ -169,30 +210,63 @@ function taskMetaLine(task: Task, priorityLabels: PriorityLabels): string {
     return parts.join(" · ");
 }
 
-/** One task list item, indented so descriptions and logs stay nested. */
-function taskBlock(task: Task, input: BuildExportInput): string {
-    const lines = [
-        `- [${task.status === "done" ? "x" : " "}] ${task.title}`,
-        `    - ${taskMetaLine(task, input.priorityLabels)}`
-    ];
-    if (task.description.trim() !== "") {
-        const text = task.description.replace(/\r?\n/g, "\n      ");
-        lines.push(`    - ${tf("exportDescription", { text })}`);
-    }
+/** Builds one task view: meta line, raw description and ordered log views. */
+function buildTaskView(task: Task, input: BuildExportInput): ExportTaskView {
     const entries = input.logsByTask.get(task.id) ?? [];
     const visible = entries.filter(
         (entry) => input.includeAuto || entry.auto !== true
     );
     const ordered =
         input.logOrder === "desc" ? [...visible].reverse() : visible;
-    if (ordered.length > 0) {
+    return {
+        task,
+        meta: taskMetaLine(task, input.priorityLabels),
+        description: task.description,
+        logs: ordered.map((entry) => ({
+            content: entry.content,
+            // Log images ride along as asset references; packaging reads them
+            // from this view so the log → image association stays intact.
+            images: (entry.images ?? []).map((image) => image.asset)
+        }))
+    };
+}
+
+/**
+ * Builds the structured export document: a header plus one section per
+ * daily-note date (oldest first) with one view per task.
+ */
+export function buildExportDoc(input: BuildExportInput): ExportDoc {
+    const tasks = filterTasksByRange(input.tasks, input.range);
+    const groups = groupTasksByStartDate(tasks);
+    const breakdown = statusBreakdown(tasks) || t("noTasks", "暂无任务");
+    return {
+        title: t("exportDocTitle", "日记任务导出"),
+        exportedAtLine: tf("exportedAt", { time: nowStamp(input.now) }),
+        rangeLine: tf("exportRangeLine", { range: exportRangeLabel(input.range) }),
+        summaryLine: tf("exportSummary", { count: tasks.length, breakdown }),
+        days: groups.map((group) => ({
+            date: group.date,
+            tasks: group.tasks.map((task) => buildTaskView(task, input))
+        }))
+    };
+}
+
+/** Renders one task view as an indented Markdown list item. */
+function renderTaskView(view: ExportTaskView): string {
+    const lines = [
+        `- [${view.task.status === "done" ? "x" : " "}] ${view.task.title}`,
+        `    - ${view.meta}`
+    ];
+    if (view.description.trim() !== "") {
+        const text = view.description.replace(/\r?\n/g, "\n      ");
+        lines.push(`    - ${tf("exportDescription", { text })}`);
+    }
+    if (view.logs.length > 0) {
         lines.push(`    - ${t("exportLogsHeading", "进展：")}`);
-        for (const entry of ordered) {
-            lines.push(`        - ${entry.content}`);
-            // Log images ride along as nested items so the export keeps the
-            // log → image association without packaging the asset files.
-            for (const image of entry.images ?? []) {
-                lines.push(`          - ${imageRefMarkdown(image.asset)}`);
+        for (const log of view.logs) {
+            lines.push(`        - ${log.content}`);
+            for (const image of log.images) {
+                lines.push(`          - ${imageRefMarkdown(image)}`);
             }
         }
     }
@@ -200,27 +274,30 @@ function taskBlock(task: Task, input: BuildExportInput): string {
 }
 
 /**
- * Renders the export document: a header, then one section per daily-note
- * date (oldest first) with one list item per task. Empty descriptions,
- * progress and log sections are omitted.
+ * Renders the export document to Markdown: a header, then one section per
+ * daily-note date (oldest first) with one list item per task. Empty
+ * descriptions and log sections are omitted. Output is byte-identical to
+ * v1.4.2 for identical input.
  */
-export function buildExportMarkdown(input: BuildExportInput): string {
-    const tasks = filterTasksByRange(input.tasks, input.range);
-    const groups = groupTasksByStartDate(tasks);
-    const breakdown = statusBreakdown(tasks) || t("noTasks", "暂无任务");
+export function renderExportMarkdown(doc: ExportDoc): string {
     const header = [
-        `# ${t("exportDocTitle", "日记任务导出")}`,
+        `# ${doc.title}`,
         "",
-        tf("exportedAt", { time: nowStamp(input.now) }),
-        tf("exportRangeLine", { range: exportRangeLabel(input.range) }),
-        tf("exportSummary", { count: tasks.length, breakdown })
+        doc.exportedAtLine,
+        doc.rangeLine,
+        doc.summaryLine
     ].join("\n");
-    const sections = groups.map((group) =>
+    const sections = doc.days.map((day) =>
         [
-            `## ${group.date}`,
+            `## ${day.date}`,
             "",
-            group.tasks.map((task) => taskBlock(task, input)).join("\n\n")
+            day.tasks.map((task) => renderTaskView(task)).join("\n\n")
         ].join("\n")
     );
     return [header, ...sections].join("\n\n") + "\n";
+}
+
+/** Renders the export document to Markdown (doc model + Markdown renderer). */
+export function buildExportMarkdown(input: BuildExportInput): string {
+    return renderExportMarkdown(buildExportDoc(input));
 }

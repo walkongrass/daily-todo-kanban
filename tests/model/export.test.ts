@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { setMessages } from "@/i18n";
 import {
+    buildExportDoc,
     buildExportMarkdown,
     countExportNotes,
+    exportBaseName,
     exportFileName,
     exportRangeLabel,
     exportYearOptions,
     filterTasksByRange,
     groupTasksByStartDate,
     isExportRangeInvalid,
-    rangeMonthBounds
+    rangeMonthBounds,
+    renderExportMarkdown
 } from "@/model/export";
 import type { ExportRange } from "@/model/export";
 import type { LogEntry } from "@/model/logs";
@@ -403,4 +406,35 @@ describe("buildExportMarkdown", () => {
         expect(markdown).toContain("## 2025-11-18");
         expect(markdown).not.toContain("2026-12-08");
     });
+});
+
+it("builds a doc model with filtered, ordered task views", () => {
+    const logs = new Map<string, LogEntry[]>([["t1", [
+        { id: "l1", content: "第一条", created: "1", images: [{ id: "i1", asset: "assets/a.png" }] },
+        { id: "l2", content: "自动", created: "2", auto: true }
+    ]]]);
+    const doc = buildExportDoc({
+        tasks: [task({ id: "t1", title: "写周报", description: "第一行\n第二行" })],
+        logsByTask: logs,
+        range: RANGE_ALL,
+        logOrder: "desc",
+        includeAuto: false,
+        priorityLabels: { "0": "", "1": "", "2": "" } as any,
+        now: new Date(2026, 11, 10, 21, 30)
+    });
+    expect(doc.days).toHaveLength(1);
+    expect(doc.days[0].tasks[0].meta).toContain("状态：未开始");
+    expect(doc.days[0].tasks[0].description).toBe("第一行\n第二行");
+    expect(doc.days[0].tasks[0].logs).toEqual([{ content: "第一条", images: ["assets/a.png"] }]);
+    expect(renderExportMarkdown(doc)).toBe(buildExportMarkdown({
+        tasks: [task({ id: "t1", title: "写周报", description: "第一行\n第二行" })],
+        logsByTask: logs, range: RANGE_ALL, logOrder: "desc", includeAuto: false,
+        priorityLabels: { "0": "", "1": "", "2": "" } as any,
+        now: new Date(2026, 11, 10, 21, 30)
+    }));
+});
+
+it("builds base names and keeps the md extension", () => {
+    expect(exportBaseName(RANGE_ALL, "2026-12-10")).toBe("日记任务导出-2026-12-10");
+    expect(exportFileName(RANGE_ALL, "2026-12-10")).toBe("日记任务导出-2026-12-10.md");
 });
