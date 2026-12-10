@@ -162,7 +162,7 @@
   "reminderDayBefore": "1 day before at 09:00",
   "reminderCustom": "Custom time…",
   "reminderNoEnd": "Set an end date before adding a reminder",
-  "reminderScheduled": "Will remind you at {time} via system notification",
+  "reminderScheduled": "Will remind you at {time}",
   "reminderSent": "Reminded",
   "reminderClosed": "Finished — reminders are off",
   "settingsReminderGroup": "Reminders",

@@ -795,9 +795,38 @@ describe("KanbanBoard", () => {
             "moving",
             "todo",
             "2026-11-20",
-            ""
+            "",
+            0
         );
         expect(queryByTestId("move-notice")).toBeNull();
+    });
+
+    it("passes the previous progress to undo so 100% can be rolled back", async () => {
+        const onStatusChange = vi.fn();
+        const onUndoStatusChange = vi.fn();
+        const moving = task("moving", "doing", "进行中任务", {
+            start: "2026-11-20",
+            progress: 40
+        });
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([moving]),
+                onStatusChange,
+                onUndoStatusChange
+            }
+        });
+
+        await fireEvent.dragStart(getByTestId("task-moving"));
+        await fireEvent.drop(getByTestId("column-done"));
+        await fireEvent.click(getByTestId("undo-move"));
+
+        expect(onUndoStatusChange).toHaveBeenCalledWith(
+            "moving",
+            "doing",
+            "2026-11-20",
+            "",
+            40
+        );
     });
 
     it("dismisses the move notice after 8 seconds", async () => {

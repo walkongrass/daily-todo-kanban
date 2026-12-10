@@ -289,7 +289,8 @@
         taskId: string,
         previousStatus: TaskStatus,
         previousStart: string,
-        previousEnd: string
+        previousEnd: string,
+        previousProgress: number
     ): Promise<void> {
         const notebook = settings.dailyNoteNotebook;
         const task = board.tasks.find((item) => item.id === taskId);
@@ -308,7 +309,13 @@
                 }
                 applyTask(current, notebook);
             }
-            await applyStatusChange(current, previousStatus, notebook);
+            const updated = await applyStatusChange(current, previousStatus, notebook);
+            if (updated !== null) {
+                // A completed task projects 100%; undo restores the original
+                // progress so a 40% task does not return as a 100% "doing" task.
+                const withProgress = await setTaskProgress(updated, previousProgress);
+                applyTask(withProgress, notebook);
+            }
         } catch (err) {
             showMessage(
                 `${t("statusChangeFailed", "更新任务状态失败")}: ${String(err)}`,
@@ -663,8 +670,8 @@
     onCloseDetail={closeDetail}
     onOpenSource={openSource}
     onStatusChange={handleStatusChange}
-    onUndoStatusChange={(taskId, status, start, end) =>
-        void handleUndoStatusChange(taskId, status, start, end)}
+    onUndoStatusChange={(taskId, status, start, end, progress) =>
+        void handleUndoStatusChange(taskId, status, start, end, progress)}
     onRefresh={handleRefresh}
     onExport={handleExportOpen}
     onOpenSettings={onOpenSettings}

@@ -41,7 +41,8 @@
             taskId: string,
             previousStatus: TaskStatus,
             previousStart: string,
-            previousEnd: string
+            previousEnd: string,
+            previousProgress: number
         ): void;
         onRefresh(): void;
         onExport(): void;
@@ -109,6 +110,7 @@
         to: TaskStatus;
         start: string;
         end: string;
+        progress: number;
         month: string;
         expanded: Record<string, boolean>;
     }
@@ -161,7 +163,7 @@
         const taskId = undoTaskId(move);
         clearMoveNotice();
         if (taskId !== null) {
-            onUndoStatusChange?.(taskId, move.from, move.start, move.end);
+            onUndoStatusChange?.(taskId, move.from, move.start, move.end, move.progress);
         }
     }
 
@@ -322,6 +324,7 @@
                 to: status,
                 start: draggedTask.start,
                 end: draggedTask.end,
+                progress: draggedTask.progress,
                 month,
                 expanded: previousExpanded
             };

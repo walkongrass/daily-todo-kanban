@@ -45,7 +45,7 @@ setMessages({
     reminderDayBefore: "提前 1 天 09:00",
     reminderCustom: "自定义时间…",
     reminderNoEnd: "先设置结束日期后才能设置到期提醒",
-    reminderScheduled: "将在 {time} 通过系统通知提醒你",
+    reminderScheduled: "将在 {time} 提醒你",
     reminderSent: "已提醒",
     reminderClosed: "已完成，提醒已关闭"
 });
