@@ -12,6 +12,12 @@ export interface Settings {
     autoAdoptDailyNoteTasks: boolean;
     defaultPriority: Priority;
     priorityLabels: PriorityLabels;
+    /** Master switch for due-date reminders. */
+    reminderEnabled: boolean;
+    /** Use OS notifications (Electron) when available. */
+    systemNotification: boolean;
+    /** Fall back to in-app messages. */
+    inAppNotification: boolean;
 }
 
 /**
@@ -37,7 +43,10 @@ export const DEFAULT_SETTINGS: Settings = {
     includeDoneInStrip: false,
     autoAdoptDailyNoteTasks: false,
     defaultPriority: "2",
-    priorityLabels: { ...DEFAULT_PRIORITY_LABELS }
+    priorityLabels: { ...DEFAULT_PRIORITY_LABELS },
+    reminderEnabled: true,
+    systemNotification: true,
+    inAppNotification: true
 };
 
 /** Restores the initial value; loadSettings replaces it with persisted settings. */
@@ -104,7 +113,19 @@ export function normalizeSettings(raw: unknown): Settings {
         defaultPriority: isPriority(source.defaultPriority)
             ? source.defaultPriority
             : DEFAULT_SETTINGS.defaultPriority,
-        priorityLabels: normalizePriorityLabels(source.priorityLabels)
+        priorityLabels: normalizePriorityLabels(source.priorityLabels),
+        reminderEnabled: booleanOr(
+            source.reminderEnabled,
+            DEFAULT_SETTINGS.reminderEnabled
+        ),
+        systemNotification: booleanOr(
+            source.systemNotification,
+            DEFAULT_SETTINGS.systemNotification
+        ),
+        inAppNotification: booleanOr(
+            source.inAppNotification,
+            DEFAULT_SETTINGS.inAppNotification
+        )
     };
 }
 

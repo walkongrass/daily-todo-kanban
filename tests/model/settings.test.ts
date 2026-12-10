@@ -27,7 +27,10 @@ const EXPECTED_DEFAULTS: Settings = {
     includeDoneInStrip: false,
     autoAdoptDailyNoteTasks: false,
     defaultPriority: "2",
-    priorityLabels: { "0": "", "1": "", "2": "" }
+    priorityLabels: { "0": "", "1": "", "2": "" },
+    reminderEnabled: true,
+    systemNotification: true,
+    inAppNotification: true
 };
 
 interface SavedData {
@@ -76,6 +79,24 @@ describe("normalizeSettings", () => {
         expect(normalizeSettings(raw)).toEqual(EXPECTED_DEFAULTS);
     });
 
+    it("keeps explicit reminder switches and defaults them on", () => {
+        expect(
+            normalizeSettings({
+                reminderEnabled: false,
+                systemNotification: false,
+                inAppNotification: false
+            })
+        ).toEqual({
+            ...EXPECTED_DEFAULTS,
+            reminderEnabled: false,
+            systemNotification: false,
+            inAppNotification: false
+        });
+        expect(normalizeSettings({ reminderEnabled: "yes" })).toEqual(
+            EXPECTED_DEFAULTS
+        );
+    });
+
     it("fills missing fields with defaults", () => {
         expect(normalizeSettings({ dailyNoteNotebook: "nb" })).toEqual({
             ...EXPECTED_DEFAULTS,
@@ -103,7 +124,10 @@ describe("normalizeSettings", () => {
                 includeDoneInStrip: true,
                 autoAdoptDailyNoteTasks: true,
                 defaultPriority: "0",
-                priorityLabels: { "0": "紧急", "1": "高", "2": "普通" }
+                priorityLabels: { "0": "紧急", "1": "高", "2": "普通" },
+                reminderEnabled: false,
+                systemNotification: false,
+                inAppNotification: true
             })
         ).toEqual({
             dailyNoteNotebook: "nb",
@@ -111,7 +135,10 @@ describe("normalizeSettings", () => {
             includeDoneInStrip: true,
             autoAdoptDailyNoteTasks: true,
             defaultPriority: "0",
-            priorityLabels: { "0": "紧急", "1": "高", "2": "普通" }
+            priorityLabels: { "0": "紧急", "1": "高", "2": "普通" },
+            reminderEnabled: false,
+            systemNotification: false,
+            inAppNotification: true
         });
     });
 

@@ -38,7 +38,16 @@ setMessages({
     logSortLabel: "进展排序",
     openSource: "打开源日记",
     detach: "解除任务管理",
-    delete: "删除任务"
+    delete: "删除任务",
+    reminderLabel: "到期提醒",
+    reminderNone: "不提醒",
+    reminderAtDue: "到期当天 09:00",
+    reminderDayBefore: "提前 1 天 09:00",
+    reminderCustom: "自定义时间…",
+    reminderNoEnd: "先设置结束日期后才能设置到期提醒",
+    reminderScheduled: "将在 {time} 通过系统通知提醒你",
+    reminderSent: "已提醒",
+    reminderClosed: "已完成，提醒已关闭"
 });
 
 interface DetailProps {
@@ -52,6 +61,7 @@ interface DetailProps {
     onChangeDates: (start: string, end: string) => void;
     onChangePriority: (priority: Priority) => void;
     onChangeProgress: (progress: number) => void;
+    onChangeRemind?: (remind: string) => void;
     onAddLog: (text: string) => void;
     onOpenSource: () => void;
     onDetach: () => void;
@@ -100,6 +110,7 @@ function baseProps(overrides: Partial<DetailProps> = {}): DetailProps {
         onChangeDates: vi.fn(),
         onChangePriority: vi.fn(),
         onChangeProgress: vi.fn(),
+        onChangeRemind: vi.fn(),
         onAddLog: vi.fn(),
         onOpenSource: vi.fn(),
         onDetach: vi.fn(),
@@ -130,6 +141,59 @@ describe("TaskDetail", () => {
         expect(getAllByTestId("log-entry")).toHaveLength(2);
         expect(getByText("调研竞品")).toBeTruthy();
         expect(getByText("整理提纲")).toBeTruthy();
+    });
+
+    it("disables the reminder without an end date and explains why", () => {
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ task: task({ end: "" }) })
+        });
+        expect((getByTestId("detail-remind") as HTMLSelectElement).disabled).toBe(true);
+        expect(getByTestId("detail-remind-hint").textContent).toContain(
+            "先设置结束日期"
+        );
+    });
+
+    it("sets the default 09:00 reminders from the select", async () => {
+        const onChangeRemind = vi.fn();
+        const { getByTestId } = render(TaskDetail, { props: baseProps({ onChangeRemind }) });
+        const select = getByTestId("detail-remind") as HTMLSelectElement;
+        expect(select.value).toBe("none");
+
+        await fireEvent.change(select, { target: { value: "due" } });
+        expect(onChangeRemind).toHaveBeenCalledWith("2026-12-08 09:00");
+
+        await fireEvent.change(getByTestId("detail-remind"), {
+            target: { value: "dayBefore" }
+        });
+        expect(onChangeRemind).toHaveBeenLastCalledWith("2026-12-07 09:00");
+
+        await fireEvent.change(getByTestId("detail-remind"), {
+            target: { value: "none" }
+        });
+        expect(onChangeRemind).toHaveBeenLastCalledWith("");
+    });
+
+    it("shows the scheduled hint and disables reminders for finished tasks", () => {
+        const scheduled = render(TaskDetail, {
+            props: baseProps({ task: task({ remind: "2026-12-08 09:00" }) })
+        });
+        expect(scheduled.getByTestId("detail-remind-hint").textContent).toContain(
+            "2026-12-08 09:00"
+        );
+        expect((scheduled.getByTestId("detail-remind") as HTMLSelectElement).value).toBe(
+            "due"
+        );
+        scheduled.unmount();
+
+        const done = render(TaskDetail, {
+            props: baseProps({
+                task: task({ status: "done", marker: "x", remind: "2026-12-08 09:00" })
+            })
+        });
+        expect((done.getByTestId("detail-remind") as HTMLSelectElement).disabled).toBe(
+            true
+        );
+        expect(done.getByTestId("detail-remind-hint").textContent).toContain("已完成");
     });
 
     it("renders custom priority names", () => {

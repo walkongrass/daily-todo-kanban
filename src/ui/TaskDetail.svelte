@@ -16,6 +16,7 @@
         onChangeDates,
         onChangePriority,
         onChangeProgress,
+        onChangeRemind = () => {},
         onAddLog,
         onOpenSource,
         onDetach,
@@ -31,6 +32,8 @@
         onChangeDates(start: string, end: string): void;
         onChangePriority(priority: Priority): void;
         onChangeProgress(progress: number): void;
+        /** Sets an existing reminder stamp, or clears it with "". */
+        onChangeRemind?(remind: string): void;
         onAddLog(text: string): void;
         onOpenSource(): void;
         onDetach(): void;
@@ -49,6 +52,8 @@
     let status = $state(untrack(() => task.status));
     let priority = $state(untrack(() => task.priority));
     let progress = $state(untrack(() => task.progress));
+    let remind = $state(untrack(() => task.remind ?? ""));
+    let customRemindMode = $state(false);
     let logText = $state("");
     let showAllLogs = $state(false);
     let sortOrder = $state<"desc" | "asc">("desc");
@@ -67,6 +72,10 @@
         status = task.status;
         priority = task.priority;
         progress = task.progress;
+        remind = task.remind ?? "";
+        if (taskChanged) {
+            customRemindMode = false;
+        }
         // A different task always resets the editable copies, even when the
         // two tasks happen to share text; otherwise only an externally updated
         // value replaces the local copy, so an unsaved draft survives.
@@ -101,6 +110,68 @@
 
     const finished = $derived(status === "done" || status === "cancelled");
     const priorities: ReadonlyArray<Priority> = ["0", "1", "2"];
+
+    // --- 到期提醒（v1.3.2）：一次性，存 custom-todo-remind ---------------
+    const remindSent = $derived(task.remindSent === true);
+    const remindDisabled = $derived(finished || end === "");
+    const dueStamp = $derived(end === "" ? "" : `${end} 09:00`);
+    const dayBeforeStamp = $derived(
+        end === "" ? "" : `${shiftDate(end, -1)} 09:00`
+    );
+
+    let remindOption = $derived(
+        customRemindMode
+            ? "custom"
+            : remind === ""
+              ? "none"
+              : remind === dueStamp
+                ? "due"
+                : remind === dayBeforeStamp
+                  ? "dayBefore"
+                  : "custom"
+    );
+
+    function shiftDate(date: string, days: number): string {
+        const parsed = new Date(`${date}T00:00:00`);
+        parsed.setDate(parsed.getDate() + days);
+        const month = String(parsed.getMonth() + 1).padStart(2, "0");
+        const day = String(parsed.getDate()).padStart(2, "0");
+        return `${parsed.getFullYear()}-${month}-${day}`;
+    }
+
+    function handleRemindOptionChange(event: Event): void {
+        const value = (event.currentTarget as HTMLSelectElement).value;
+        if (value === "custom") {
+            customRemindMode = true;
+            return;
+        }
+        customRemindMode = false;
+        if (value === "none") {
+            remind = "";
+            onChangeRemind?.("");
+            return;
+        }
+        const stamp = value === "due" ? dueStamp : dayBeforeStamp;
+        remind = stamp;
+        onChangeRemind?.(stamp);
+    }
+
+    function handleCustomRemindChange(event: Event): void {
+        const value = (event.currentTarget as HTMLInputElement).value;
+        if (value === "") {
+            return;
+        }
+        const stamp = value.replace("T", " ").slice(0, 16);
+        remind = stamp;
+        onChangeRemind?.(stamp);
+    }
+
+    function customRemindValue(): string {
+        if (remind !== "") {
+            return remind.replace(" ", "T").slice(0, 16);
+        }
+        return dueStamp === "" ? "" : dueStamp.replace(" ", "T");
+    }
     const statuses: ReadonlyArray<{ value: TaskStatus; labelKey: string }> = [
         { value: "todo", labelKey: "columnTodo" },
         { value: "doing", labelKey: "columnDoing" },
@@ -310,6 +381,51 @@
             </select>
         </label>
     </div>
+
+    <div class="task-detail-row">
+        <label class="task-detail-field">
+            <span>{t("reminderLabel", "到期提醒")}</span>
+            <select
+                class="task-detail-input"
+                data-testid="detail-remind"
+                value={remindOption}
+                disabled={remindDisabled}
+                onchange={handleRemindOptionChange}
+            >
+                <option value="none">{t("reminderNone")}</option>
+                <option value="due">{t("reminderAtDue")}</option>
+                <option value="dayBefore">{t("reminderDayBefore")}</option>
+                <option value="custom">{t("reminderCustom")}</option>
+            </select>
+        </label>
+        {#if remindOption === "custom" && !remindDisabled}
+            <label class="task-detail-field">
+                <span>{t("reminderCustom")}</span>
+                <input
+                    class="task-detail-input"
+                    data-testid="detail-remind-custom"
+                    type="datetime-local"
+                    value={customRemindValue()}
+                    onchange={handleCustomRemindChange}
+                />
+            </label>
+        {/if}
+    </div>
+    {#if finished}
+        <div class="task-detail-remind-hint" data-testid="detail-remind-hint">
+            {t("reminderClosed")}
+        </div>
+    {:else if end === ""}
+        <div class="task-detail-remind-hint" data-testid="detail-remind-hint">
+            {t("reminderNoEnd")}
+        </div>
+    {:else if remind !== ""}
+        <div class="task-detail-remind-hint" data-testid="detail-remind-hint">
+            {remindSent
+                ? t("reminderSent")
+                : tf("reminderScheduled", { time: remind })}
+        </div>
+    {/if}
 
     <div class="task-detail-progress">
         <div class="task-detail-progress-head">

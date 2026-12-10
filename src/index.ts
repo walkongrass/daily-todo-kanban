@@ -13,13 +13,13 @@ import {
 import "./index.scss";
 import { configureApi, lsNotebooks, sql } from "@/api";
 import type { Notebook } from "@/api";
-import { formatPriorityLabel, setMessages, t } from "@/i18n";
+import { formatPriorityLabel, setMessages, t, tf } from "@/i18n";
 import { getDocBox, listNotebooksWithDailyNotes } from "@/model/dailyNote";
 import type { NotebookInfo } from "@/model/dailyNote";
 import { todayStr } from "@/model/dates";
 import { getMonthNoteInfo, monthOfDate, updateMonthNote } from "@/model/monthNote";
 import { parseTaskTitle } from "@/model/tasks";
-import type { Priority } from "@/model/tasks";
+import type { Priority, Task } from "@/model/tasks";
 import {
     DEFAULT_SETTINGS,
     loadSettings,
@@ -28,7 +28,8 @@ import {
     settingsStore
 } from "@/model/settings";
 import type { Settings } from "@/model/settings";
-import { adoptTask, adoptUnmanagedInDoc, setTaskStatus } from "@/model/taskActions";
+import { adoptTask, adoptUnmanagedInDoc, markTaskRemindSent, setTaskStatus } from "@/model/taskActions";
+import { fireDueReminders } from "@/model/reminderScheduler";
 import {
     getDailyNoteInfo,
     injectStrip,
@@ -37,6 +38,11 @@ import {
     resolveDailyNoteInfo
 } from "@/strip";
 import { applyTask, refreshTasks, removeTask, scheduleRefresh, taskState } from "@/stores/taskStore";
+import {
+    notificationState,
+    requestNotificationPermission,
+    showSystemNotification
+} from "@/ui/notifications";
 import KanbanTab from "@/ui/KanbanTab.svelte";
 
 const TAB_TYPE = "todoKanban";
@@ -54,6 +60,19 @@ const HTML_ESCAPES: Record<string, string> = {
 
 function escapeHtml(value: string): string {
     return value.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char]);
+}
+
+/** Notification body for a due reminder (localized). */
+function reminderMessage(task: Task): string {
+    const today = todayStr();
+    if (task.end !== "" && task.end < today) {
+        return tf("reminderOverdue", { title: task.title });
+    }
+    if (task.end === today) {
+        const time = task.remind ? task.remind.slice(11, 16) : "";
+        return tf("reminderToday", { title: task.title, time });
+    }
+    return tf("reminderUpcoming", { title: task.title, end: task.end });
 }
 
 /**
@@ -81,6 +100,8 @@ export default class DailyTodoPlugin extends Plugin {
     private readonly collapseMap = new Map<string, boolean>();
     /** Svelte component handles for each open kanban tab. */
     private readonly mountedTabs = new WeakMap<Custom, Record<string, any>>();
+    /** Minute tick that fires due reminders while the plugin runs. */
+    private reminderTimer: ReturnType<typeof setInterval> | null = null;
 
     private readonly onProtyle = (event: CustomEvent<{ protyle: IProtyle }>): void => {
         void this.handleProtyle(event.detail.protyle);
@@ -144,15 +165,70 @@ export default class DailyTodoPlugin extends Plugin {
         this.eventBus.on("destroy-protyle", this.onDestroyProtyle);
         this.eventBus.on("ws-main", this.onWsMain);
         window.addEventListener("focus", this.onWindowFocus);
+        this.startReminderScheduler();
     }
 
     onunload(): void {
+        if (this.reminderTimer !== null) {
+            clearInterval(this.reminderTimer);
+            this.reminderTimer = null;
+        }
         removeAllStrips();
         this.eventBus.off("loaded-protyle-static", this.onProtyle);
         this.eventBus.off("switch-protyle", this.onProtyle);
         this.eventBus.off("destroy-protyle", this.onDestroyProtyle);
         this.eventBus.off("ws-main", this.onWsMain);
         window.removeEventListener("focus", this.onWindowFocus);
+    }
+
+    /** Starts the once-a-minute reminder tick (idempotent). */
+    private startReminderScheduler(): void {
+        if (this.reminderTimer !== null) {
+            return;
+        }
+        // Give the board a moment to load, then check every minute.
+        setTimeout(() => void this.checkDueReminders(), 3000);
+        this.reminderTimer = setInterval(() => void this.checkDueReminders(), 60_000);
+    }
+
+    private async checkDueReminders(): Promise<void> {
+        const settings = get(settingsStore);
+        if (!settings.reminderEnabled) {
+            return;
+        }
+        const { tasks } = get(taskState);
+        if (tasks.length === 0) {
+            return;
+        }
+        await fireDueReminders({
+            tasks,
+            now: new Date(),
+            markSent: async (taskId) => {
+                await markTaskRemindSent(taskId);
+                const task = tasks.find((item) => item.id === taskId);
+                if (task) {
+                    applyTask(
+                        { ...task, remindSent: true },
+                        settings.dailyNoteNotebook
+                    );
+                }
+            },
+            notify: (task) => this.deliverReminder(task, settings),
+            onError: (task, error) =>
+                console.error("[daily-todo] reminder failed", task.id, error)
+        });
+    }
+
+    private deliverReminder(task: Task, settings: Settings): void {
+        const body = reminderMessage(task);
+        const shown =
+            settings.systemNotification &&
+            showSystemNotification(t("reminderTitle"), body, () => {
+                void this.openKanban();
+            });
+        if (!shown && settings.inAppNotification) {
+            showMessage(body, 8000);
+        }
     }
 
     private openKanban(): void {
@@ -540,7 +616,13 @@ export default class DailyTodoPlugin extends Plugin {
         };
 
         const buildSwitch = (
-            key: "showCrossDayStrip" | "includeDoneInStrip" | "autoAdoptDailyNoteTasks",
+            key:
+                | "showCrossDayStrip"
+                | "includeDoneInStrip"
+                | "autoAdoptDailyNoteTasks"
+                | "reminderEnabled"
+                | "systemNotification"
+                | "inAppNotification",
             value: boolean
         ): HTMLInputElement => {
             draft[key] = value;
@@ -606,6 +688,51 @@ export default class DailyTodoPlugin extends Plugin {
             return container;
         };
 
+        const buildNotificationActions = (): HTMLElement => {
+            const container = document.createElement("div");
+            container.style.cssText =
+                "display:flex;flex-direction:column;gap:8px;align-items:flex-start;";
+            const status = document.createElement("span");
+            status.style.cssText = "color:var(--b3-theme-on-surface-light);";
+            const refreshStatus = (): void => {
+                const state = notificationState();
+                const key = `notificationState${state[0].toUpperCase()}${state.slice(1)}`;
+                status.textContent = tf("settingsNotificationState", { state: t(key) });
+            };
+            refreshStatus();
+
+            const request = document.createElement("button");
+            request.type = "button";
+            request.className = "b3-button b3-button--outline";
+            request.textContent = t("settingsRequestPermission");
+            request.addEventListener("click", () => {
+                void (async () => {
+                    const state = await requestNotificationPermission();
+                    refreshStatus();
+                    if (state === "denied") {
+                        showMessage(t("notificationStateDenied"), 5000, "error");
+                    }
+                })();
+            });
+
+            const test = document.createElement("button");
+            test.type = "button";
+            test.className = "b3-button b3-button--outline";
+            test.textContent = t("settingsTestNotification");
+            test.addEventListener("click", () => {
+                const shown = showSystemNotification(
+                    t("reminderTitle"),
+                    t("testNotificationBody")
+                );
+                if (!shown) {
+                    showMessage(t("testNotificationBody"), 5000);
+                }
+            });
+
+            container.append(status, request, test);
+            return container;
+        };
+
         const setting = new Setting({
             confirmCallback: async () => {
                 const next: Settings = normalizeSettings(draft);
@@ -650,6 +777,28 @@ export default class DailyTodoPlugin extends Plugin {
             title: t("settingsPriorityLabels"),
             description: t("settingsPriorityLabelsDesc"),
             createActionElement: buildPriorityLabels
+        });
+        setting.addItem({
+            title: t("settingsReminderGroup"),
+            description: t("settingsReminderEnabledDesc"),
+            createActionElement: () =>
+                buildSwitch("reminderEnabled", get(settingsStore).reminderEnabled)
+        });
+        setting.addItem({
+            title: t("settingsSystemNotification"),
+            description: t("settingsSystemNotificationDesc"),
+            createActionElement: () =>
+                buildSwitch("systemNotification", get(settingsStore).systemNotification)
+        });
+        setting.addItem({
+            title: t("settingsInAppNotification"),
+            description: t("settingsInAppNotificationDesc"),
+            createActionElement: () =>
+                buildSwitch("inAppNotification", get(settingsStore).inAppNotification)
+        });
+        setting.addItem({
+            title: t("settingsNotificationPermission"),
+            createActionElement: buildNotificationActions
         });
 
         this.setting = setting;

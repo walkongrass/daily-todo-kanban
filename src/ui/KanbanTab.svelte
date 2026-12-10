@@ -18,6 +18,7 @@
         setTaskDates,
         setTaskPriority,
         setTaskProgress,
+        setTaskRemind,
         setTaskStatus,
         updateTaskTitle
     } from "@/model/taskActions";
@@ -34,6 +35,7 @@
     import ExportDialog from "@/ui/ExportDialog.svelte";
     import KanbanBoard from "@/ui/KanbanBoard.svelte";
     import TaskDetail from "@/ui/TaskDetail.svelte";
+    import { requestNotificationPermission } from "@/ui/notifications";
     import { saveTextFile } from "@/ui/saveFile";
 
     const STATUS_LABEL_KEYS: Record<TaskStatus, string> = {
@@ -504,6 +506,41 @@
         }
     }
 
+    /** Persists the one-shot reminder stamp (`""` clears it). */
+    async function handleChangeRemind(remind: string): Promise<void> {
+        const task = selectedTask;
+        const notebook = settings.dailyNoteNotebook;
+        if (!task || !notebook) {
+            return;
+        }
+        try {
+            await setTaskRemind(task.id, remind);
+            applyTask(
+                {
+                    ...task,
+                    remind: remind === "" ? undefined : remind,
+                    remindSent: remind === "" ? undefined : false
+                },
+                notebook
+            );
+            scheduleRefresh(notebook, 3500);
+            // First reminder: ask for system-notification permission now.
+            if (remind !== "" && get(settingsStore).systemNotification) {
+                void requestNotificationPermission().then((state) => {
+                    if (state === "denied") {
+                        showMessage(t("notificationDeniedHint"), 6000, "error");
+                    }
+                });
+            }
+        } catch (err) {
+            showMessage(
+                `${t("updateRemindFailed", "更新提醒失败")}: ${String(err)}`,
+                5000,
+                "error"
+            );
+        }
+    }
+
     async function handleChangePriority(priority: Priority): Promise<void> {
         const task = selectedTask;
         const notebook = settings.dailyNoteNotebook;
@@ -648,6 +685,7 @@
             onChangeDates={(start, end) => void handleChangeDates(start, end)}
             onChangePriority={(priority) => void handleChangePriority(priority)}
             onChangeProgress={(progress) => void handleChangeProgress(progress)}
+            onChangeRemind={(remind) => void handleChangeRemind(remind)}
             onAddLog={(text) => void handleAddLog(text)}
             onOpenSource={handleOpenSource}
             onDetach={handleDetach}
