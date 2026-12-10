@@ -55,11 +55,21 @@ function triggerDownload(fileName: string, blob: Blob): void {
     }
 }
 
-export async function saveTextFile(
+export interface SaveBlobOptions {
+    mimeType: string;
+    extension: string;
+    description?: string;
+}
+
+/**
+ * Saves an arbitrary Blob (Markdown text or a zip) through the picker or the
+ * anchor fallback. Cancel semantics stay the same as the text helper.
+ */
+export async function saveBlobFile(
     fileName: string,
-    text: string
+    blob: Blob,
+    options: SaveBlobOptions
 ): Promise<SaveResult> {
-    const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
     const windowWithPicker = window as WindowWithSavePicker;
     const picker = windowWithPicker.showSaveFilePicker;
     if (!isElectron() && typeof picker === "function") {
@@ -68,8 +78,12 @@ export async function saveTextFile(
                 suggestedName: fileName,
                 types: [
                     {
-                        description: "Markdown",
-                        accept: { "text/markdown": [".md"] }
+                        description: options.description ?? options.mimeType,
+                        // The picker wants a bare MIME type; the Blob keeps
+                        // parameters such as `;charset=utf-8`.
+                        accept: {
+                            [options.mimeType.split(";")[0].trim()]: [options.extension]
+                        }
                     }
                 ]
             });
@@ -87,4 +101,16 @@ export async function saveTextFile(
     }
     triggerDownload(fileName, blob);
     return "saved";
+}
+
+export async function saveTextFile(
+    fileName: string,
+    text: string
+): Promise<SaveResult> {
+    const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+    return saveBlobFile(fileName, blob, {
+        mimeType: "text/markdown;charset=utf-8",
+        extension: ".md",
+        description: "Markdown"
+    });
 }

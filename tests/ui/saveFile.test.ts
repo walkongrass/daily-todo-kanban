@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isElectron, saveTextFile } from "@/ui/saveFile";
+import { isElectron, saveBlobFile, saveTextFile } from "@/ui/saveFile";
 
 const ORIGINAL_USER_AGENT = window.navigator.userAgent;
 
@@ -102,4 +102,24 @@ describe("saveTextFile", () => {
         expect(picker).not.toHaveBeenCalled();
         expect(clickSpy).toHaveBeenCalledTimes(1);
     });
+});
+
+it("passes the zip MIME type and extension to the picker", async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    const close = vi.fn().mockResolvedValue(undefined);
+    const picker = vi.fn().mockResolvedValue({ createWritable: async () => ({ write, close }) });
+    (window as any).showSaveFilePicker = picker;
+    const blob = new Blob([new Uint8Array([1])], { type: "application/zip" });
+    await expect(saveBlobFile("a.zip", blob, { mimeType: "application/zip", extension: ".zip" })).resolves.toBe("saved");
+    expect(picker).toHaveBeenCalledWith(expect.objectContaining({
+        suggestedName: "a.zip",
+        types: [expect.objectContaining({ accept: { "application/zip": [".zip"] } })]
+    }));
+    expect(write).toHaveBeenCalledWith(blob);
+});
+
+it("falls back to an anchor for zip blobs", async () => {
+    const blob = new Blob([new Uint8Array([1])], { type: "application/zip" });
+    await expect(saveBlobFile("a.zip", blob, { mimeType: "application/zip", extension: ".zip" })).resolves.toBe("saved");
+    expect(clickSpy).toHaveBeenCalledTimes(1);
 });
