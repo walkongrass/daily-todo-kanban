@@ -1,0 +1,2005 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>v1.3.2 交互预览 · 归档不展开与到期提醒</title>
+    <style>
+        :root {
+            --page-bg: #edf1f3;
+            --page-fg: #1b2126;
+            --page-muted: #5f6b74;
+            --page-line: #d5dce1;
+            --page-accent: #2f7f95;
+            --page-accent-fill: #409eba;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 0 0 72px;
+            background:
+                radial-gradient(1100px 520px at 12% -10%, rgb(64 158 186 / 9%), transparent 60%),
+                radial-gradient(900px 480px at 92% 2%, rgb(47 127 149 / 6%), transparent 55%),
+                var(--page-bg);
+            color: var(--page-fg);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .page-head,
+        .block,
+        .notes,
+        .page-foot {
+            max-width: 1120px;
+            margin: 0 auto;
+            padding-right: 24px;
+            padding-left: 24px;
+        }
+
+        .page-head {
+            padding-top: 44px;
+        }
+
+        .kicker {
+            margin: 0 0 10px;
+            color: var(--page-accent);
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: clamp(26px, 3vw, 34px);
+            font-weight: 650;
+            letter-spacing: -0.02em;
+        }
+
+        .subtitle {
+            max-width: 800px;
+            margin: 10px 0 0;
+            color: var(--page-muted);
+            font-size: 14px;
+            line-height: 1.75;
+        }
+
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin-top: 16px;
+            color: var(--page-muted);
+            font-size: 12px;
+        }
+
+        .legend-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--page-accent-fill);
+        }
+
+        .legend-sep {
+            color: var(--page-line);
+        }
+
+        .block {
+            margin-top: 44px;
+        }
+
+        .block-head {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px 24px;
+            margin-bottom: 14px;
+        }
+
+        .block-head h2 {
+            flex: 1 1 auto;
+            margin: 0;
+            font-size: 18px;
+            font-weight: 650;
+            letter-spacing: -0.01em;
+        }
+
+        .block-head p {
+            flex: 1 1 100%;
+            max-width: 760px;
+            margin: 0;
+            color: var(--page-muted);
+            font-size: 12.5px;
+            line-height: 1.65;
+        }
+
+        .block-tools {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .demo-btn {
+            height: 30px;
+            padding: 0 12px;
+            border: 1px solid var(--page-line);
+            border-radius: 5px;
+            background: #fff;
+            color: var(--page-fg);
+            font: inherit;
+            font-size: 12px;
+            cursor: pointer;
+            transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+        }
+
+        .demo-btn:hover {
+            border-color: var(--page-accent-fill);
+            color: var(--page-accent);
+        }
+
+        .demo-btn-primary {
+            border-color: var(--page-accent-fill);
+            background: var(--page-accent-fill);
+            color: #fff;
+        }
+
+        .demo-btn-primary:hover {
+            background: var(--page-accent);
+            color: #fff;
+        }
+
+        .demo-btn.small {
+            height: 24px;
+            padding: 0 8px;
+            font-size: 11px;
+        }
+
+        .switch-inline {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            color: var(--page-muted);
+            font-size: 12px;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .seg {
+            display: inline-flex;
+            gap: 2px;
+            padding: 3px;
+            border: 1px solid var(--page-line);
+            border-radius: 9px;
+            background: #fff;
+            box-shadow: 0 1px 2px rgb(16 24 40 / 4%);
+        }
+
+        .seg button {
+            padding: 5px 12px;
+            border: 0;
+            border-radius: 6px;
+            background: transparent;
+            color: #475467;
+            font: inherit;
+            font-size: 12px;
+            cursor: pointer;
+            transition: background 120ms ease, color 120ms ease;
+        }
+
+        .seg button:hover {
+            background: #f2f4f7;
+            color: #101828;
+        }
+
+        .seg button.active {
+            background: #1c2024;
+            color: #fff;
+        }
+
+        .switch-inline input {
+            accent-color: var(--page-accent-fill);
+        }
+
+        .theme-row {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 18px;
+        }
+
+        .theme-card {
+            padding: 16px;
+            border: 1px solid var(--page-line);
+            border-radius: 12px;
+            background: var(--bg);
+            color: var(--fg);
+            box-shadow: 0 12px 36px rgb(24 39 47 / 7%);
+        }
+
+        .theme-card.light {
+            --bg: #ffffff;
+            --surface: #f2f3f5;
+            --surface-soft: #f8f9fa;
+            --fg: #1f2328;
+            --muted: #6b7280;
+            --border: #d7dae0;
+            --accent: #409eba;
+            --accent-text: #2c7f99;
+            --accent-soft: rgb(64 158 186 / 14%);
+            --primary: #3b82f6;
+            --success: #2f9e6a;
+            --success-soft: rgb(47 158 106 / 12%);
+            --danger: #d9453d;
+            --shadow: 0 1px 2px rgb(16 24 40 / 10%);
+        }
+
+        .theme-card.dark {
+            --bg: #202124;
+            --surface: #2b2d31;
+            --surface-soft: #24262a;
+            --fg: #d7d9dd;
+            --muted: #8d939c;
+            --border: #3d4045;
+            --accent: #4fb3cf;
+            --accent-text: #6fc3da;
+            --accent-soft: rgb(79 179 207 / 18%);
+            --primary: #4c8ef7;
+            --success: #5bc08a;
+            --success-soft: rgb(91 192 138 / 16%);
+            --danger: #e5534b;
+            --shadow: 0 1px 2px rgb(0 0 0 / 35%);
+        }
+
+        .theme-label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin: 0 0 12px 2px;
+            color: var(--muted);
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+        }
+
+        .theme-label i {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--accent);
+        }
+
+        /* ================= Board ================= */
+
+        .board-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 8px;
+        }
+
+        .kanban-column {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            min-height: 420px;
+            padding: 9px;
+            border-radius: 8px;
+            background: var(--surface);
+            transition: background 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .kanban-column.drag-over {
+            background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+            box-shadow: inset 0 0 0 2px var(--accent);
+        }
+
+        .column-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 0 4px;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .column-count {
+            min-width: 20px;
+            padding: 0 6px;
+            border-radius: 10px;
+            background: var(--bg);
+            color: var(--muted);
+            font-size: 11px;
+            font-weight: 500;
+            line-height: 18px;
+            text-align: center;
+            font-variant-numeric: tabular-nums;
+            transition: background 0.2s ease, color 0.2s ease;
+        }
+
+        .column-count.pulse,
+        .month-count.pulse {
+            background: var(--accent-soft);
+            color: var(--accent-text);
+        }
+
+        .column-body {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .column-empty {
+            padding: 10px 4px;
+            color: var(--muted);
+            font-size: 12px;
+            text-align: center;
+        }
+
+        .month-group {
+            position: relative;
+            flex: 0 0 auto;
+        }
+
+        .month-group::before,
+        .month-group::after {
+            content: "";
+            position: absolute;
+            height: 16px;
+            border: 1px solid var(--border);
+            border-bottom: 0;
+            border-radius: 6px 6px 0 0;
+            background: var(--bg);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .month-group::before {
+            top: -4px;
+            left: 5px;
+            right: 5px;
+            opacity: 0.85;
+        }
+
+        .month-group::after {
+            top: -7px;
+            left: 12px;
+            right: 12px;
+            opacity: 0.42;
+        }
+
+        .month-header {
+            position: relative;
+            z-index: 1;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            width: 100%;
+            height: 34px;
+            margin: 0;
+            padding: 0 8px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: var(--bg);
+            color: var(--fg);
+            box-shadow: var(--shadow);
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+            transition: border-color 0.15s ease, background 0.15s ease;
+        }
+
+        .month-header:hover {
+            border-color: var(--accent);
+            background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+        }
+
+        .month-header:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+
+        .month-chevron {
+            flex: 0 0 auto;
+            color: var(--muted);
+            transition: transform 0.18s ease;
+        }
+
+        .month-group.is-expanded .month-chevron {
+            transform: rotate(90deg);
+        }
+
+        .month-name {
+            overflow: hidden;
+            font-size: 12.5px;
+            font-weight: 600;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .month-chip {
+            flex: 0 0 auto;
+            height: 16px;
+            padding: 0 5px;
+            border-radius: 8px;
+            background: var(--accent-soft);
+            color: var(--accent-text);
+            font-size: 10px;
+            font-weight: 600;
+            line-height: 16px;
+        }
+
+        .month-count {
+            flex: 0 0 auto;
+            min-width: 20px;
+            margin-left: auto;
+            padding: 0 6px;
+            border-radius: 10px;
+            background: var(--surface);
+            color: var(--muted);
+            font-size: 11px;
+            font-weight: 500;
+            line-height: 18px;
+            text-align: center;
+            font-variant-numeric: tabular-nums;
+            transition: background 0.2s ease, color 0.2s ease;
+        }
+
+        .month-cards {
+            display: grid;
+            grid-template-rows: 0fr;
+            transition: grid-template-rows 0.24s ease;
+        }
+
+        .month-group.is-expanded .month-cards {
+            grid-template-rows: 1fr;
+        }
+
+        .month-cards-inner {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        .month-group.is-expanded .month-cards-inner {
+            padding-top: 8px;
+        }
+
+        .task-card {
+            display: flex;
+            overflow: hidden;
+            border-radius: 6px;
+            background: var(--bg);
+            box-shadow: var(--shadow);
+            cursor: grab;
+        }
+
+        .task-card:active {
+            cursor: grabbing;
+        }
+
+        .task-card.dragging {
+            opacity: 0.45;
+        }
+
+        .priority-bar {
+            flex: 0 0 4px;
+            width: 4px;
+            background: #6b8cae;
+        }
+
+        .priority-0 .priority-bar {
+            background: #e5534b;
+        }
+
+        .priority-1 .priority-bar {
+            background: #e8a33d;
+        }
+
+        .card-body {
+            display: flex;
+            flex: 1;
+            flex-direction: column;
+            gap: 3px;
+            min-width: 0;
+            padding: 7px 9px;
+        }
+
+        .card-title {
+            overflow: hidden;
+            font-size: 12.5px;
+            font-weight: 500;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .card-meta {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            color: var(--muted);
+            font-size: 11px;
+        }
+
+        .demo-status {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            min-height: 20px;
+            margin: 12px 2px 0;
+            color: var(--page-accent);
+            font-size: 12px;
+            line-height: 1.6;
+        }
+
+        .link-btn {
+            padding: 0;
+            border: 0;
+            background: none;
+            color: var(--page-accent);
+            font: inherit;
+            font-size: 12px;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+            cursor: pointer;
+        }
+
+        .board-note {
+            display: flex;
+            align-items: flex-start;
+            gap: 7px;
+            margin: 10px 2px 0;
+            color: var(--page-muted);
+            font-size: 12px;
+            line-height: 1.65;
+        }
+
+        .board-note svg {
+            flex: 0 0 auto;
+            width: 13px;
+            height: 13px;
+            margin-top: 2px;
+            color: var(--accent-text);
+        }
+
+        /* ================= Drawer ================= */
+
+        .drawer-stage {
+            display: flex;
+            justify-content: center;
+            padding: 4px 0 0;
+        }
+
+        .drawer {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            width: 100%;
+            min-height: 640px;
+            padding: 16px;
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            background: var(--bg);
+            color: var(--fg);
+            box-shadow: 0 18px 50px rgb(15 23 42 / 10%);
+        }
+
+        .dark .drawer {
+            box-shadow: 0 18px 50px rgb(0 0 0 / 40%);
+        }
+
+        .d-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .d-title {
+            margin: 0;
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        .d-close {
+            padding: 2px 8px;
+            border: 0;
+            border-radius: 4px;
+            background: none;
+            color: inherit;
+            font: inherit;
+            font-size: 12px;
+            cursor: pointer;
+            opacity: 0.75;
+        }
+
+        .d-field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            font-size: 12px;
+        }
+
+        .d-field > span {
+            color: var(--fg);
+        }
+
+        .d-row {
+            display: flex;
+            gap: 8px;
+        }
+
+        .d-row .d-field {
+            flex: 1;
+        }
+
+        .d-input,
+        .d-select {
+            width: 100%;
+            padding: 4px 8px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            background: var(--bg);
+            color: inherit;
+            font: inherit;
+            font-size: 13px;
+        }
+
+        .d-input {
+            height: 28px;
+        }
+
+        .d-select {
+            height: 28px;
+            padding-right: 26px;
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a8f98' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 9px center;
+        }
+
+        .d-select:disabled,
+        .d-input:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+
+        .d-desc {
+            margin: 0;
+            padding: 7px 8px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: var(--surface);
+            font-size: 12.5px;
+            line-height: 1.55;
+        }
+
+        .d-remind-field {
+            padding: 9px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--surface-soft);
+        }
+
+        .d-remind-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .d-remind-title {
+            display: inline-flex;
+            flex: 0 0 auto;
+            align-items: center;
+            gap: 5px;
+            font-size: 12.5px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        .d-remind-head .d-select {
+            flex: 1 1 auto;
+            width: auto;
+            min-width: 0;
+        }
+
+        .d-remind-title svg {
+            color: var(--accent-text);
+        }
+
+        .d-remind-custom[hidden] {
+            display: none;
+        }
+
+        .d-remind-hint {
+            margin: 0;
+            color: var(--muted);
+            font-size: 11.5px;
+            line-height: 1.5;
+        }
+
+        .d-remind-hint.is-off {
+            color: var(--muted);
+        }
+
+        .d-remind-hint.is-error {
+            color: var(--danger);
+        }
+
+        .d-progress {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .d-progress-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 12px;
+        }
+
+        .d-progress-value {
+            font-variant-numeric: tabular-nums;
+        }
+
+        .d-range {
+            width: 100%;
+            margin: 6px 0 0;
+            accent-color: var(--primary);
+        }
+
+        .d-logs {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding-top: 4px;
+            border-top: 1px solid var(--border);
+        }
+
+        .d-section-title {
+            margin: 0;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .d-log {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            font-size: 12px;
+            line-height: 1.5;
+        }
+
+        .d-log-time {
+            color: var(--muted);
+            font-size: 11px;
+        }
+
+        .d-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: auto;
+            padding-top: 8px;
+        }
+
+        .d-btn {
+            padding: 4px 10px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            background: var(--surface);
+            color: inherit;
+            font: inherit;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .d-btn-danger {
+            border-color: var(--danger);
+            color: var(--danger);
+            background: none;
+        }
+
+        /* ================= Settings ================= */
+
+        .settings {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            padding: 14px 16px 16px;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            background: var(--bg);
+            color: var(--fg);
+            box-shadow: 0 12px 36px rgb(24 39 47 / 7%);
+        }
+
+        .s-title {
+            margin: 0 0 6px;
+            font-size: 14px;
+            font-weight: 650;
+        }
+
+        .s-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            padding: 9px 0;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .s-row:last-of-type {
+            border-bottom: 0;
+        }
+
+        .s-row b {
+            display: block;
+            font-size: 12.5px;
+            font-weight: 600;
+        }
+
+        .s-row p {
+            margin: 2px 0 0;
+            color: var(--muted);
+            font-size: 11.5px;
+            line-height: 1.5;
+        }
+
+        .switch {
+            position: relative;
+            flex: 0 0 auto;
+            width: 34px;
+            height: 20px;
+            cursor: pointer;
+        }
+
+        .switch input {
+            position: absolute;
+            opacity: 0;
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            cursor: pointer;
+        }
+
+        .switch span {
+            display: block;
+            width: 34px;
+            height: 20px;
+            border-radius: 10px;
+            background: var(--border);
+            transition: background 0.16s ease;
+        }
+
+        .switch span::after {
+            content: "";
+            display: block;
+            width: 16px;
+            height: 16px;
+            margin: 2px;
+            border-radius: 50%;
+            background: #fff;
+            box-shadow: 0 1px 2px rgb(0 0 0 / 25%);
+            transition: transform 0.16s ease;
+        }
+
+        .switch input:checked + span {
+            background: var(--accent);
+        }
+
+        .switch input:checked + span::after {
+            transform: translateX(14px);
+        }
+
+        .s-perm {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 0;
+            color: var(--muted);
+            font-size: 11.5px;
+            line-height: 1.5;
+        }
+
+        .perm-chip {
+            padding: 1px 7px;
+            border-radius: 9px;
+            font-size: 10.5px;
+            font-weight: 600;
+        }
+
+        .perm-chip.ok {
+            background: var(--success-soft);
+            color: var(--success);
+        }
+
+        .perm-chip.unasked {
+            background: var(--surface-soft);
+            color: var(--muted);
+            border: 1px solid var(--border);
+        }
+
+        .perm-chip.denied {
+            background: color-mix(in srgb, var(--danger) 12%, transparent);
+            color: var(--danger);
+        }
+
+        .s-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            padding-top: 8px;
+        }
+
+        .s-note {
+            margin: 8px 0 0;
+            color: var(--muted);
+            font-size: 11.5px;
+            line-height: 1.55;
+        }
+
+        /* ================= Notification preview ================= */
+
+        .notify-stage {
+            position: relative;
+            display: flex;
+            align-items: flex-end;
+            justify-content: flex-end;
+            min-height: 300px;
+            padding: 16px;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            background:
+                radial-gradient(420px 220px at 80% 90%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%),
+                var(--surface);
+            overflow: hidden;
+        }
+
+        .notify-hint {
+            position: absolute;
+            top: 14px;
+            left: 16px;
+            max-width: 58%;
+            color: var(--muted);
+            font-size: 11.5px;
+            line-height: 1.6;
+        }
+
+        .notify-actions {
+            position: absolute;
+            top: 76px;
+            left: 16px;
+        }
+
+        .win-toast {
+            width: 320px;
+            max-width: 100%;
+            padding: 12px 14px;
+            border: 1px solid color-mix(in srgb, var(--border) 60%, #000);
+            border-radius: 10px;
+            background: rgb(32 33 36 / 96%);
+            color: #f3f4f6;
+            box-shadow: 0 14px 40px rgb(0 0 0 / 35%);
+            transform: translateY(10px);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+        }
+
+        .win-toast.is-visible {
+            transform: translateY(0);
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .wt-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            color: #b9bec6;
+            font-size: 10.5px;
+        }
+
+        .wt-app {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .wt-app i {
+            width: 12px;
+            height: 12px;
+            border-radius: 3px;
+            background: #4fb3cf;
+        }
+
+        .wt-title {
+            margin-top: 7px;
+            font-size: 12.5px;
+            font-weight: 600;
+        }
+
+        .wt-body {
+            margin-top: 2px;
+            color: #e5e7eb;
+            font-size: 12px;
+            line-height: 1.5;
+        }
+
+        .wt-actions {
+            display: flex;
+            gap: 6px;
+            margin-top: 10px;
+        }
+
+        .wt-actions button {
+            height: 24px;
+            padding: 0 9px;
+            border: 1px solid rgb(255 255 255 / 22%);
+            border-radius: 4px;
+            background: rgb(255 255 255 / 8%);
+            color: #f3f4f6;
+            font: inherit;
+            font-size: 11px;
+            cursor: pointer;
+        }
+
+        .wt-actions button:hover {
+            background: rgb(255 255 255 / 16%);
+        }
+
+        /* ================= Catch-up ================= */
+
+        .catchup {
+            padding: 14px 16px;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            background: var(--bg);
+            color: var(--fg);
+            box-shadow: 0 12px 36px rgb(24 39 47 / 7%);
+        }
+
+        .cu-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .cu-head b {
+            font-size: 12.5px;
+            font-weight: 600;
+        }
+
+        .cu-tag {
+            padding: 1px 7px;
+            border-radius: 9px;
+            background: var(--accent-soft);
+            color: var(--accent-text);
+            font-size: 10.5px;
+            font-weight: 600;
+        }
+
+        .cu-body {
+            margin: 8px 0 0;
+            color: var(--muted);
+            font-size: 11.5px;
+            line-height: 1.55;
+        }
+
+        .cu-list {
+            margin: 8px 0 0;
+            padding-left: 18px;
+            color: var(--fg);
+            font-size: 12px;
+            line-height: 1.7;
+        }
+
+        .cu-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 10px;
+        }
+
+        .two-col {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 18px;
+            margin-top: 18px;
+        }
+
+        .sub-head {
+            margin: 26px 0 12px;
+            color: var(--page-muted);
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+        }
+
+        /* ================= Notes ================= */
+
+        .notes {
+            margin-top: 46px;
+        }
+
+        .notes h2 {
+            margin: 0 0 14px;
+            font-size: 18px;
+            font-weight: 650;
+        }
+
+        .notes-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 14px;
+        }
+
+        .note {
+            padding: 14px 16px;
+            border: 1px solid var(--page-line);
+            border-radius: 10px;
+            background: #fff;
+            box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
+        }
+
+        .note h3 {
+            margin: 0 0 8px;
+            font-size: 13px;
+            font-weight: 650;
+        }
+
+        .note p,
+        .note li {
+            margin: 0;
+            color: var(--page-muted);
+            font-size: 12px;
+            line-height: 1.7;
+        }
+
+        .note ul {
+            margin: 0;
+            padding-left: 16px;
+        }
+
+        .note code {
+            padding: 0 3px;
+            border-radius: 3px;
+            background: #f2f4f7;
+            font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+            font-size: 11px;
+        }
+
+        .page-foot {
+            margin-top: 30px;
+            color: var(--page-muted);
+            font-size: 11.5px;
+            text-align: center;
+        }
+
+        @media (max-width: 980px) {
+            .theme-row,
+            .two-col {
+                grid-template-columns: minmax(0, 1fr);
+            }
+
+            .notes-grid {
+                grid-template-columns: minmax(0, 1fr);
+            }
+        }
+
+        @media (max-width: 760px) {
+            .board-mini {
+                margin: 0 -6px;
+                padding: 0 6px 8px;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+            }
+
+            .board-grid {
+                min-width: 700px;
+            }
+
+            .notify-stage {
+                min-height: 360px;
+            }
+        }
+    </style>
+</head>
+<body>
+<header class="page-head">
+    <p class="kicker">Daily Todo Kanban · v1.3.2 交互预览</p>
+    <h1>归档不展开 · 到期提醒与系统通知</h1>
+    <p class="subtitle">
+        给 owner 确认用的 HTML demo，对应需求：① 任务拖入「已完成 / 已取消」后不展开归档月份，仅更新统计数字；
+        ② 任务支持到期提醒，并可管理调用系统通知。确认后再进入开发（TDD）。
+    </p>
+    <div class="legend">
+        <span class="legend-dot"></span> 可直接拖拽体验
+        <span class="legend-sep">·</span> 可切换浅色 / 深色
+        <span class="legend-sep">·</span> demo 内「今天」= 2026-12-10，先勾选需求可再调整
+    </div>
+</header>
+
+<main>
+    <!-- ================= Block 1 ================= -->
+    <section class="block" id="block-archive">
+        <div class="block-head">
+            <h2>1 · 拖入完成 / 取消：不展开归档月份，只更新数字</h2>
+            <div class="block-tools">
+                <div class="seg" role="group" aria-label="主题切换">
+                    <button type="button" class="active" data-board-theme="light">浅色</button>
+                    <button type="button" data-board-theme="dark">深色</button>
+                </div>
+                <label class="switch-inline">
+                    <input type="checkbox" id="old-behavior"> 对比旧行为（拖入后自动展开月份）
+                </label>
+                <button class="demo-btn" id="reset-board" type="button">重置演示</button>
+            </div>
+        </div>
+        <p>
+            把任意卡片拖到「已完成」或「已取消」：目标月份组保持折叠，列头与月份计数 +1 并闪动；
+            8 秒内可撤销。勾选「对比旧行为」可以看到 v1.3.1 现在会自动展开新落入的月份。
+        </p>
+
+        <article class="theme-card light" id="board-card">
+            <p class="theme-label"><i></i><span id="board-theme-label">浅色主题</span></p>
+            <div class="board-mini" data-board></div>
+        </article>
+
+        <div class="demo-status" id="archive-status">
+            把「整理周三会议纪要」拖到「已完成」试试：月份组保持折叠，列头与月份计数 +1。
+        </div>
+
+        <div class="board-note">
+            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.4" fill="none" stroke="currentColor" stroke-width="1.4"></circle>
+                <path d="M8 7.2v3.4M8 5.1v.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"></path>
+            </svg>
+            <span>
+                规则说明：未来日期的任务被拖入「已完成」时，开始日期会按现有规则改为今天，所以它会落到
+                2026 年 12 月的月份组里；本月组仍保持折叠。月份组只有在用户主动点击时才会展开。
+            </span>
+        </div>
+    </section>
+
+    <!-- ================= Block 2 ================= -->
+    <section class="block" id="block-reminder">
+        <div class="block-head">
+            <h2>2 · 到期提醒与系统通知</h2>
+            <div class="block-tools">
+                <label class="switch-inline">
+                    <input type="checkbox" id="no-end-preview"> 预览「无结束日期」状态
+                </label>
+            </div>
+        </div>
+        <p>
+            任务详情里新增「提醒」设置：默认跟随结束日期（到期当天 09:00），也可以提前 1 天或自定义时间。
+            设置后，SiYuan 在运行期间通过系统通知提醒；设置面板统一管理开关与系统授权。
+        </p>
+
+        <div class="theme-row">
+            <article class="theme-card light">
+                <p class="theme-label"><i></i>浅色主题 · 任务详情</p>
+                <div class="drawer-stage"><div class="drawer" data-drawer></div></div>
+            </article>
+            <article class="theme-card dark">
+                <p class="theme-label"><i></i>深色主题 · 任务详情</p>
+                <div class="drawer-stage"><div class="drawer" data-drawer></div></div>
+            </article>
+        </div>
+
+        <div class="sub-head">设置面板 · 通知权限与降级</div>
+        <div class="two-col">
+            <article class="theme-card light">
+                <p class="theme-label"><i></i>插件设置 · 提醒</p>
+                <div class="settings">
+                    <h3 class="s-title">设置</h3>
+                    <div class="s-row">
+                        <div>
+                            <b>到期提醒</b>
+                            <p>任务到达结束日期时提醒你（默认开启）</p>
+                        </div>
+                        <label class="switch"><input type="checkbox" checked aria-label="到期提醒"><span></span></label>
+                    </div>
+                    <div class="s-row">
+                        <div>
+                            <b>系统通知</b>
+                            <p>通过操作系统通知中心弹出提醒</p>
+                        </div>
+                        <label class="switch"><input type="checkbox" checked aria-label="系统通知"><span></span></label>
+                    </div>
+                    <div class="s-perm" id="perm-row">
+                        <span class="perm-chip ok" id="perm-chip">已授权</span>
+                        <span id="perm-text">系统通知权限已开启</span>
+                        <button class="demo-btn small" type="button" data-perm-set="unasked">模拟未授权</button>
+                        <button class="demo-btn small" type="button" data-perm-set="denied">模拟已拒绝</button>
+                        <button class="demo-btn small" type="button" data-perm-set="ok">模拟已授权</button>
+                    </div>
+                    <div class="s-row">
+                        <div>
+                            <b>应用内提示</b>
+                            <p>在思源内显示轻提示，作为系统通知的补充</p>
+                        </div>
+                        <label class="switch"><input type="checkbox" checked aria-label="应用内提示"><span></span></label>
+                    </div>
+                    <div class="s-actions">
+                        <button class="demo-btn demo-btn-primary" id="test-toast" type="button">发送测试通知</button>
+                    </div>
+                    <p class="s-note">
+                        提醒依赖 SiYuan 保持运行；关闭期间的提醒会在下次启动时汇总提示（建议，待确认）。
+                        系统通知只在桌面端可用，浏览器端降级为应用内提示。
+                    </p>
+                </div>
+            </article>
+
+            <article class="theme-card dark">
+                <p class="theme-label"><i></i>通知与启动补发 · 预览</p>
+                <div class="notify-stage">
+                    <p class="notify-hint">
+                        系统通知示意（实际由操作系统渲染，不可点击）。<br>
+                        点下面的「模拟到期触发」查看效果；设置面板里的「发送测试通知」触发同一个预览。
+                    </p>
+                    <div class="notify-actions">
+                        <button class="demo-btn" id="simulate-toast" type="button">模拟到期触发</button>
+                    </div>
+                    <div class="win-toast" id="win-toast" role="status" aria-live="polite">
+                        <div class="wt-head">
+                            <span class="wt-app"><i></i>思源笔记 · Daily Todo Kanban</span>
+                            <span>现在</span>
+                        </div>
+                        <div class="wt-title">到期提醒</div>
+                        <div class="wt-body">「写周报」今天 18:00 到期</div>
+                        <div class="wt-actions">
+                            <button type="button" data-toast-close>打开任务</button>
+                            <button type="button" data-toast-snooze>10 分钟后再提醒</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="sub-head" style="margin-top: 16px;">启动时补发（建议）</div>
+                <div class="catchup">
+                    <div class="cu-head">
+                        <b>你有 2 条错过的到期提醒</b>
+                        <span class="cu-tag">建议</span>
+                    </div>
+                    <p class="cu-body">SiYuan 关闭期间错过的提醒，下次启动时汇总提示，避免静默错过。</p>
+                    <ul class="cu-list">
+                        <li>「写周报」12-10 18:00 到期</li>
+                        <li>「走查 v1.3.1 导出流程」12-11 09:00 到期</li>
+                    </ul>
+                    <div class="cu-actions">
+                        <button class="demo-btn" type="button" onclick="this.closest('.catchup').style.opacity=0.5">全部知道了</button>
+                    </div>
+                </div>
+            </article>
+        </div>
+    </section>
+
+    <!-- ================= Notes ================= -->
+    <section class="notes">
+        <h2>待确认与实现要点</h2>
+        <div class="notes-grid">
+            <article class="note">
+                <h3>需要 owner 确认</h3>
+                <ul>
+                    <li><b>拖入反馈</b>：保持折叠后，是否接受「计数闪动 + 状态行提示 + 8 秒内可撤销」？撤销可以去掉。</li>
+                    <li><b>归档日期</b>：现在按开始月份分组；如果你说的「归档日期」是按完成时间归档，需要另定。</li>
+                    <li><b>完成 / 取消后</b>：提醒是否自动关闭（不再提醒）？</li>
+                    <li><b>提醒默认值</b>：到期当天 09:00 是否合适？还是提前 1 天？</li>
+                    <li><b>稍后提醒</b>：通知上的「10 分钟后再提醒」要不要？</li>
+                    <li><b>启动补发</b>：错过提醒的汇总提示是否需要？</li>
+                </ul>
+            </article>
+
+            <article class="note">
+                <h3>交互规则（本 demo 已实现）</h3>
+                <ul>
+                    <li>拖入「已完成 / 已取消」：月份组保持折叠，列头与月份计数即时更新并闪动一次。</li>
+                    <li>月份组只在用户主动点击月份头时展开 / 折叠；拖入不会改变展开状态。</li>
+                    <li>未来日期的任务完成后落到当前月份（沿用 v1.3.1 的日期规则）。</li>
+                    <li>某月份最后一条任务被移走后，空月份组自动消失。</li>
+                    <li>提醒跟随结束日期；没有结束日期时提醒设置禁用，并提示先设置日期。</li>
+                </ul>
+            </article>
+
+            <article class="note">
+                <h3>实现要点（确认后给 Dev）</h3>
+                <ul>
+                    <li>存储：块属性 <code>custom-todo-remind=YYYY-MM-DD HH:mm</code>，跟随文档；不写私有库，停用插件仍可读。</li>
+                    <li>调度：插件运行期每分钟检查一次；用 Electron <code>Notification</code> API 发系统通知，应用内提示兜底。</li>
+                    <li>权限：首次设置提醒时请求通知权限；被拒绝时提示到系统设置开启。</li>
+                    <li>启动补发：扫出「提醒时间已过且未发送」的任务，汇总一条提示（如确认要做）。</li>
+                    <li>测试：调度与边界（跨天、无结束日期、完成/取消、权限拒绝）用 fake clock 单测覆盖。</li>
+                </ul>
+            </article>
+        </div>
+    </section>
+</main>
+
+<footer class="page-foot">2026-12-10 · v1.3.2 交互预览，不改插件代码 · 确认后进入 TDD 开发</footer>
+
+<script>
+(() => {
+    "use strict";
+
+    // ======================= Board demo =======================
+    const DEMO_TODAY = "2026-12-10";
+    const COLUMNS = [
+        { key: "todo", label: "未开始" },
+        { key: "doing", label: "进行中" },
+        { key: "done", label: "已完成", grouped: true },
+        { key: "cancelled", label: "已取消", grouped: true }
+    ];
+
+    const INITIAL_TASKS = [
+        { id: "t1", title: "整理周三会议纪要", status: "todo", priority: 1, start: "2026-12-10", end: "2026-12-11", progress: 0 },
+        { id: "t2", title: "收集 12 月团建意见", status: "todo", priority: 2, start: "2026-12-11", end: "2026-12-14", progress: 0 },
+        { id: "t3", title: "准备年度总结", status: "todo", priority: 1, start: "2026-12-28", end: "2026-12-31", progress: 0 },
+        { id: "t4", title: "走查 v1.3.1 导出流程", status: "doing", priority: 1, start: "2026-12-08", end: "2026-12-12", progress: 40 },
+        { id: "t5", title: "优化时间线年索引", status: "doing", priority: 2, start: "2026-12-07", end: "2026-12-15", progress: 20 },
+        { id: "t6", title: "新华资产上线需求评估", status: "done", priority: 0, start: "2026-12-07", end: "2026-12-08", progress: 100 },
+        { id: "t7", title: "26年KPI考核以及年底述职", status: "done", priority: 2, start: "2026-12-08", end: "2026-12-08", progress: 100 },
+        { id: "t8", title: "非标双10%方案预估", status: "done", priority: 1, start: "2026-12-08", end: "2026-12-09", progress: 100 },
+        { id: "t9", title: "11月红黑榜数据", status: "done", priority: 1, start: "2026-11-18", end: "2026-11-19", progress: 100 },
+        { id: "t10", title: "旧版导出格式清理", status: "done", priority: 2, start: "2026-11-12", end: "2026-11-12", progress: 100 },
+        { id: "t11", title: "三季度数据归档", status: "done", priority: 2, start: "2026-10-28", end: "2026-10-28", progress: 100 },
+        { id: "t12", title: "双十二物料设计", status: "cancelled", priority: 2, start: "2026-12-03", end: "2026-12-06", progress: 0 }
+    ];
+
+    let tasks = cloneTasks(INITIAL_TASKS);
+    let expanded = {}; // `${status}:${month}` -> true
+    let oldBehavior = false;
+    let dragId = null;
+    let undoState = null;
+    let undoToken = 0;
+
+    function cloneTasks(list) {
+        return list.map((task) => Object.assign({}, task));
+    }
+
+    function monthOf(dateStr) {
+        return (dateStr || "").slice(0, 7);
+    }
+
+    function monthLabel(month) {
+        const parts = month.split("-");
+        return `${parts[0]}年${Number(parts[1])}月`;
+    }
+
+    function tasksFor(status) {
+        return tasks.filter((task) => task.status === status);
+    }
+
+    function groupsFor(status) {
+        const map = new Map();
+        tasksFor(status).forEach((task) => {
+            const month = monthOf(task.start);
+            if (!map.has(month)) {
+                map.set(month, []);
+            }
+            map.get(month).push(task);
+        });
+        return Array.from(map.entries())
+            .sort((a, b) => (a[0] < b[0] ? 1 : -1));
+    }
+
+    function cardHtml(task) {
+        return `
+            <article class="task-card priority-${task.priority}" draggable="true" data-task-id="${task.id}">
+                <span class="priority-bar"></span>
+                <div class="card-body">
+                    <span class="card-title">${task.title}</span>
+                    <span class="card-meta">
+                        <span>${task.start.slice(5)}${task.end ? " → " + task.end.slice(5) : ""}</span>
+                        <span>${task.progress}%</span>
+                    </span>
+                </div>
+            </article>`;
+    }
+
+    function monthGroupHtml(status, month, list) {
+        const key = `${status}:${month}`;
+        const isExpanded = Boolean(expanded[key]);
+        const isCurrent = month === DEMO_TODAY.slice(0, 7);
+        return `
+            <section class="month-group ${isExpanded ? "is-expanded" : ""}" data-month-group="${key}">
+                <button class="month-header" type="button" data-toggle-month="${key}" aria-expanded="${isExpanded}">
+                    <svg class="month-chevron" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6"
+                            stroke-linecap="round" stroke-linejoin="round"></path>
+                    </svg>
+                    <span class="month-name">${monthLabel(month)}</span>
+                    ${isCurrent ? '<span class="month-chip">本月</span>' : ""}
+                    <span class="month-count" data-month-count="${key}">${list.length}</span>
+                </button>
+                <div class="month-cards">
+                    <div class="month-cards-inner">
+                        ${list.map(cardHtml).join("")}
+                    </div>
+                </div>
+            </section>`;
+    }
+
+    function columnHtml(column) {
+        const list = tasksFor(column.key);
+        let body;
+        if (column.grouped) {
+            const groups = groupsFor(column.key);
+            body = groups.length
+                ? groups.map(([month, groupTasks]) => monthGroupHtml(column.key, month, groupTasks)).join("")
+                : '<div class="column-empty">暂无任务</div>';
+        } else {
+            body = list.length
+                ? list.map(cardHtml).join("")
+                : '<div class="column-empty">暂无任务</div>';
+        }
+        return `
+            <section class="kanban-column" data-column="${column.key}">
+                <header class="column-head">
+                    <span>${column.label}</span>
+                    <span class="column-count" data-col-count="${column.key}">${list.length}</span>
+                </header>
+                <div class="column-body">${body}</div>
+            </section>`;
+    }
+
+    function renderBoards() {
+        document.querySelectorAll("[data-board]").forEach((board) => {
+            board.innerHTML = `<div class="board-grid">${COLUMNS.map(columnHtml).join("")}</div>`;
+        });
+    }
+
+    function pulseCounts(status, month) {
+        const targets = document.querySelectorAll(
+            `[data-col-count="${status}"], [data-month-count="${status}:${month}"]`
+        );
+        targets.forEach((node) => node.classList.add("pulse"));
+        window.setTimeout(() => {
+            targets.forEach((node) => node.classList.remove("pulse"));
+        }, 900);
+    }
+
+    function statusEl() {
+        return document.getElementById("archive-status");
+    }
+
+    function setArchiveStatus(html) {
+        statusEl().innerHTML = html;
+    }
+
+    function defaultStatusText() {
+        setArchiveStatus("把「整理周三会议纪要」拖到「已完成」试试：月份组保持折叠，列头与月份计数 +1。");
+    }
+
+    function clearUndo() {
+        undoToken += 1;
+        undoState = null;
+    }
+
+    function showStatus(task, toStatus, month) {
+        const statusLabel = COLUMNS.find((c) => c.key === toStatus).label;
+        const token = ++undoToken;
+        undoState = { taskId: task.id, prev: task.__prev, expandedSnapshot: task.__snapshot };
+        setArchiveStatus(
+            `已把「${task.title}」移入「${statusLabel} · ${monthLabel(month)}」—— 月份组保持折叠，数字已更新。` +
+            '<button class="link-btn" type="button" data-undo>撤销</button>'
+        );
+        window.setTimeout(() => {
+            if (token === undoToken) {
+                clearUndo();
+                defaultStatusText();
+            }
+        }, 8000);
+    }
+
+    function moveTask(id, toStatus) {
+        const task = tasks.find((item) => item.id === id);
+        if (!task || task.status === toStatus) {
+            return;
+        }
+        const snapshot = Object.assign({}, expanded);
+        const prev = { status: task.status, start: task.start };
+        task.status = toStatus;
+        if (toStatus === "done" && task.start > DEMO_TODAY) {
+            task.start = DEMO_TODAY;
+        }
+        const month = monthOf(task.start);
+        if ((toStatus === "done" || toStatus === "cancelled") && oldBehavior) {
+            expanded[`${toStatus}:${month}`] = true;
+        }
+        task.__prev = prev;
+        task.__snapshot = snapshot;
+        renderBoards();
+        pulseCounts(toStatus, month);
+        showStatus(task, toStatus, month);
+        delete task.__prev;
+        delete task.__snapshot;
+    }
+
+    function resetBoard() {
+        clearUndo();
+        tasks = cloneTasks(INITIAL_TASKS);
+        expanded = {};
+        oldBehavior = false;
+        document.getElementById("old-behavior").checked = false;
+        renderBoards();
+        defaultStatusText();
+    }
+
+    function bindBoard() {
+        document.querySelectorAll("[data-board]").forEach((board) => {
+            board.addEventListener("dragstart", (event) => {
+                const card = event.target.closest(".task-card");
+                if (!card) {
+                    return;
+                }
+                dragId = card.dataset.taskId;
+                event.dataTransfer.effectAllowed = "move";
+                try {
+                    event.dataTransfer.setData("text/plain", dragId);
+                } catch (error) {
+                    /* ignore */
+                }
+                card.classList.add("dragging");
+            });
+
+            board.addEventListener("dragend", (event) => {
+                const card = event.target.closest(".task-card");
+                if (card) {
+                    card.classList.remove("dragging");
+                }
+                board.querySelectorAll(".kanban-column.drag-over").forEach((column) => {
+                    column.classList.remove("drag-over");
+                });
+            });
+
+            board.addEventListener("dragover", (event) => {
+                const column = event.target.closest(".kanban-column");
+                if (!column) {
+                    return;
+                }
+                event.preventDefault();
+                board.querySelectorAll(".kanban-column.drag-over").forEach((node) => {
+                    node.classList.remove("drag-over");
+                });
+                column.classList.add("drag-over");
+            });
+
+            board.addEventListener("dragleave", (event) => {
+                const column = event.target.closest(".kanban-column");
+                if (!column) {
+                    return;
+                }
+                const related = event.relatedTarget;
+                if (related instanceof Node && column.contains(related)) {
+                    return;
+                }
+                column.classList.remove("drag-over");
+            });
+
+            board.addEventListener("drop", (event) => {
+                const column = event.target.closest(".kanban-column");
+                if (!column) {
+                    return;
+                }
+                event.preventDefault();
+                const id = dragId || event.dataTransfer.getData("text/plain");
+                board.querySelectorAll(".kanban-column.drag-over").forEach((node) => {
+                    node.classList.remove("drag-over");
+                });
+                moveTask(id, column.dataset.column);
+                dragId = null;
+            });
+
+            board.addEventListener("click", (event) => {
+                const toggle = event.target.closest("[data-toggle-month]");
+                if (!toggle) {
+                    return;
+                }
+                const key = toggle.dataset.toggleMonth;
+                expanded[key] = !expanded[key];
+                renderBoards();
+            });
+        });
+
+        document.getElementById("old-behavior").addEventListener("change", (event) => {
+            oldBehavior = event.target.checked;
+            defaultStatusText();
+        });
+
+        document.getElementById("reset-board").addEventListener("click", resetBoard);
+
+        document.querySelectorAll("[data-board-theme]").forEach((button) => {
+            button.addEventListener("click", () => {
+                const theme = button.dataset.boardTheme;
+                const card = document.getElementById("board-card");
+                card.classList.remove("light", "dark");
+                card.classList.add(theme);
+                document.getElementById("board-theme-label").textContent =
+                    theme === "light" ? "浅色主题" : "深色主题";
+                document.querySelectorAll("[data-board-theme]").forEach((node) => {
+                    node.classList.toggle("active", node === button);
+                });
+            });
+        });
+
+        statusEl().addEventListener("click", (event) => {
+            const undo = event.target.closest("[data-undo]");
+            if (!undo || !undoState) {
+                return;
+            }
+            const task = tasks.find((item) => item.id === undoState.taskId);
+            if (task) {
+                task.status = undoState.prev.status;
+                task.start = undoState.prev.start;
+            }
+            expanded = Object.assign({}, undoState.expandedSnapshot);
+            clearUndo();
+            renderBoards();
+            setArchiveStatus("已撤销，卡片回到原来的列。");
+        });
+    }
+
+    // ======================= Reminder demo =======================
+    const REMIND_OPTIONS = [
+        { value: "off", label: "不提醒" },
+        { value: "due9", label: "到期当天 09:00" },
+        { value: "day1", label: "提前 1 天 09:00" },
+        { value: "custom", label: "自定义时间…" }
+    ];
+
+    const remindState = {
+        mode: "due9",
+        custom: "2026-12-12T18:00",
+        end: "2026-12-12",
+        noEnd: false
+    };
+
+    function pad(value) {
+        return String(value).padStart(2, "0");
+    }
+
+    function parseDate(dateStr) {
+        const parts = dateStr.split("-").map(Number);
+        return new Date(parts[0], parts[1] - 1, parts[2]);
+    }
+
+    function addDays(dateStr, days) {
+        const date = parseDate(dateStr);
+        date.setDate(date.getDate() + days);
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    }
+
+    function formatDateTime(value) {
+        if (!value) {
+            return "";
+        }
+        const [datePart, timePart] = value.split("T");
+        return `${datePart} ${timePart || "09:00"}`;
+    }
+
+    function reminderSummary() {
+        if (remindState.noEnd) {
+            return {
+                text: "先设置结束日期后才能设置到期提醒",
+                error: true,
+                disabled: true
+            };
+        }
+        switch (remindState.mode) {
+            case "off":
+                return { text: "不提醒", disabled: false };
+            case "due9":
+                return { text: `将在 ${remindState.end} 09:00 通过系统通知提醒你`, disabled: false };
+            case "day1":
+                return { text: `将在 ${addDays(remindState.end, -1)} 09:00 通过系统通知提醒你`, disabled: false };
+            case "custom":
+                return { text: `将在 ${formatDateTime(remindState.custom)} 通过系统通知提醒你`, disabled: false };
+            default:
+                return { text: "", disabled: false };
+        }
+    }
+
+    function drawerHtml() {
+        const summary = reminderSummary();
+        return `
+            <header class="d-header">
+                <h2 class="d-title">任务详情</h2>
+                <button class="d-close" type="button">关闭</button>
+            </header>
+
+            <label class="d-field">
+                <span>标题</span>
+                <input class="d-input" type="text" value="写周报">
+            </label>
+
+            <div class="d-field">
+                <span>描述</span>
+                <p class="d-desc">汇总本周完成的功能，整理下周计划。</p>
+            </div>
+
+            <div class="d-row">
+                <label class="d-field">
+                    <span>开始日期</span>
+                    <input class="d-input" type="date" value="2026-12-05">
+                </label>
+                <label class="d-field">
+                    <span>结束日期</span>
+                    <input class="d-input" type="date" value="${remindState.noEnd ? "" : remindState.end}">
+                </label>
+            </div>
+
+            <div class="d-row">
+                <label class="d-field">
+                    <span>状态</span>
+                    <select class="d-select">
+                        <option>进行中</option>
+                    </select>
+                </label>
+                <label class="d-field">
+                    <span>优先级</span>
+                    <select class="d-select">
+                        <option>P1 中</option>
+                    </select>
+                </label>
+            </div>
+
+            <div class="d-field d-remind-field">
+                <div class="d-remind-head">
+                    <span class="d-remind-title">
+                        <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
+                            <path d="M8 2.2a4 4 0 0 0-4 4v2.3L2.8 11h10.4L12 8.5V6.2a4 4 0 0 0-4-4Z"
+                                fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"></path>
+                            <path d="M6.4 12.6a1.7 1.7 0 0 0 3.2 0" fill="none" stroke="currentColor"
+                                stroke-width="1.3" stroke-linecap="round"></path>
+                        </svg>
+                        提醒
+                    </span>
+                    <select class="d-select" data-remind-select ${summary.disabled ? "disabled" : ""}>
+                        ${REMIND_OPTIONS.map((option) => `
+                            <option value="${option.value}" ${option.value === remindState.mode ? "selected" : ""}>
+                                ${option.label}
+                            </option>`).join("")}
+                    </select>
+                </div>
+                <div class="d-remind-custom" ${remindState.mode === "custom" && !summary.disabled ? "" : "hidden"}>
+                    <input class="d-input" type="datetime-local" value="${remindState.custom}" data-remind-custom>
+                </div>
+                <p class="d-remind-hint ${summary.error ? "is-error" : summary.text === "不提醒" ? "is-off" : ""}">
+                    ${summary.text}
+                </p>
+            </div>
+
+            <div class="d-progress">
+                <div class="d-progress-head">
+                    <span>进度</span>
+                    <span class="d-progress-value">60%</span>
+                </div>
+                <input class="d-range" type="range" min="0" max="100" step="1" value="60">
+            </div>
+
+            <section class="d-logs">
+                <h3 class="d-section-title">进展</h3>
+                <div class="d-log">
+                    <span class="d-log-time">2026-12-09 18:20</span>
+                    <span>完成周报框架，补充数据图表。</span>
+                </div>
+                <div class="d-log">
+                    <span class="d-log-time">2026-12-08 10:05</span>
+                    <span>开始整理本周完成的功能。</span>
+                </div>
+            </section>
+
+            <footer class="d-actions">
+                <button class="d-btn" type="button">打开源日记</button>
+                <button class="d-btn" type="button">解除任务管理</button>
+                <button class="d-btn d-btn-danger" type="button">删除任务</button>
+            </footer>`;
+    }
+
+    function renderDrawers() {
+        document.querySelectorAll("[data-drawer]").forEach((drawer) => {
+            drawer.innerHTML = drawerHtml();
+        });
+    }
+
+    function bindDrawers() {
+        document.querySelectorAll("[data-drawer]").forEach((drawer) => {
+            drawer.addEventListener("change", (event) => {
+                const select = event.target.closest("[data-remind-select]");
+                if (select) {
+                    remindState.mode = select.value;
+                    renderDrawers();
+                    return;
+                }
+                const custom = event.target.closest("[data-remind-custom]");
+                if (custom) {
+                    remindState.custom = custom.value;
+                    renderDrawers();
+                }
+            });
+        });
+
+        document.getElementById("no-end-preview").addEventListener("change", (event) => {
+            remindState.noEnd = event.target.checked;
+            renderDrawers();
+        });
+    }
+
+    // ======================= Settings / notification =======================
+    const PERM_STATES = {
+        ok: { chip: "已授权", cls: "ok", text: "系统通知权限已开启" },
+        unasked: { chip: "未授权", cls: "unasked", text: "首次设置提醒时会请求系统通知权限" },
+        denied: { chip: "已拒绝", cls: "denied", text: "已被系统拒绝，需在系统设置 → 通知中允许思源" }
+    };
+
+    let permState = "ok";
+    let toastTimer = null;
+
+    function renderPerm() {
+        const state = PERM_STATES[permState];
+        const chip = document.getElementById("perm-chip");
+        const text = document.getElementById("perm-text");
+        chip.textContent = state.chip;
+        chip.className = `perm-chip ${state.cls}`;
+        text.textContent = state.text;
+    }
+
+    function showToast() {
+        const toast = document.getElementById("win-toast");
+        toast.classList.add("is-visible");
+        if (toastTimer) {
+            window.clearTimeout(toastTimer);
+        }
+        toastTimer = window.setTimeout(() => {
+            toast.classList.remove("is-visible");
+        }, 8000);
+    }
+
+    function bindSettings() {
+        document.querySelectorAll("[data-perm-set]").forEach((button) => {
+            button.addEventListener("click", () => {
+                permState = button.dataset.permSet;
+                renderPerm();
+            });
+        });
+
+        document.getElementById("test-toast").addEventListener("click", showToast);
+
+        const simulate = document.getElementById("simulate-toast");
+        if (simulate) {
+            simulate.addEventListener("click", showToast);
+        }
+
+        document.getElementById("win-toast").addEventListener("click", (event) => {
+            if (event.target.closest("[data-toast-close]") || event.target.closest("[data-toast-snooze]")) {
+                document.getElementById("win-toast").classList.remove("is-visible");
+            }
+        });
+    }
+
+    // ======================= Init =======================
+    renderBoards();
+    bindBoard();
+    renderDrawers();
+    bindDrawers();
+    renderPerm();
+    bindSettings();
+})();
+</script>
+</body>
+</html>
