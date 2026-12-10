@@ -3,6 +3,7 @@ import {
     MAX_IMAGE_BYTES,
     MAX_TASK_IMAGES,
     countImageRefs,
+    descriptionTextWithoutImages,
     formatImageSize,
     imageAssetUrl,
     imageRefMarkdown,
@@ -189,6 +190,26 @@ describe("parseDescriptionImages", () => {
 
     it("returns an empty list for plain text", () => {
         expect(parseDescriptionImages("纯文字\n没有图片")).toEqual([]);
+    });
+});
+
+describe("descriptionTextWithoutImages", () => {
+    it("removes standalone image lines and keeps the text lines", () => {
+        expect(
+            descriptionTextWithoutImages("文字一\n![](assets/a.png)\n文字二")
+        ).toBe("文字一\n文字二");
+    });
+
+    it("keeps mixed lines with inline references", () => {
+        expect(descriptionTextWithoutImages("看这行 ![](assets/a.png) 保留")).toBe(
+            "看这行 ![](assets/a.png) 保留"
+        );
+    });
+
+    it("returns an empty string when only images remain", () => {
+        expect(
+            descriptionTextWithoutImages("![](assets/a.png)\n![](assets/b.png)")
+        ).toBe("");
     });
 });
 

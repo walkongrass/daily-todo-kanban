@@ -101,6 +101,19 @@ export function countImageRefs(text: string): number {
     return parseDescriptionImages(text).length;
 }
 
+/**
+ * Description text with standalone image lines removed, for compact previews
+ * (task cards). Mixed lines that merely contain a reference stay as written,
+ * matching the parse rule that only a whole-line reference is an image.
+ */
+export function descriptionTextWithoutImages(text: string): string {
+    return text
+        .split("\n")
+        .filter((line) => STANDALONE_IMAGE_RE.exec(line) === null)
+        .join("\n")
+        .trim();
+}
+
 export interface InsertImageResult {
     text: string;
     /** Caret position after the inserted reference. */

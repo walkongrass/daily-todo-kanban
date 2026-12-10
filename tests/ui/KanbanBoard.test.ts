@@ -195,6 +195,24 @@ describe("KanbanBoard", () => {
         expect(onOpenDetail).toHaveBeenCalledWith("t1");
     });
 
+    it("opens the detail when a description thumbnail on a card is clicked", async () => {
+        const onOpenDetail = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([
+                    task("t1", "todo", "写周报", { description: "![](assets/a.png)" })
+                ]),
+                onOpenDetail
+            }
+        });
+
+        await fireEvent.click(getByTestId("card-desc-thumb"));
+        expect(onOpenDetail).not.toHaveBeenCalled();
+
+        vi.advanceTimersByTime(OPEN_DELAY_MS);
+        expect(onOpenDetail).toHaveBeenCalledWith("t1");
+    });
+
     it("closes the detail on a blank board click and cancels a pending card open", async () => {
         const onOpenDetail = vi.fn();
         const onCloseDetail = vi.fn();

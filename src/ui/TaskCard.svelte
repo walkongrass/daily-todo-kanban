@@ -1,10 +1,26 @@
 <script lang="ts">
-    import { formatPriorityLabel, t } from "@/i18n";
+    import { formatPriorityLabel, t, tf } from "@/i18n";
     import { formatMmDd, isOverdueRange, todayStr } from "@/model/dates";
+    import {
+        descriptionTextWithoutImages,
+        imageAssetUrl,
+        parseDescriptionImages
+    } from "@/model/images";
     import { settingsStore } from "@/model/settings";
     import type { Task } from "@/model/tasks";
 
     let { task }: { task: Task } = $props();
+
+    // The card preview shows the description text without its standalone image
+    // lines (those would surface as raw Markdown) and up to three thumbnails
+    // underneath; the full timeline stays in the detail drawer.
+    const descriptionText = $derived(descriptionTextWithoutImages(task.description));
+    const descriptionImages = $derived(parseDescriptionImages(task.description));
+    let missingAssets = $state<Set<string>>(new Set());
+
+    function markImageMissing(asset: string): void {
+        missingAssets = new Set(missingAssets).add(asset);
+    }
 
     // `today` is captured once per mounted card; the board refreshes often
     // enough that a stale day across midnight is not a concern here.
@@ -35,9 +51,35 @@
             <span class="task-card-priority-label">{priorityText}</span>
             <span class="task-card-title" title={task.title}>{task.title}</span>
         </div>
-        {#if task.description}
+        {#if descriptionText !== ""}
             <div class="task-card-description" data-testid="task-description-{task.id}">
-                {task.description}
+                {descriptionText}
+            </div>
+        {/if}
+        {#if descriptionImages.length > 0}
+            <div class="task-card-images" data-testid="card-desc-images">
+                {#each descriptionImages.slice(0, 3) as image, index (index)}
+                    <span class="task-card-image" data-testid="card-desc-thumb">
+                        {#if missingAssets.has(image.asset)}
+                            <span
+                                class="task-card-image-missing"
+                                data-testid="card-desc-thumb-missing"
+                                >{tf("imageMissing", { asset: image.asset })}</span
+                            >
+                        {:else}
+                            <img
+                                src={imageAssetUrl(image.asset)}
+                                alt={image.alt}
+                                onerror={() => markImageMissing(image.asset)}
+                            />
+                        {/if}
+                    </span>
+                {/each}
+                {#if descriptionImages.length > 3}
+                    <span class="task-card-image-more" data-testid="card-desc-thumb-more"
+                        >+{descriptionImages.length - 3}</span
+                    >
+                {/if}
             </div>
         {/if}
         <div class="task-card-dates" class:overdue>{dateText}</div>
