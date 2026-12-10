@@ -1,6 +1,6 @@
 # Daily Todo Kanban
 
-**Version 1.3.1** · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
+**Version 1.4.1** · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
 
 Gathers the native task checkboxes scattered across your daily notes into one
 kanban board. Tasks stay `- [ ]` list items in their daily notes; descriptions
@@ -8,6 +8,8 @@ and updates are ordinary child paragraphs, so the documents remain readable
 without the plugin.
 
 > Install: **Settings → Marketplace → Plugins**, search for **Daily Todo Kanban**, install and enable it; choose your daily-note notebook in the plugin settings on first use.
+>
+> **Open it**: after enabling, click the **Daily Todo Kanban** icon at the right end of the top bar; or search **Open task kanban** in the command palette (Ctrl/Cmd+P).
 
 ## Core features
 
@@ -56,6 +58,9 @@ Native tasks in a daily note and the cross-day strip.
 
 | Version | Date | Highlights |
 | --- | --- | --- |
+| 1.4.1 | 2026-12-10 | Description and images separated in task details; card description thumbnails; image-only progress entries; no image cap and separate description/progress counters; minimum input height |
+| 1.4.0 | 2026-12-10 | Images in task descriptions and progress (paste/upload, lightbox, delete with undo); image references in Markdown export |
+| 1.3.2 | 2026-12-10 | Due reminders with system notifications; reminder decoupled from end date; reminder when creating a task; archived drag no longer expands months |
 | 1.3.1 | 2026-12-10 | Title autofocus; collapsed finished months; progress/status linkage; update ordering; Markdown export; concise README and reward QR |
 | 1.3.0 | 2026-12-09 | Read-only finished task details; status/progress changes write automatic updates |
 | 1.2.1 | 2026-12-08 | Line-leading block Markdown in titles and descriptions |
