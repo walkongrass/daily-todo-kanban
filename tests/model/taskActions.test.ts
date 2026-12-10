@@ -13,6 +13,8 @@ import {
     setTaskDates,
     setTaskPriority,
     setTaskProgress,
+    setTaskRemind,
+    markTaskRemindSent,
     setTaskStatus,
     updateTaskTitle,
     type CreateTaskInput
@@ -1374,5 +1376,56 @@ describe("adoptUnmanagedInDoc", () => {
 
         await expect(adoptUnmanagedInDoc("d1", TODAY, "2")).resolves.toBe(0);
         expect(callsTo("/api/attr/setBlockAttrs")).toHaveLength(0);
+    });
+});
+
+describe("setTaskRemind", () => {
+    it("stores the reminder stamp and clears the sent flag", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({
+                    id: "t1",
+                    attrs: {
+                        "custom-todo-remind": "2026-12-09 09:00",
+                        "custom-todo-remind-sent": null
+                    }
+                });
+                return ok(null);
+            }
+        });
+
+        await setTaskRemind("t1", "2026-12-09 09:00");
+
+        expect(urls()).toEqual(["/api/attr/setBlockAttrs"]);
+    });
+
+    it("clears the reminder when passed an empty stamp", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({
+                    id: "t1",
+                    attrs: { "custom-todo-remind": null, "custom-todo-remind-sent": null }
+                });
+                return ok(null);
+            }
+        });
+
+        await setTaskRemind("t1", "");
+    });
+});
+
+describe("markTaskRemindSent", () => {
+    it("writes the sent flag", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({
+                    id: "t1",
+                    attrs: { "custom-todo-remind-sent": "1" }
+                });
+                return ok(null);
+            }
+        });
+
+        await markTaskRemindSent("t1");
     });
 });

@@ -253,6 +253,22 @@ export async function setTaskProgress(task: Task, progress: number): Promise<Tas
 }
 
 /**
+ * Sets or clears the one-shot reminder stamp. Re-setting a reminder always
+ * clears the sent flag so the new time can fire once more.
+ */
+export async function setTaskRemind(taskId: string, remind: string): Promise<void> {
+    await setBlockAttrs(taskId, {
+        "custom-todo-remind": remind === "" ? null : remind,
+        "custom-todo-remind-sent": null
+    });
+}
+
+/** Marks the reminder as already delivered (one-shot). */
+export async function markTaskRemindSent(taskId: string): Promise<void> {
+    await setBlockAttrs(taskId, { "custom-todo-remind-sent": "1" });
+}
+
+/**
  * Writes the four-state status and applies the "actual occurrence" date rules:
  * completing ends the task today, and starting or completing a task planned
  * for the future first moves it to today's daily note. `setTaskDates` may

@@ -27,6 +27,10 @@ export interface Task {
     marker: " " | "x";
     progress: number;
     description: string;
+    /** One-shot reminder time `YYYY-MM-DD HH:mm` (local); absent when unset. */
+    remind?: string;
+    /** Whether the reminder has already fired (`custom-todo-remind-sent=1`). */
+    remindSent?: boolean;
 }
 
 export interface TaskFilter {
@@ -42,6 +46,17 @@ const PRIORITIES: readonly Priority[] = ["0", "1", "2"];
 
 function isTaskStatus(value: unknown): value is TaskStatus {
     return typeof value === "string" && (TASK_STATUSES as readonly string[]).includes(value);
+}
+
+/** A reminder stamp is a valid local `YYYY-MM-DD HH:mm`. */
+function isReminderStamp(value: string): boolean {
+    const match = /^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})$/.exec(value);
+    if (match === null) {
+        return false;
+    }
+    const hour = Number(match[2]);
+    const minute = Number(match[3]);
+    return isDateStr(match[1]) && hour < 24 && minute < 60;
 }
 
 function isPriority(value: unknown): value is Priority {
@@ -195,24 +210,49 @@ export function normalizeTask(input: {
         attrWrites["custom-todo-progress"] = progressWrite;
     }
 
-    return {
-        task: {
-            id: block.id,
-            title: parsed.title,
-            start,
-            end,
-            status,
-            priority,
-            created: block.created,
-            docId: block.root_id,
-            docDate,
-            logCount,
-            marker: parsed.marker,
-            progress,
-            description
-        },
-        attrWrites
+    // Reminder is a one-shot `YYYY-MM-DD HH:mm`; invalid stamps are cleared.
+    // The sent flag only makes sense together with a reminder.
+    const rawRemind = attrs["custom-todo-remind"] ?? "";
+    let remind = "";
+    if (rawRemind !== "") {
+        if (isReminderStamp(rawRemind)) {
+            remind = rawRemind;
+        } else {
+            attrWrites["custom-todo-remind"] = null;
+        }
+    }
+    const rawRemindSent = attrs["custom-todo-remind-sent"] ?? "";
+    let remindSent = rawRemindSent === "1";
+    if (remind === "") {
+        if (rawRemindSent !== "") {
+            attrWrites["custom-todo-remind-sent"] = null;
+        }
+        remindSent = false;
+    }
+
+    const task: Task = {
+        id: block.id,
+        title: parsed.title,
+        start,
+        end,
+        status,
+        priority,
+        created: block.created,
+        docId: block.root_id,
+        docDate,
+        logCount,
+        marker: parsed.marker,
+        progress,
+        description
     };
+    if (remind !== "") {
+        task.remind = remind;
+    }
+    if (remindSent) {
+        task.remindSent = true;
+    }
+
+    return { task, attrWrites };
 }
 
 function matchesScope(task: Task, scope: TaskFilter["scope"], today: DateStr): boolean {

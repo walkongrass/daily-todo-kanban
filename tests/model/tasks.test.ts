@@ -358,3 +358,39 @@ it("maps status to marker", () => {
     expect(statusToMarker("doing")).toBe(" ");
     expect(statusToMarker("cancelled")).toBe(" ");
 });
+
+describe("normalizeTask reminders", () => {
+    it("parses a reminder timestamp and sent flag", () => {
+        const r = normalizeTask({
+            block,
+            attrs: {
+                ...attrs,
+                "custom-todo-remind": "2026-12-09 09:00",
+                "custom-todo-remind-sent": "1"
+            },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.remind).toBe("2026-12-09 09:00");
+        expect(r.task.remindSent).toBe(true);
+    });
+
+    it("clears an invalid reminder stamp", () => {
+        const r = normalizeTask({
+            block,
+            attrs: { ...attrs, "custom-todo-remind": "2026-13-40 25:99" },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.remind).toBeUndefined();
+        expect(r.attrWrites["custom-todo-remind"]).toBeNull();
+    });
+
+    it("clears an orphan sent flag when no reminder is set", () => {
+        const r = normalizeTask({
+            block,
+            attrs: { ...attrs, "custom-todo-remind-sent": "1" },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.remindSent).toBeUndefined();
+        expect(r.attrWrites["custom-todo-remind-sent"]).toBeNull();
+    });
+});
