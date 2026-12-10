@@ -762,18 +762,20 @@
             return;
         }
         const text = logText.trim();
-        if (text === "") {
+        const images = logPending
+            .filter((pending) => pending.status === "done" && pending.asset)
+            .map((pending) => pending.asset as string);
+        if (text === "" && images.length === 0) {
             showMessage(
-                t("logTextRequired", "先写一句进展再记录（图片可以一起附上）。"),
+                t("logTextRequired", "先写一句进展或添加图片再记录。"),
                 5000,
                 "error"
             );
             return;
         }
-        const images = logPending
-            .filter((pending) => pending.status === "done" && pending.asset)
-            .map((pending) => pending.asset as string);
-        onAddLog(text, images);
+        // An image-only entry still needs a log line; the default label keeps
+        // the note readable when the plugin is disabled.
+        onAddLog(text === "" ? t("logImageOnly", "图片") : text, images);
         logText = "";
         logPending = [];
     }

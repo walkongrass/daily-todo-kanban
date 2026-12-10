@@ -203,11 +203,12 @@
   "imageUploadError": "Image upload failed; check your network and retry.",
   "imageMissing": "Image not found: {asset}",
   "logImageAlt": "Log image",
+  "logImageOnly": "Image",
   "logDeleteTitle": "Delete log entry",
   "logDeleteWithImages": "This log entry has {count} image(s) that will be deleted too.",
   "logImagesUploading": "Images are still uploading; wait a moment before saving.",
   "logImagesFailed": "Some images failed to upload; retry or remove them first.",
-  "logTextRequired": "Write a progress note first (images can be attached).",
+  "logTextRequired": "Write a progress note or add an image first.",
   "imageSourceDescription": "Description",
   "imageSourceLog": "Log",
   "logDelete": "Delete"

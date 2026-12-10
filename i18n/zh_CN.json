@@ -203,11 +203,12 @@
   "imageUploadError": "图片上传失败，请检查网络后重试。",
   "imageMissing": "图片不存在：{asset}",
   "logImageAlt": "进展图片",
+  "logImageOnly": "图片",
   "logDeleteTitle": "删除进展",
   "logDeleteWithImages": "该进展附有 {count} 张图片，将一起删除。",
   "logImagesUploading": "图片还在上传，稍等一下再记录。",
   "logImagesFailed": "有图片上传失败，先重试或移除再记录。",
-  "logTextRequired": "先写一句进展再记录（图片可以一起附上）。",
+  "logTextRequired": "先写一句进展或添加图片再记录。",
   "imageSourceDescription": "描述",
   "imageSourceLog": "进展",
   "logDelete": "删除"

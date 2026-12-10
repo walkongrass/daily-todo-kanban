@@ -75,7 +75,8 @@ setMessages({
     logDeleted: "已删除进展",
     logImagesUploading: "图片还在上传，稍等一下再记录。",
     logImagesFailed: "有图片上传失败，先重试或移除再记录。",
-    logTextRequired: "先写一句进展再记录（图片可以一起附上）。",
+    logTextRequired: "先写一句进展或添加图片再记录。",
+    logImageOnly: "图片",
     imageSourceDescription: "描述",
     imageSourceLog: "进展"
 });
@@ -313,6 +314,21 @@ describe("TaskDetail", () => {
 
         expect(onAddLog).toHaveBeenCalledWith("新的进展", []);
         expect((input as HTMLTextAreaElement).value).toBe("");
+    });
+
+    it("adds an image-only progress entry with the default log text", async () => {
+        configureAssetUpload(async () => "assets/log.png");
+        const onAddLog = vi.fn();
+        const { getByTestId } = render(TaskDetail, { props: baseProps({ onAddLog }) });
+
+        pasteFiles(getByTestId("log-input"), [imageFile()]);
+        await flushPromises();
+        expect(getByTestId("log-pending-thumb")).toBeTruthy();
+
+        await fireEvent.click(getByTestId("add-log-button"));
+
+        expect(onAddLog).toHaveBeenCalledWith("图片", ["assets/log.png"]);
+        expect((getByTestId("log-input") as HTMLTextAreaElement).value).toBe("");
     });
 
     it("does not add progress from empty text", async () => {
