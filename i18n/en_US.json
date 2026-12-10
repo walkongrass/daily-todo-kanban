@@ -185,6 +185,7 @@
   "reminderBeforeStart": "The reminder cannot be earlier than the start date",
   "reminderBeforeStartShort": "before the start date",
   "reminderConflictTitle": "The reminder is earlier than the new start date",
-  "reminderConflictBody": "The start date cannot be saved. Adjust the reminder, or clear it and save.\n\nOK = clear the reminder and save; Cancel = keep the current start date.",
-  "reminderAtTime": "\"{title}\" reminder is due"
+  "reminderConflictBody": "The start date cannot be saved. Adjust the reminder, or clear it and save.\n\nOK clears this task's reminder and saves the new start date; Cancel keeps the current value.",
+  "reminderAtTime": "\"{title}\" reminder is due",
+  "reminderConflictEndBody": "The end date cannot be saved. Adjust the reminder, or clear it and save.\n\nOK clears this task's reminder and saves the new end date; Cancel keeps the current value."
 }

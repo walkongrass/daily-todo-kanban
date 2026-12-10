@@ -888,3 +888,32 @@ describe("TaskDetail any-time reminders", () => {
         expect(onChangeRemind).toHaveBeenCalledWith("2026-12-11 09:00");
     });
 });
+
+describe("TaskDetail end-date reminder conflict", () => {
+    it("uses the end-date copy when a recomputed preset falls before the start", async () => {
+        const onChangeDates = vi.fn();
+        const onChangeRemind = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({
+                    start: "2026-12-05",
+                    end: "2026-12-10",
+                    remind: "2026-12-09 09:00"
+                }),
+                onChangeDates,
+                onChangeRemind
+            })
+        });
+        await fireEvent.change(getByTestId("detail-end"), {
+            target: { value: "2026-12-05" }
+        });
+
+        expect(onChangeDates).not.toHaveBeenCalled();
+        const [title, body] = vi.mocked(confirm).mock.calls[0] as [string, string, () => void];
+        expect(title).toContain("提醒时间早于新的开始日期");
+        expect(body).toContain("结束日期变更");
+        (vi.mocked(confirm).mock.calls[0][2] as () => void)();
+        expect(onChangeRemind).toHaveBeenCalledWith("");
+        expect(onChangeDates).toHaveBeenCalledWith("2026-12-05", "2026-12-05");
+    });
+});

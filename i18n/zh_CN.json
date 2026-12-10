@@ -185,6 +185,7 @@
   "reminderBeforeStart": "提醒时间不能早于开始日期",
   "reminderBeforeStartShort": "早于开始日期",
   "reminderConflictTitle": "提醒时间早于新的开始日期",
-  "reminderConflictBody": "无法保存开始日期变更。可以调整提醒时间，或清除提醒后保存。\n\n点「确定」= 清除提醒并保存；点「取消」= 保持原开始日期。",
-  "reminderAtTime": "「{title}」提醒时间到了"
+  "reminderConflictBody": "无法保存开始日期变更。可以调整提醒时间，或清除提醒后保存。\n\n点「确定」将清除该任务的提醒并保存新的开始日期；点「取消」保持原值。",
+  "reminderAtTime": "「{title}」提醒时间到了",
+  "reminderConflictEndBody": "无法保存结束日期变更。可以调整提醒时间，或清除提醒后保存。\n\n点「确定」将清除该任务的提醒并保存新的结束日期；点「取消」保持原值。"
 }

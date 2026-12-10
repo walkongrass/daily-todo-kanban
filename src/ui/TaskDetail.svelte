@@ -320,8 +320,8 @@
             confirm(
                 t("reminderConflictTitle", "提醒时间早于新的开始日期"),
                 t(
-                    "reminderConflictBody",
-                    "无法保存开始日期变更。可以调整提醒时间，或清除提醒后保存。\n\n点「确定」= 清除提醒并保存；点「取消」= 保持原开始日期。"
+                    "reminderConflictEndBody",
+                    "无法保存结束日期变更。可以调整提醒时间，或清除提醒后保存。\n\n点「确定」= 清除提醒并保存；点「取消」= 保持原结束日期。"
                 ),
                 () => {
                     remind = "";
