@@ -8,6 +8,9 @@ import { readable } from "svelte/store";
  * timer. Half a minute is enough: reminder stamps have minute precision.
  */
 export const nowStore = readable(new Date(), (set) => {
+    // Refresh on the first subscriber too: the interval stops when the last
+    // card unmounts, so the retained value can be stale when the board reopens.
+    set(new Date());
     const timer = setInterval(() => set(new Date()), 30_000);
     return () => clearInterval(timer);
 });
