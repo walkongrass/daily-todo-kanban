@@ -9,12 +9,19 @@
     import type { DateStr } from "@/model/dates";
     import {
         countExportNotes,
-        exportFileName,
+        exportBaseName,
         exportYearOptions,
         filterTasksByRange,
         isExportRangeInvalid
     } from "@/model/export";
-    import type { ExportLogOrder, ExportRange } from "@/model/export";
+    import type {
+        ExportLogOrder,
+        ExportOptions,
+        ExportProgress,
+        ExportRange
+    } from "@/model/export";
+    import { formatBytes } from "@/model/exportPlan";
+    import type { ExportPlanSummary } from "@/model/exportPlan";
     import type { Task } from "@/model/tasks";
 
     let {
@@ -22,17 +29,21 @@
         tasks,
         today,
         onSubmit,
-        onCancel
+        onCancel,
+        onPlan
     }: {
         open: boolean;
         tasks: Task[];
         today: DateStr;
-        onSubmit(options: {
-            range: ExportRange;
-            logOrder: ExportLogOrder;
-            includeAuto: boolean;
-        }): Promise<boolean>;
+        onSubmit(
+            options: ExportOptions,
+            hooks: {
+                signal: AbortSignal;
+                onProgress(progress: ExportProgress): void;
+            }
+        ): Promise<boolean>;
         onCancel(): void;
+        onPlan?: (options: ExportOptions, signal: AbortSignal) => Promise<ExportPlanSummary>;
     } = $props();
 
     const MONTHS: ReadonlyArray<string> = [
@@ -59,6 +70,13 @@
     let logOrder = $state<ExportLogOrder>("desc");
     let includeAuto = $state(false);
     let submitting = $state(false);
+    let plan = $state<ExportPlanSummary | null>(null);
+    let planLoading = $state(false);
+    let planError = $state(false);
+    let progress = $state<ExportProgress | null>(null);
+    let runController: AbortController | null = null;
+    let planController: AbortController | null = null;
+    let planTimer: ReturnType<typeof setTimeout> | null = null;
 
     // Reset the form on every (re)open; only props are read here, so changing
     // an option never retriggers the reset.
@@ -73,6 +91,10 @@
             logOrder = "desc";
             includeAuto = false;
             submitting = false;
+            plan = null;
+            planError = false;
+            planLoading = onPlan !== undefined;
+            progress = null;
         }
     });
 
@@ -86,7 +108,13 @@
     const filtered = $derived(filterTasksByRange(tasks, range));
     const invalid = $derived(isExportRangeInvalid(range));
     const years = $derived(exportYearOptions(tasks, today));
-    const fileName = $derived(exportFileName(range, today));
+    const options = $derived<ExportOptions>({ range, logOrder, includeAuto });
+    const fileName = $derived(
+        `${exportBaseName(range, today)}${plan?.refCount ? ".zip" : ".md"}`
+    );
+    // No plan yet and no failure means the first result is still pending.
+    const planPending = $derived(onPlan !== undefined && plan === null && !planError);
+    const planBusy = $derived(planLoading || planPending);
 
     const countText = $derived.by(() => {
         if (invalid) {
@@ -103,6 +131,15 @@
 
     const confirmText = $derived.by(() => {
         if (submitting) {
+            if (progress?.stage === "reading") {
+                return tf("exportProgressReading", {
+                    done: progress.done,
+                    total: progress.total
+                });
+            }
+            if (progress?.stage === "zipping") {
+                return t("exportProgressZipping", "正在生成 zip…");
+            }
             return t("exporting", "正在导出…");
         }
         if (invalid) {
@@ -111,8 +148,86 @@
         if (filtered.length === 0) {
             return t("exportEmptyButton", "范围为空");
         }
+        if (plan?.refCount) {
+            return tf("exportConfirmFiles", { count: filtered.length });
+        }
         return tf("exportConfirm", { count: filtered.length });
     });
+
+    function clearPlanTimer(): void {
+        if (planTimer !== null) {
+            clearTimeout(planTimer);
+            planTimer = null;
+        }
+    }
+
+    function requestPlan(
+        planner: (options: ExportOptions, signal: AbortSignal) => Promise<ExportPlanSummary>,
+        current: ExportOptions,
+        immediate: boolean
+    ): void {
+        planController?.abort();
+        clearPlanTimer();
+        const controller = new AbortController();
+        planController = controller;
+        planError = false;
+        planLoading = true;
+        const run = (): void => {
+            planTimer = null;
+            void planner(current, controller.signal)
+                .then((summary) => {
+                    if (controller.signal.aborted) {
+                        return;
+                    }
+                    plan = summary;
+                    planLoading = false;
+                })
+                .catch((error: unknown) => {
+                    if (
+                        controller.signal.aborted ||
+                        (error as { name?: string } | null)?.name === "AbortError"
+                    ) {
+                        return;
+                    }
+                    plan = null;
+                    planError = true;
+                    planLoading = false;
+                });
+        };
+        if (immediate) {
+            run();
+        } else {
+            planTimer = setTimeout(run, 250);
+        }
+    }
+
+    // Re-plan whenever the dialog opens or an option changes (debounced), and
+    // drop the previous request so stale results never land.
+    $effect(() => {
+        const planner = onPlan;
+        const current = options;
+        if (!open || planner === undefined) {
+            planController?.abort();
+            clearPlanTimer();
+            plan = null;
+            planError = false;
+            planLoading = false;
+            return;
+        }
+        requestPlan(planner, current, false);
+        return () => {
+            clearPlanTimer();
+            planController?.abort();
+        };
+    });
+
+    function handleRetry(): void {
+        const planner = onPlan;
+        if (planner === undefined) {
+            return;
+        }
+        requestPlan(planner, options, true);
+    }
 
     async function handleSubmit(event: SubmitEvent): Promise<void> {
         event.preventDefault();
@@ -120,11 +235,31 @@
             return;
         }
         submitting = true;
+        progress = null;
+        const controller = new AbortController();
+        runController = controller;
         try {
-            await onSubmit({ range, logOrder, includeAuto });
+            await onSubmit(options, {
+                signal: controller.signal,
+                onProgress: (next) => {
+                    progress = next;
+                }
+            });
         } finally {
             submitting = false;
+            progress = null;
+            if (runController === controller) {
+                runController = null;
+            }
         }
+    }
+
+    function handleCancel(): void {
+        if (submitting && runController !== null) {
+            runController.abort();
+            return;
+        }
+        onCancel();
     }
 
     function handleBackdropClick(event: MouseEvent): void {
@@ -153,7 +288,7 @@
             <div>
                 <h2 class="export-dialog-title">{t("exportDialogTitle", "导出日记任务")}</h2>
                 <p class="export-dialog-subtitle">
-                    {t("exportDialogSubtitle", "按任务所在日记的日期筛选，导出为单个 Markdown 文件。")}
+                    {t("exportDialogSubtitle", "按任务所在日记的日期筛选，导出为 Markdown 与附件文件（zip）。")}
                 </p>
             </div>
 
@@ -288,6 +423,48 @@
                 </label>
             </section>
 
+            {#if onPlan !== undefined}
+                <section class="export-dialog-section">
+                    <p class="export-dialog-label">{t("exportPackSection", "内容打包")}</p>
+                    {#if planBusy}
+                        <p class="export-pack-note" data-testid="export-pack-calculating">
+                            {t("exportPackCalculating", "正在统计文件…")}
+                        </p>
+                    {:else if planError}
+                        <p class="export-pack-error">
+                            <span>
+                                {t("exportPackPlanFailed", "统计文件失败。可重试，或直接导出为 Markdown。")}
+                            </span>
+                            <button class="export-pack-retry" type="button" onclick={handleRetry}>
+                                {t("exportPackRetry", "重试")}
+                            </button>
+                        </p>
+                    {:else if plan !== null}
+                        <p class="export-pack-summary" data-testid="export-pack-summary">
+                            <span>
+                                {plan.sizeKnown
+                                    ? tf("exportPackSummary", {
+                                          files: plan.fileCount,
+                                          size: formatBytes(plan.bytes)
+                                      })
+                                    : tf("exportPackSummaryPartial", { files: plan.fileCount })}
+                            </span>
+                            {#if plan.missingCount > 0}
+                                <span class="export-pack-missing">
+                                    {tf("exportPackMissing", { missing: plan.missingCount })}
+                                </span>
+                            {/if}
+                        </p>
+                        <p class="export-pack-note">
+                            {t("exportPackHint", "缺失不中断导出，完成后在包内「缺失文件.txt」中列出；同一文件只打包一次。")}
+                        </p>
+                        <p class="export-pack-note">
+                            {t("exportPackHtmlNote", "包内另含可直接双击打开的 HTML 分享页（无需 Markdown 软件）；Markdown 保留可再编辑。")}
+                        </p>
+                    {/if}
+                </section>
+            {/if}
+
             <section class="export-dialog-section">
                 <p class="export-dialog-label">{t("exportSaveSection", "保存")}</p>
                 <p class="export-save-hint">
@@ -324,7 +501,7 @@
                     class="kanban-button"
                     data-testid="export-cancel-button"
                     type="button"
-                    onclick={onCancel}
+                    onclick={handleCancel}
                 >
                     {t("cancel", "取消")}
                 </button>
@@ -332,7 +509,7 @@
                     class="kanban-button kanban-button-primary"
                     data-testid="export-confirm-button"
                     type="submit"
-                    disabled={submitting || invalid || filtered.length === 0}
+                    disabled={submitting || invalid || filtered.length === 0 || planBusy}
                 >
                     {confirmText}
                 </button>
@@ -518,6 +695,49 @@
         color: var(--b3-theme-on-surface, #6b7280);
         font-size: 11.5px;
         line-height: 1.55;
+    }
+
+    .export-pack-note {
+        margin: 6px 0 0;
+        color: var(--b3-theme-on-surface, #6b7280);
+        font-size: 12px;
+        line-height: 1.6;
+    }
+
+    .export-pack-summary {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        font-size: 12px;
+    }
+
+    .export-pack-missing {
+        color: #b45309;
+        font-weight: 600;
+    }
+
+    .export-pack-error {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        color: #e5534b;
+        font-size: 12px;
+        line-height: 1.6;
+    }
+
+    .export-pack-retry {
+        padding: 2px 8px;
+        border: 1px solid var(--b3-border-color, #d7dae0);
+        border-radius: 4px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
     }
 
     .export-save-hint {

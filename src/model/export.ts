@@ -133,6 +133,11 @@ export interface ExportOptions {
     includeAuto: boolean;
 }
 
+/** Progress reported while an export runs. */
+export type ExportProgress =
+    | { stage: "reading"; done: number; total: number }
+    | { stage: "zipping" };
+
 export interface BuildExportInput extends ExportOptions {
     tasks: Task[];
     logsByTask: Map<string, LogEntry[]>;

@@ -1,4 +1,4 @@
-import { fireEvent, render } from "@testing-library/svelte";
+import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import { setMessages } from "@/i18n";
 import type { Task } from "@/model/tasks";
@@ -37,7 +37,19 @@ setMessages(
         exportFileNameLabel: "文件名",
         exportFileBase: "日记任务导出",
         exporting: "正在导出…",
-        cancel: "取消"
+        cancel: "取消",
+        exportPackSection: "内容打包",
+        exportPackSummary: "{files} 个文件 · 约 {size}",
+        exportPackSummaryPartial: "{files} 个文件 · 大小计算中",
+        exportPackPlanFailed: "统计文件失败。可重试，或直接导出为 Markdown。",
+        exportPackRetry: "重试",
+        exportPackMissing: "{missing} 个缺失",
+        exportPackHint: "缺失不中断导出，完成后在包内「缺失文件.txt」中列出；同一文件只打包一次。",
+        exportPackHtmlNote: "包内另含可直接双击打开的 HTML 分享页（无需 Markdown 软件）；Markdown 保留可再编辑。",
+        exportPackCalculating: "正在统计文件…",
+        exportConfirmFiles: "导出 {count} 个任务（含文件）",
+        exportProgressReading: "正在读取文件 {done}/{total}…",
+        exportProgressZipping: "正在生成 zip…"
     },
     "zh-CN"
 );
@@ -205,17 +217,23 @@ describe("ExportDialog", () => {
         await fireEvent.click(getByTestId("export-include-auto"));
         await fireEvent.click(getByTestId("export-confirm-button"));
 
-        expect(onSubmit).toHaveBeenCalledWith({
-            range: {
-                mode: "all",
-                startYear: "2026",
-                startMonth: "01",
-                endYear: "2026",
-                endMonth: "12"
+        expect(onSubmit).toHaveBeenCalledWith(
+            {
+                range: {
+                    mode: "all",
+                    startYear: "2026",
+                    startMonth: "01",
+                    endYear: "2026",
+                    endMonth: "12"
+                },
+                logOrder: "asc",
+                includeAuto: true
             },
-            logOrder: "asc",
-            includeAuto: true
-        });
+            expect.objectContaining({
+                signal: expect.anything(),
+                onProgress: expect.any(Function)
+            })
+        );
     });
 
     it("offers the task years plus the current year, newest first", async () => {
@@ -244,4 +262,74 @@ describe("ExportDialog", () => {
         });
         expect(closed.queryByTestId("export-dialog")).toBeNull();
     });
+});
+
+const PLAN = { refCount: 2, fileCount: 1, missingCount: 1, bytes: 12345, sizeKnown: true };
+
+it("shows package stats, zip name and the files button", async () => {
+    const onPlan = vi.fn().mockResolvedValue(PLAN);
+    const { getByTestId, getByText } = render(ExportDialog, {
+        props: baseProps({ onPlan, onSubmit: vi.fn().mockResolvedValue(true) } as any)
+    });
+    await waitFor(() => expect(getByText("1 个文件 · 约 12.1 KB")).toBeTruthy());
+    expect(getByText("1 个缺失")).toBeTruthy();
+    expect(getByTestId("export-filename").textContent).toBe("日记任务导出-2026-12-10.zip");
+    expect(getByTestId("export-confirm-button").textContent).toContain("含文件");
+});
+
+it("shows a calculating size instead of a full number when sizes are unknown", async () => {
+    const onPlan = vi.fn().mockResolvedValue({ ...PLAN, sizeKnown: false });
+    const { getByText, queryByText } = render(ExportDialog, { props: baseProps({ onPlan } as any) });
+    await waitFor(() => expect(getByText("1 个文件 · 大小计算中")).toBeTruthy());
+    expect(queryByText(/约 /)).toBeNull();
+});
+
+it("keeps the old md behavior without onPlan", () => {
+    const { getByTestId } = render(ExportDialog, { props: baseProps() });
+    expect(getByTestId("export-filename").textContent).toBe("日记任务导出-2026-12-10.md");
+});
+
+it("disables export while the plan is loading", async () => {
+    let resolvePlan!: (value: typeof PLAN) => void;
+    const onPlan = vi.fn().mockReturnValue(new Promise((resolve) => { resolvePlan = resolve; }));
+    const { getByTestId } = render(ExportDialog, { props: baseProps({ onPlan } as any) });
+    expect((getByTestId("export-confirm-button") as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() => expect(onPlan).toHaveBeenCalled());
+    resolvePlan(PLAN);
+    await waitFor(() => expect((getByTestId("export-confirm-button") as HTMLButtonElement).disabled).toBe(false));
+});
+
+it("shows a plan error with retry and falls back to the md name", async () => {
+    const onPlan = vi.fn().mockRejectedValueOnce(new Error("logs unavailable")).mockResolvedValueOnce(PLAN);
+    const { getByTestId, getByText } = render(ExportDialog, { props: baseProps({ onPlan } as any) });
+    await waitFor(() => expect(getByText(/统计文件失败/)).toBeTruthy());
+    expect(getByTestId("export-filename").textContent).toBe("日记任务导出-2026-12-10.md");
+    expect((getByTestId("export-confirm-button") as HTMLButtonElement).disabled).toBe(false);
+    await fireEvent.click(getByText("重试"));
+    await waitFor(() => expect(getByTestId("export-filename").textContent).toBe("日记任务导出-2026-12-10.zip"));
+    expect(onPlan).toHaveBeenCalledTimes(2);
+});
+
+it("passes an abort signal and shows reading/zipping progress", async () => {
+    let hooks: any;
+    const onSubmit = vi.fn(async (_o: any, h: any) => { hooks = h; h.onProgress({ stage: "reading", done: 1, total: 2 }); return new Promise(() => {}); });
+    const { getByTestId, getByText } = render(ExportDialog, { props: baseProps({ onPlan: vi.fn().mockResolvedValue(PLAN), onSubmit } as any) });
+    await waitFor(() => expect(getByText(/个文件/)).toBeTruthy());
+    await fireEvent.click(getByTestId("export-confirm-button"));
+    await waitFor(() => expect(getByText("正在读取文件 1/2…")).toBeTruthy());
+    hooks.onProgress({ stage: "zipping" });
+    await waitFor(() => expect(getByText("正在生成 zip…")).toBeTruthy());
+    expect(hooks.signal).toBeInstanceOf(AbortSignal);
+});
+
+it("aborts the running export from the cancel button", async () => {
+    let hooks: any;
+    const onSubmit = vi.fn(async (_o: any, h: any) => { hooks = h; return new Promise(() => {}); });
+    const onCancel = vi.fn();
+    const { getByTestId } = render(ExportDialog, { props: baseProps({ onPlan: vi.fn().mockResolvedValue(PLAN), onSubmit, onCancel } as any) });
+    await waitFor(() => expect(getByTestId("export-filename").textContent).toBe("日记任务导出-2026-12-10.zip"));
+    await fireEvent.click(getByTestId("export-confirm-button"));
+    await fireEvent.click(getByTestId("export-cancel-button"));
+    expect(hooks.signal.aborted).toBe(true);
+    expect(onCancel).not.toHaveBeenCalled();
 });
