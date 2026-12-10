@@ -1,6 +1,6 @@
 # Daily Todo Kanban
 
-**Version 1.4.1** · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
+**Version 1.4.2** · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
 
 Gathers the native task checkboxes scattered across your daily notes into one
 kanban board. Tasks stay `- [ ]` list items in their daily notes; descriptions
@@ -58,6 +58,7 @@ Native tasks in a daily note and the cross-day strip.
 
 | Version | Date | Highlights |
 | --- | --- | --- |
+| 1.4.2 | 2026-12-10 | Due-reminder bell on kanban cards, the cross-day strip and timeline cards until the task is opened; reminder state checked immediately when the board opens |
 | 1.4.1 | 2026-12-10 | Description and images separated in task details; card description thumbnails; image-only progress entries; no image cap and separate description/progress counters; minimum input height |
 | 1.4.0 | 2026-12-10 | Images in task descriptions and progress (paste/upload, lightbox, delete with undo); image references in Markdown export |
 | 1.3.2 | 2026-12-10 | Due reminders with system notifications; reminder decoupled from end date; reminder when creating a task; archived drag no longer expands months |
