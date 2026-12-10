@@ -55,7 +55,7 @@ setMessages({
     reminderClosed: "已完成，提醒已关闭",
     imageAdd: "添加图片",
     imagePasteHint: "可直接粘贴截图",
-    imageCount: "图片 {n}/9",
+    imageCount: "图片 {n}",
     imageUploading: "上传中…",
     imageUploadFailed: "上传失败",
     imageRetry: "重试",
@@ -64,7 +64,6 @@ setMessages({
     imageDeleted: "已删除图片",
     imageTypeError: "仅支持 PNG / JPG / WebP 图片，其他格式请先转换。",
     imageSizeError: "图片超过 5MB（当前 {size}MB），请压缩后再试。",
-    imageCountError: "每个任务最多 9 张图片，先删除一些再加。",
     imageUploadError: "图片上传失败，请检查网络后重试。",
     imageMissing: "图片不存在：{asset}",
     logImageAlt: "进展图片",
@@ -998,7 +997,7 @@ describe("TaskDetail image support", () => {
     it("renders the description image area with a title, counter and empty hint", () => {
         const { getByTestId } = render(TaskDetail, { props: baseProps() });
         expect(getByTestId("desc-add-image")).toBeTruthy();
-        expect(getByTestId("desc-image-count").textContent).toContain("0/9");
+        expect(getByTestId("desc-image-count").textContent).toContain("图片 0");
         expect(getByTestId("desc-images-title").textContent).toContain("图片");
         expect(getByTestId("desc-images-empty").textContent).toContain("还没有图片");
     });
@@ -1014,7 +1013,7 @@ describe("TaskDetail image support", () => {
 
         expect(textarea.value).toBe("第一行");
         expect(getAllByTestId("desc-thumb")).toHaveLength(1);
-        expect(getByTestId("desc-image-count").textContent).toContain("1/9");
+        expect(getByTestId("desc-image-count").textContent).toContain("图片 1");
     });
 
     it("does not intercept a clipboard without image files", async () => {
@@ -1122,23 +1121,82 @@ describe("TaskDetail image support", () => {
         expect(queryByTestId("lightbox-delete")).toBeNull();
     });
 
-    it("rejects a new image when the task already holds the cap", async () => {
+    it("accepts more than nine images in the description without a cap", async () => {
         const upload = vi.fn(async () => "assets/new.png");
         configureAssetUpload(upload);
-        const nine = Array.from({ length: 9 }, (_, i) => `![](assets/${i}.png)`).join("\n");
-        const { getByTestId } = render(TaskDetail, {
-            props: baseProps({ task: task({ description: nine }) })
+        const eleven = Array.from({ length: 11 }, (_, i) => `![](assets/${i}.png)`).join("\n");
+        const { getAllByTestId, getByTestId } = render(TaskDetail, {
+            props: baseProps({ task: task({ description: eleven }) })
         });
 
         pasteFiles(getByTestId("detail-description-input"), [imageFile()]);
         await flushPromises();
 
-        expect(upload).not.toHaveBeenCalled();
-        expect(showMessage).toHaveBeenCalledWith(
-            "每个任务最多 9 张图片，先删除一些再加。",
+        expect(upload).toHaveBeenCalledTimes(1);
+        expect(getAllByTestId("desc-thumb")).toHaveLength(12);
+        expect(getByTestId("desc-image-count").textContent).toContain("图片 12");
+        expect(showMessage).not.toHaveBeenCalledWith(
+            expect.stringContaining("最多"),
             5000,
             "error"
         );
+    });
+
+    it("counts description and progress images separately", () => {
+        const logs = [
+            {
+                id: "l1",
+                content: "带图进展",
+                created: "",
+                images: [
+                    { id: "i1", asset: "assets/l1.png" },
+                    { id: "i2", asset: "assets/l2.png" },
+                    { id: "i3", asset: "assets/l3.png" }
+                ]
+            }
+        ];
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ description: "![](assets/a.png)\n![](assets/b.png)" }),
+                logs
+            })
+        });
+
+        expect(getByTestId("desc-image-count").textContent).toContain("图片 2");
+        expect(getByTestId("log-image-count").textContent).toContain("图片 3");
+    });
+
+    it("counts a failed pending upload in its own area and drops it when removed", async () => {
+        configureAssetUpload(async () => {
+            throw new Error("boom");
+        });
+        const { getByTestId } = render(TaskDetail, { props: baseProps() });
+
+        pasteFiles(getByTestId("detail-description-input"), [imageFile()]);
+        await flushPromises();
+
+        expect(getByTestId("desc-image-count").textContent).toContain("图片 1");
+        expect(getByTestId("log-image-count").textContent).toContain("图片 0");
+
+        await fireEvent.click(getByTestId("desc-pending-remove"));
+        expect(getByTestId("desc-image-count").textContent).toContain("图片 0");
+    });
+
+    // The minimum height / stacking itself is CSS (jsdom applies no style
+    // sheets); the real-device sweep measures the composer at 40 log entries.
+    // Here we pin the structure the CSS relies on: toolbar first, strip after.
+    it("renders existing description images after the add-image toolbar", () => {
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ task: task({ description: "![](assets/a.png)" }) })
+        });
+        const container = getByTestId("desc-images");
+        const toolbar = container.querySelector(".task-image-toolbar") as HTMLElement;
+        const strip = container.querySelector(".task-image-strip") as HTMLElement;
+
+        expect(container.firstElementChild).toBe(toolbar);
+        expect(
+            toolbar.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
     });
 
     it("splits a stored description into the text box and image area", () => {

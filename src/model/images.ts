@@ -11,9 +11,6 @@
 /** Upload limit per image (5MB). */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
-/** Task-wide image cap across the description and all log entries. */
-export const MAX_TASK_IMAGES = 9;
-
 const IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
     "image/png",
     "image/jpeg",

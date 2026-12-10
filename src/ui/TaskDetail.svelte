@@ -4,7 +4,6 @@
     import { uploadAsset } from "@/api";
     import { formatPriorityLabel, t, tf } from "@/i18n";
     import {
-        MAX_TASK_IMAGES,
         composeDescription,
         descriptionTextWithoutImages,
         formatImageSize,
@@ -183,27 +182,18 @@
         descriptionText.split("\n").filter((line) => line !== "")
     );
 
-    /** Task-wide image count: committed images plus pending uploads. */
-    function imageCount(): number {
-        const committed =
-            descriptionImages.length +
-            logs.reduce((total, entry) => total + (entry.images?.length ?? 0), 0);
-        const pending = [...descPending, ...logPending].filter(
-            (item) => item.status !== "failed"
-        ).length;
-        return committed + pending;
+    // There is no task-wide image cap (owner 2026-12-10): the description and
+    // the progress area each report their own count, including pending items.
+    function descriptionImageCount(): number {
+        return descriptionImages.length + descPending.length;
     }
 
-    function canAddImages(): boolean {
-        if (imageCount() >= MAX_TASK_IMAGES) {
-            showMessage(
-                t("imageCountError", "每个任务最多 9 张图片，先删除一些再加。"),
-                5000,
-                "error"
-            );
-            return false;
-        }
-        return true;
+    function logImageCount(): number {
+        const committed = logs.reduce(
+            (total, entry) => total + (entry.images?.length ?? 0),
+            0
+        );
+        return committed + logPending.length;
     }
 
     function imageErrorMessage(key: "imageTypeError" | "imageSizeError", file: File): string {
@@ -260,9 +250,6 @@
         const invalid = validateImageFile(file);
         if (invalid !== null) {
             showMessage(imageErrorMessage(invalid, file), 5000, "error");
-            return;
-        }
-        if (!canAddImages()) {
             return;
         }
         const pending: PendingUpload = {
@@ -344,9 +331,6 @@
             showMessage(imageErrorMessage(invalid, file), 5000, "error");
             return;
         }
-        if (!canAddImages()) {
-            return;
-        }
         const pending: PendingUpload = {
             key: nextUploadKey,
             file,
@@ -407,9 +391,6 @@
             const invalid = validateImageFile(file);
             if (invalid !== null) {
                 showMessage(imageErrorMessage(invalid, file), 5000, "error");
-                continue;
-            }
-            if (!canAddImages()) {
                 continue;
             }
             try {
@@ -841,7 +822,7 @@
                 </div>
                 {#if descriptionImages.length > 0}
                     <div
-                        class="task-description-images"
+                        class="task-description-images task-description-images-row"
                         data-testid="desc-readonly-images"
                     >
                         {#each descriptionImages as image, index (index)}
@@ -903,7 +884,7 @@
                             >{t("imagePasteHint", "可直接粘贴截图")}</span
                         >
                         <span class="task-image-count" data-testid="desc-image-count"
-                            >{tf("imageCount", { n: imageCount() })}</span
+                            >{tf("imageCount", { n: descriptionImageCount() })}</span
                         >
                     </div>
                     <div class="task-image-strip">
@@ -1129,7 +1110,7 @@
                 />
                 <span class="task-image-hint">{t("imagePasteHint", "可直接粘贴截图")}</span>
                 <span class="task-image-count" data-testid="log-image-count"
-                    >{tf("imageCount", { n: imageCount() })}</span
+                    >{tf("imageCount", { n: logImageCount() })}</span
                 >
             </div>
             <div class="task-image-strip">
@@ -1509,6 +1490,8 @@
     .task-detail-description-input {
         box-sizing: border-box;
         width: 100%;
+        min-height: 72px;
+        flex-shrink: 0;
         padding: 6px 8px;
         border: 1px solid var(--b3-border-color, #d0d0d0);
         border-radius: 4px;
@@ -1650,10 +1633,17 @@
 
     .task-description-images {
         display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-top: 6px;
+    }
+
+    /* The read-only view has no toolbar: its images sit in one row. */
+    .task-description-images-row {
+        flex-direction: row;
         flex-wrap: wrap;
         align-items: center;
         gap: 8px;
-        margin-top: 6px;
     }
 
     .task-description-images-title {

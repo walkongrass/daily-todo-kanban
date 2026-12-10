@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
     MAX_IMAGE_BYTES,
-    MAX_TASK_IMAGES,
     composeDescription,
     countImageRefs,
     descriptionTextWithoutImages,
@@ -52,8 +51,7 @@ describe("validateImageFile", () => {
 });
 
 describe("limits", () => {
-    it("caps a task at nine images", () => {
-        expect(MAX_TASK_IMAGES).toBe(9);
+    it("keeps only the per-file size cap (no per-task image cap)", () => {
         expect(MAX_IMAGE_BYTES).toBe(5 * 1024 * 1024);
     });
 });
