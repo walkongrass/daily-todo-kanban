@@ -35,13 +35,55 @@ describe("uploadAsset", () => {
 });
 
 describe("parseAssetUploadResponse", () => {
-    it("returns the asset name on success", () => {
-        expect(
+    // Real SiYuan 3.9.0 response captured from /api/asset/upload.
+    const success = () => ({
+        code: 0,
+        msg: "",
+        data: {
+            errFiles: null,
+            failedFiles: [] as string[],
+            succFiles: [
+                { index: 0, name: "probe.png", path: "assets/probe-20261210151929-01qy7u4.png" }
+            ],
+            succMap: { "probe.png": "assets/probe-20261210151929-01qy7u4.png" }
+        }
+    });
+
+    it("returns the uploaded asset path from the kernel succMap", () => {
+        expect(parseAssetUploadResponse(success())).toBe(
+            "assets/probe-20261210151929-01qy7u4.png"
+        );
+    });
+
+    it("falls back to succFiles[0].path when succMap is missing", () => {
+        const payload = success();
+        delete (payload.data as Record<string, unknown>).succMap;
+        expect(parseAssetUploadResponse(payload)).toBe(
+            "assets/probe-20261210151929-01qy7u4.png"
+        );
+    });
+
+    it("throws when the kernel reports the file in failedFiles", () => {
+        expect(() =>
             parseAssetUploadResponse({
                 code: 0,
-                data: { succ: true, name: "assets/a.png", err: "" }
+                data: {
+                    errFiles: ["bad.png"],
+                    failedFiles: ["bad.png"],
+                    succFiles: [],
+                    succMap: {}
+                }
             })
-        ).toBe("assets/a.png");
+        ).toThrow(/bad\.png/);
+    });
+
+    it("throws when only errFiles carries the failure", () => {
+        expect(() =>
+            parseAssetUploadResponse({
+                code: 0,
+                data: { errFiles: ["x.png"], failedFiles: [], succMap: {} }
+            })
+        ).toThrow(/x\.png/);
     });
 
     it("throws the kernel message on a non-zero code", () => {
@@ -50,13 +92,19 @@ describe("parseAssetUploadResponse", () => {
         ).toThrow(/boom/);
     });
 
-    it("throws the kernel error when succ is false", () => {
+    it("keeps the legacy succ/name shape as a backstop", () => {
+        expect(
+            parseAssetUploadResponse({
+                code: 0,
+                data: { succ: true, name: "assets/a.png", err: "" }
+            })
+        ).toBe("assets/a.png");
         expect(() =>
             parseAssetUploadResponse({ code: 0, data: { succ: false, err: "bad upload" } })
         ).toThrow(/bad upload/);
     });
 
-    it("throws when the success payload has no asset name", () => {
+    it("throws when the success payload has no asset path", () => {
         expect(() =>
             parseAssetUploadResponse({ code: 0, data: { succ: true } })
         ).toThrow(/asset/i);

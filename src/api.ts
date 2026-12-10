@@ -203,20 +203,46 @@ export async function uploadAsset(file: File): Promise<string> {
 /**
  * Pulls the asset path out of a `/api/asset/upload` response.
  *
- * The kernel reports per-file failures in `data.succ`/`data.err` while the
- * envelope code stays 0, so both layers are checked and mapped to one error.
+ * SiYuan 3.x answers with `data.succMap` (`{ originalName: "assets/xxx.png" }`)
+ * plus `data.succFiles` / `data.failedFiles` / `data.errFiles`; older shapes
+ * (`data.succ` + `data.name`) are kept as a backstop. The envelope code stays 0
+ * even when a file fails, so both layers are checked and mapped to one error.
  */
 export function parseAssetUploadResponse(payload: any): string {
     if (payload?.code !== 0) {
         throw new ApiError(payload?.msg ?? "Asset upload failed", payload?.code ?? -1);
     }
     const data = payload?.data ?? {};
-    const name = typeof data.name === "string" ? data.name : "";
-    if (data.succ === false || name === "") {
-        throw new ApiError(data.err || "Asset upload did not return an asset name", -1);
+
+    const succMap: Record<string, unknown> =
+        data.succMap !== null && typeof data.succMap === "object" ? data.succMap : {};
+    const mapped = Object.values(succMap).find(
+        (value): value is string => typeof value === "string" && value !== ""
+    );
+    const succFile =
+        Array.isArray(data.succFiles) &&
+        typeof data.succFiles[0]?.path === "string" &&
+        data.succFiles[0].path !== ""
+            ? (data.succFiles[0].path as string)
+            : "";
+    const legacy = typeof data.name === "string" ? data.name : "";
+    const path = mapped || succFile || legacy;
+    if (path !== "") {
+        if (!path.startsWith("assets/")) {
+            throw new ApiError("Asset upload returned an unexpected path", -1);
+        }
+        return path;
     }
-    if (!name.startsWith("assets/")) {
-        throw new ApiError("Asset upload returned an unexpected path", -1);
+
+    const failed = [
+        ...(Array.isArray(data.failedFiles) ? data.failedFiles : []),
+        ...(Array.isArray(data.errFiles) ? data.errFiles : [])
+    ].filter((value: unknown): value is string => typeof value === "string" && value !== "");
+    if (failed.length > 0) {
+        throw new ApiError(`Asset upload failed: ${failed[0]}`, -1);
     }
-    return name;
+    if (data.succ === false) {
+        throw new ApiError(data.err || "Asset upload failed", -1);
+    }
+    throw new ApiError("Asset upload did not return an asset path", -1);
 }
