@@ -52,6 +52,31 @@ it("builds a script-free page with the doc content in order", () => {
     expect(html).toContain("<ul><li>第一项</li></ul>");
 });
 
+it("renders fenced code blocks as escaped code without parsing links or images", () => {
+    const out = renderRichText("```\n![](assets/ghost.png)\n- not a list\n<script>x</script>\n```");
+    expect(out).toContain("<pre><code>");
+    expect(out).not.toContain("<img");
+    expect(out).not.toContain("<ul>");
+    expect(out).not.toContain("<script");
+    expect(out).toContain("&lt;script&gt;x&lt;/script&gt;");
+    expect(out).toContain("![](assets/ghost.png)");
+    expect(out).not.toContain("```");
+});
+
+it("treats an unclosed fence as code through the end of the text", () => {
+    expect(renderRichText("```\n![](assets/ghost.png)")).toBe(
+        "<pre><code>![](assets/ghost.png)</code></pre>"
+    );
+});
+
+it("keeps inline code literal and does not parse links inside it", () => {
+    const out = renderRichText("看图 `![](assets/ghost.png)` 与 `[坏](assets/x.pdf)`");
+    expect(out).toContain("<code>![](assets/ghost.png)</code>");
+    expect(out).toContain("<code>[坏](assets/x.pdf)</code>");
+    expect(out).not.toContain("<img");
+    expect(out).not.toContain("<a ");
+});
+
 it("uses the plugin language for the html lang attribute", () => {
     setMessages({}, "zh_CN");
     expect(buildExportHtml(doc)).toContain('<html lang="zh-CN">');

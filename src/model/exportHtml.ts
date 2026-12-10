@@ -14,12 +14,32 @@ export function escapeHtml(text: string): string {
 
 const LINK_RE = /(!?)\[([^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)\s*\)/g;
 
+const INLINE_CODE_RE = /(`+)([^`]*?)\1/g;
+
 /**
- * Renders one line of Markdown-ish text with a minimal whitelist: asset and
- * http(s) links become anchors, an inline image becomes a link to its asset,
- * everything else is escaped text. Only these schemes can ever become links.
+ * Inline code spans stay literal (escaped, no link/image parsing) so the page
+ * matches the packaging rule that code is never collected. Only the plain
+ * text between spans goes through the link renderer.
  */
 function renderInline(text: string): string {
+    let out = "";
+    let last = 0;
+    for (const match of text.matchAll(INLINE_CODE_RE)) {
+        const index = match.index ?? 0;
+        out += renderInlineLinks(text.slice(last, index));
+        out += `<code>${escapeHtml(match[2])}</code>`;
+        last = index + match[0].length;
+    }
+    out += renderInlineLinks(text.slice(last));
+    return out;
+}
+
+/**
+ * Renders plain text with a minimal whitelist: asset and http(s) links become
+ * anchors, an inline image becomes a link to its asset, everything else is
+ * escaped text. Only these schemes can ever become links.
+ */
+function renderInlineLinks(text: string): string {
     let out = "";
     let last = 0;
     for (const match of text.matchAll(LINK_RE)) {
@@ -49,6 +69,17 @@ function renderInline(text: string): string {
 const STANDALONE_IMAGE_RE = /^!\[([^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)\s*\)$/;
 const UNORDERED_ITEM_RE = /^[-*]\s+(.*)$/;
 const ORDERED_ITEM_RE = /^\d+\.\s+(.*)$/;
+const FENCE_RE = /^(`{3,}|~{3,})/;
+
+/** True when the line closes a fence opened with `marker`. */
+function closesFence(line: string, marker: string): boolean {
+    const match = /^(`{3,}|~{3,})\s*$/.exec(line.trimStart());
+    return (
+        match !== null &&
+        match[1][0] === marker[0] &&
+        match[1].length >= marker.length
+    );
+}
 
 /**
  * Renders rich task text for the static page: standalone images become
@@ -62,6 +93,24 @@ export function renderRichText(text: string): string {
     let i = 0;
     while (i < lines.length) {
         const line = lines[i];
+        const fence = FENCE_RE.exec(line.trimStart());
+        if (fence !== null) {
+            const marker = fence[1];
+            const codeLines: string[] = [];
+            i += 1;
+            while (i < lines.length) {
+                if (closesFence(lines[i], marker)) {
+                    i += 1;
+                    break;
+                }
+                codeLines.push(lines[i]);
+                i += 1;
+            }
+            blocks.push(
+                `<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`
+            );
+            continue;
+        }
         const imageMatch = STANDALONE_IMAGE_RE.exec(line.trim());
         if (imageMatch !== null) {
             const parsed = parseAssetDestination(imageMatch[2]);
