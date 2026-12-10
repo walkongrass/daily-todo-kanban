@@ -9,7 +9,7 @@ without the plugin.
 
 > Install: **Settings → Marketplace → Plugins**, search for **Daily Todo Kanban**, install and enable it; choose your daily-note notebook in the plugin settings on first use.
 >
-> **Open it**: after enabling, click the **Daily Todo Kanban** icon at the right end of the top bar; or search **Open task kanban** in the command palette (Ctrl/Cmd+P).
+> **Open it**: after enabling, click the **Daily Todo Kanban** icon at the right end of the top bar; or search **Open task kanban** in the command palette (Alt+Shift+P; Option+Shift+P on macOS).
 
 ## Core features
 
