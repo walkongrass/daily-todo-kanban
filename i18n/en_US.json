@@ -30,6 +30,8 @@
   "title": "Title",
   "description": "Description",
   "descriptionPlaceholder": "Add a description…",
+  "descriptionImagesTitle": "Images",
+  "descriptionImagesEmpty": "No images yet — paste a screenshot or click \"Add image\".",
   "saveDescription": "Save description",
   "startDate": "Start date",
   "endDate": "End date (optional)",

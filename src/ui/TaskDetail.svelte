@@ -1,18 +1,18 @@
 <script lang="ts">
-    import { tick, untrack } from "svelte";
+    import { untrack } from "svelte";
     import { confirm, showMessage } from "siyuan";
     import { uploadAsset } from "@/api";
     import { formatPriorityLabel, t, tf } from "@/i18n";
     import {
         MAX_TASK_IMAGES,
+        composeDescription,
+        descriptionTextWithoutImages,
         formatImageSize,
         imageAssetUrl,
-        insertImageRef,
         parseDescriptionImages,
-        parseStandaloneImage,
-        removeImageRef,
         validateImageFile
     } from "@/model/images";
+    import type { DescriptionImage } from "@/model/images";
     import { logSnapshot } from "@/model/logs";
     import type { LogEntry, LogSnapshot } from "@/model/logs";
     import { settingsStore } from "@/model/settings";
@@ -71,7 +71,13 @@
     // `untrack` is intentional: these capture the initial values once, and
     // the effect below keeps them in sync with later prop updates.
     let title = $state(untrack(() => task.title));
-    let description = $state(untrack(() => task.description));
+    // The description is edited as two independent parts: the text box owns
+    // the prose, the image area owns the references; storage still keeps them
+    // in one Markdown block, composed on save (references last).
+    let descriptionText = $state(untrack(() => descriptionTextWithoutImages(task.description)));
+    let descriptionImages = $state<DescriptionImage[]>(
+        untrack(() => splitDescriptionImages(task.description))
+    );
     let start = $state(untrack(() => task.start));
     let end = $state(untrack(() => task.end));
     let status = $state(untrack(() => task.status));
@@ -87,8 +93,17 @@
     // to detect external updates without clobbering an unsaved draft.
     let savedTitle = untrack(() => task.title);
     let savedDescription = untrack(() => task.description);
+    // Split baseline for the no-op check: an unchanged draft (text and image
+    // list both untouched) must not write, even when the stored form still has
+    // interleaved references from an older version.
+    let savedDescriptionText = untrack(() => descriptionTextWithoutImages(task.description));
+    let savedDescriptionImages = untrack(() => splitDescriptionImages(task.description));
     let savingDescription = $state(false);
     let shownTaskId = untrack(() => task.id);
+
+    function splitDescriptionImages(raw: string): DescriptionImage[] {
+        return parseDescriptionImages(raw).map((ref) => ({ alt: ref.alt, asset: ref.asset }));
+    }
 
     $effect(() => {
         const taskChanged = task.id !== shownTaskId;
@@ -109,8 +124,11 @@
             savedTitle = task.title;
         }
         if (taskChanged || task.description !== savedDescription) {
-            description = task.description;
+            descriptionText = descriptionTextWithoutImages(task.description);
+            descriptionImages = splitDescriptionImages(task.description);
             savedDescription = task.description;
+            savedDescriptionText = descriptionText;
+            savedDescriptionImages = descriptionImages.map((image) => ({ ...image }));
         }
         if (taskChanged) {
             showAllLogs = false;
@@ -146,8 +164,6 @@
     let nextUploadKey = 0;
     let descPending = $state<PendingUpload[]>([]);
     let logPending = $state<PendingUpload[]>([]);
-    let descCaret = $state(0);
-    let descTextarea = $state<HTMLTextAreaElement | undefined>(undefined);
     let descFileInput = $state<HTMLInputElement | undefined>(undefined);
     let logFileInput = $state<HTMLInputElement | undefined>(undefined);
     let pendingLogTarget = $state<LogEntry | null>(null);
@@ -163,18 +179,14 @@
         log?: LogEntry;
     }>(null);
 
-    const descRefs = $derived(parseDescriptionImages(description));
     const descriptionLines = $derived(
-        description.split("\n").map((line) => ({
-            text: line,
-            image: parseStandaloneImage(line)
-        }))
+        descriptionText.split("\n").filter((line) => line !== "")
     );
 
-    /** Task-wide image count: committed references plus pending uploads. */
+    /** Task-wide image count: committed images plus pending uploads. */
     function imageCount(): number {
         const committed =
-            descRefs.length +
+            descriptionImages.length +
             logs.reduce((total, entry) => total + (entry.images?.length ?? 0), 0);
         const pending = [...descPending, ...logPending].filter(
             (item) => item.status !== "failed"
@@ -240,14 +252,8 @@
         return files;
     }
 
-    function insertDescriptionImage(asset: string): void {
-        const result = insertImageRef(description, descCaret, asset);
-        description = result.text;
-        descCaret = result.cursor;
-        void tick().then(() => {
-            descTextarea?.focus();
-            descTextarea?.setSelectionRange(descCaret, descCaret);
-        });
+    function addDescriptionImage(asset: string): void {
+        descriptionImages = [...descriptionImages, { alt: "", asset }];
     }
 
     async function startDescriptionUpload(file: File): Promise<void> {
@@ -269,7 +275,7 @@
         try {
             const asset = await uploadAsset(file);
             descPending = descPending.filter((item) => item.key !== pending.key);
-            insertDescriptionImage(asset);
+            addDescriptionImage(asset);
         } catch {
             descPending = descPending.map((item) =>
                 item.key === pending.key ? { ...item, status: "failed" } : item
@@ -291,9 +297,9 @@
         if (files.length === 0) {
             return;
         }
+        // Pasting into the text box adds the image to the image area; the
+        // written text is never touched by an upload.
         event.preventDefault();
-        descCaret =
-            (event.currentTarget as HTMLTextAreaElement).selectionStart ?? description.length;
         for (const file of files) {
             void startDescriptionUpload(file);
         }
@@ -308,22 +314,23 @@
         }
     }
 
-    function deleteDescriptionImage(asset: string): void {
-        const result = removeImageRef(description, asset);
-        if (!result.removed) {
+    /** Removes one image from the area; undo restores it at the same position. */
+    function deleteDescriptionImage(index: number): void {
+        const removed = descriptionImages[index];
+        if (!removed) {
             return;
         }
-        description = result.text;
+        descriptionImages = descriptionImages.filter((_, i) => i !== index);
         showUndo(t("imageDeleted", "已删除图片"), () => {
-            const restored = insertImageRef(description, description.length, asset);
-            description = restored.text;
-            descCaret = restored.cursor;
+            const restored = [...descriptionImages];
+            restored.splice(index, 0, removed);
+            descriptionImages = restored;
         });
     }
 
     function openDescriptionLightbox(index: number): void {
         lightbox = {
-            images: descRefs.map((ref) => ({ asset: ref.asset, alt: ref.alt })),
+            images: descriptionImages.map((image) => ({ asset: image.asset, alt: image.alt })),
             index,
             sourceLabel: t("imageSourceDescription", "描述"),
             canDelete: !finished,
@@ -472,7 +479,7 @@
             return;
         }
         if (state.kind === "description") {
-            deleteDescriptionImage(image.asset);
+            deleteDescriptionImage(index);
             const remaining = state.images.filter((_, i) => i !== index);
             if (remaining.length === 0) {
                 lightbox = null;
@@ -611,25 +618,39 @@
     }
 
     // The description is multi-line, so Enter inserts a newline; it is saved
-    // on blur and by the explicit save button. An empty (trimmed) value clears
-    // the description. `savedDescription` only advances when the container does
-    // not report failure, so a failed save keeps the draft for a retry, and
-    // the in-flight guard prevents duplicate saves when blur and the button
-    // race each other.
+    // on blur and by the explicit save button. Saving composes the split view
+    // back into one Markdown block (text first, then one reference per line).
+    // The no-op check compares the split baseline, so merely opening an older
+    // task with interleaved references does not rewrite it; an empty (trimmed)
+    // text with no images clears the description. `savedDescription` only
+    // advances when the container does not report failure, so a failed save
+    // keeps the draft for a retry, and the in-flight guard prevents duplicate
+    // saves when blur and the button race each other.
     async function saveDescription(): Promise<void> {
         if (savingDescription) {
             return;
         }
-        const next = description.trim();
-        if (next === savedDescription) {
+        const nextText = descriptionText.trim();
+        const unchanged =
+            nextText === savedDescriptionText &&
+            descriptionImages.length === savedDescriptionImages.length &&
+            descriptionImages.every(
+                (image, index) =>
+                    image.asset === savedDescriptionImages[index].asset &&
+                    image.alt === savedDescriptionImages[index].alt
+            );
+        if (unchanged) {
             return;
         }
+        const next = composeDescription(nextText, descriptionImages);
         savingDescription = true;
         try {
-            description = next;
+            descriptionText = nextText;
             const result = await onSaveDescription(next);
             if (result !== false) {
                 savedDescription = next;
+                savedDescriptionText = nextText;
+                savedDescriptionImages = descriptionImages.map((image) => ({ ...image }));
             }
         } finally {
             savingDescription = false;
@@ -815,111 +836,130 @@
                     data-testid="detail-description-readonly"
                 >
                     {#each descriptionLines as line, index (index)}
-                        {#if line.image}
+                        <div class="task-description-line">{line}</div>
+                    {/each}
+                </div>
+                {#if descriptionImages.length > 0}
+                    <div
+                        class="task-description-images"
+                        data-testid="desc-readonly-images"
+                    >
+                        {#each descriptionImages as image, index (index)}
                             <button
                                 class="task-description-image"
                                 data-testid="desc-readonly-image"
                                 type="button"
-                                onclick={() =>
-                                    openDescriptionLightbox(
-                                        Math.max(
-                                            descRefs.findIndex(
-                                                (ref) => ref.asset === line.image?.asset
-                                            ),
-                                            0
-                                        )
-                                    )}
+                                onclick={() => openDescriptionLightbox(index)}
                             >
-                                {#if missingAssets.has(line.image.asset)}
-                                    <span class="task-image-missing" data-testid="desc-image-missing"
-                                        >{tf("imageMissing", { asset: line.image.asset })}</span
+                                {#if missingAssets.has(image.asset)}
+                                    <span
+                                        class="task-image-missing"
+                                        data-testid="desc-image-missing"
+                                        >{tf("imageMissing", { asset: image.asset })}</span
                                     >
                                 {:else}
                                     <img
-                                        src={imageAssetUrl(line.image.asset)}
-                                        alt={line.image.alt}
-                                        onerror={() => markImageMissing(line.image?.asset ?? "")}
+                                        src={imageAssetUrl(image.asset)}
+                                        alt={image.alt}
+                                        onerror={() => markImageMissing(image.asset)}
                                     />
                                 {/if}
                             </button>
-                        {:else if line.text !== ""}
-                            <div class="task-description-line">{line.text}</div>
-                        {/if}
-                    {/each}
-                </div>
+                        {/each}
+                    </div>
+                {/if}
             {:else}
                 <textarea
                     class="task-detail-description-input"
                     data-testid="detail-description-input"
                     rows="3"
                     placeholder={t("descriptionPlaceholder")}
-                    bind:value={description}
-                    bind:this={descTextarea}
+                    bind:value={descriptionText}
                     onblur={saveDescription}
                     onpaste={handleDescriptionPaste}
                 ></textarea>
-                <div class="task-image-toolbar">
-                    <button
-                        class="task-detail-button"
-                        data-testid="desc-add-image"
-                        type="button"
-                        onclick={() => descFileInput?.click()}
-                    >{t("imageAdd", "添加图片")}</button>
-                    <input
-                        class="task-image-file"
-                        data-testid="desc-file-input"
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        bind:this={descFileInput}
-                        onchange={handleDescriptionFileChange}
-                    />
-                    <span class="task-image-hint">{t("imagePasteHint", "可直接粘贴截图")}</span>
-                    <span class="task-image-count" data-testid="desc-image-count"
-                        >{tf("imageCount", { n: imageCount() })}</span
-                    >
-                </div>
-                <div class="task-image-strip">
-                    {#each descRefs as ref, index (index)}
-                        <div class="task-image-thumb">
-                            <button
-                                class="task-image-thumb-open"
-                                data-testid="desc-thumb"
-                                type="button"
-                                onclick={() => openDescriptionLightbox(index)}
-                            >
-                                <img src={imageAssetUrl(ref.asset)} alt={ref.alt} />
-                            </button>
-                            <button
-                                class="task-image-thumb-remove"
-                                data-testid="desc-thumb-remove"
-                                type="button"
-                                aria-label={t("imageRemove", "移除")}
-                                onclick={() => deleteDescriptionImage(ref.asset)}
-                            >×</button>
-                        </div>
-                    {/each}
-                    {#each descPending as pending (pending.key)}
-                        <div
-                            class="task-image-thumb task-image-thumb-pending"
-                            data-testid="desc-pending"
+                <div class="task-description-images" data-testid="desc-images">
+                    <div class="task-image-toolbar">
+                        <span
+                            class="task-description-images-title"
+                            data-testid="desc-images-title"
+                            >{t("descriptionImagesTitle", "图片")}</span
                         >
-                            {#if pending.status === "uploading"}
-                                <span>{t("imageUploading", "上传中…")}</span>
-                            {:else}
-                                <span>{t("imageUploadFailed", "上传失败")}</span>
+                        <button
+                            class="task-detail-button"
+                            data-testid="desc-add-image"
+                            type="button"
+                            onclick={() => descFileInput?.click()}
+                        >{t("imageAdd", "添加图片")}</button>
+                        <input
+                            class="task-image-file"
+                            data-testid="desc-file-input"
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            bind:this={descFileInput}
+                            onchange={handleDescriptionFileChange}
+                        />
+                        <span class="task-image-hint"
+                            >{t("imagePasteHint", "可直接粘贴截图")}</span
+                        >
+                        <span class="task-image-count" data-testid="desc-image-count"
+                            >{tf("imageCount", { n: imageCount() })}</span
+                        >
+                    </div>
+                    <div class="task-image-strip">
+                        {#each descriptionImages as image, index (index)}
+                            <div class="task-image-thumb">
                                 <button
+                                    class="task-image-thumb-open"
+                                    data-testid="desc-thumb"
                                     type="button"
-                                    data-testid="desc-pending-retry"
-                                    onclick={() => retryDescriptionUpload(pending)}
-                                >{t("imageRetry", "重试")}</button>
+                                    onclick={() => openDescriptionLightbox(index)}
+                                >
+                                    <img
+                                        src={imageAssetUrl(image.asset)}
+                                        alt={image.alt}
+                                    />
+                                </button>
                                 <button
+                                    class="task-image-thumb-remove"
+                                    data-testid="desc-thumb-remove"
                                     type="button"
-                                    data-testid="desc-pending-remove"
-                                    onclick={() => discardDescriptionUpload(pending)}
-                                >{t("imageRemove", "移除")}</button>
-                            {/if}
-                        </div>
-                    {/each}
+                                    aria-label={t("imageRemove", "移除")}
+                                    onclick={() => deleteDescriptionImage(index)}
+                                >×</button>
+                            </div>
+                        {/each}
+                        {#each descPending as pending (pending.key)}
+                            <div
+                                class="task-image-thumb task-image-thumb-pending"
+                                data-testid="desc-pending"
+                            >
+                                {#if pending.status === "uploading"}
+                                    <span>{t("imageUploading", "上传中…")}</span>
+                                {:else}
+                                    <span>{t("imageUploadFailed", "上传失败")}</span>
+                                    <button
+                                        type="button"
+                                        data-testid="desc-pending-retry"
+                                        onclick={() => retryDescriptionUpload(pending)}
+                                    >{t("imageRetry", "重试")}</button>
+                                    <button
+                                        type="button"
+                                        data-testid="desc-pending-remove"
+                                        onclick={() => discardDescriptionUpload(pending)}
+                                    >{t("imageRemove", "移除")}</button>
+                                {/if}
+                            </div>
+                        {/each}
+                        {#if descriptionImages.length === 0 && descPending.length === 0}
+                            <span class="task-image-empty" data-testid="desc-images-empty"
+                                >{t(
+                                    "descriptionImagesEmpty",
+                                    "还没有图片，可直接粘贴截图或点「添加图片」"
+                                )}</span
+                            >
+                        {/if}
+                    </div>
                 </div>
                 <button
                     class="task-detail-button"
@@ -1608,19 +1648,62 @@
         cursor: pointer;
     }
 
+    .task-description-images {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-top: 6px;
+    }
+
+    .task-description-images-title {
+        font-size: 13px;
+        font-weight: 600;
+    }
+
+    .task-description-images .task-image-thumb {
+        width: 62px;
+        height: 62px;
+    }
+
     .task-description-image {
         display: block;
+        width: 62px;
+        height: 62px;
         padding: 0;
-        border: 0;
-        background: transparent;
+        border: 1px solid var(--b3-border-color, #d0d0d0);
+        border-radius: 6px;
+        overflow: hidden;
+        background: var(--b3-theme-surface, #f5f5f5);
         cursor: zoom-in;
     }
 
     .task-description-image img {
         display: block;
-        max-width: 100%;
-        max-height: 300px;
-        border-radius: 8px;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .task-description-images .task-image-missing {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        width: 100%;
+        height: 100%;
+        padding: 2px;
+        overflow: hidden;
+        font-size: 9px;
+        line-height: 1.2;
+        text-align: center;
+        word-break: break-all;
+        opacity: 0.7;
+    }
+
+    .task-image-empty {
+        font-size: 12px;
+        opacity: 0.65;
     }
 
     .task-image-missing {

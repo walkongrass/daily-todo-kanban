@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     MAX_IMAGE_BYTES,
     MAX_TASK_IMAGES,
+    composeDescription,
     countImageRefs,
     descriptionTextWithoutImages,
     formatImageSize,
@@ -190,6 +191,31 @@ describe("parseDescriptionImages", () => {
 
     it("returns an empty list for plain text", () => {
         expect(parseDescriptionImages("纯文字\n没有图片")).toEqual([]);
+    });
+});
+
+describe("composeDescription", () => {
+    it("places image references after the text, one per line", () => {
+        expect(
+            composeDescription("说明", [
+                { alt: "", asset: "assets/a.png" },
+                { alt: "图", asset: "assets/b.jpg" }
+            ])
+        ).toBe("说明\n![](assets/a.png)\n![图](assets/b.jpg)");
+    });
+
+    it("uses only the references when the text is blank", () => {
+        expect(composeDescription("   ", [{ alt: "", asset: "assets/a.png" }])).toBe(
+            "![](assets/a.png)"
+        );
+    });
+
+    it("uses only the trimmed text when there are no images", () => {
+        expect(composeDescription("  说明  ", [])).toBe("说明");
+    });
+
+    it("returns an empty string when both are empty", () => {
+        expect(composeDescription("   ", [])).toBe("");
     });
 });
 

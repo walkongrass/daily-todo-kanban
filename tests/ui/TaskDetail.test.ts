@@ -748,15 +748,19 @@ describe("TaskDetail", () => {
     });
 
     it("syncs the description input when the description prop changes", async () => {
-        const { getByTestId, rerender } = render(TaskDetail, {
+        const { getAllByTestId, getByTestId, rerender } = render(TaskDetail, {
             props: baseProps({ task: task({ description: "旧描述" }) })
         });
 
-        await rerender({ task: task({ description: "外部更新" }) });
+        await rerender({ task: task({ description: "外部更新\n![](assets/x.png)" }) });
 
         expect(
             (getByTestId("detail-description-input") as HTMLTextAreaElement).value
         ).toBe("外部更新");
+        expect(getAllByTestId("desc-thumb")).toHaveLength(1);
+        expect(
+            getAllByTestId("desc-thumb")[0].querySelector("img")?.getAttribute("src")
+        ).toBe("/assets/x.png");
     });
 
     it("keeps an unsaved description draft when other task props update", async () => {
@@ -991,23 +995,25 @@ describe("TaskDetail image support", () => {
         vi.mocked(confirm).mockClear();
     });
 
-    it("renders the description image toolbar with a counter", () => {
+    it("renders the description image area with a title, counter and empty hint", () => {
         const { getByTestId } = render(TaskDetail, { props: baseProps() });
         expect(getByTestId("desc-add-image")).toBeTruthy();
         expect(getByTestId("desc-image-count").textContent).toContain("0/9");
+        expect(getByTestId("desc-images-title").textContent).toContain("图片");
+        expect(getByTestId("desc-images-empty").textContent).toContain("还没有图片");
     });
 
-    it("uploads a pasted image and inserts its reference at the caret", async () => {
+    it("uploads a pasted image into the image area without touching the text", async () => {
         configureAssetUpload(async () => "assets/new.png");
-        const { getByTestId } = render(TaskDetail, { props: baseProps() });
+        const { getByTestId, getAllByTestId } = render(TaskDetail, { props: baseProps() });
         const textarea = getByTestId("detail-description-input") as HTMLTextAreaElement;
 
         await fireEvent.input(textarea, { target: { value: "第一行" } });
-        textarea.setSelectionRange(3, 3);
         pasteFiles(textarea, [imageFile()]);
         await flushPromises();
 
-        expect(textarea.value).toBe("第一行\n![](assets/new.png)");
+        expect(textarea.value).toBe("第一行");
+        expect(getAllByTestId("desc-thumb")).toHaveLength(1);
         expect(getByTestId("desc-image-count").textContent).toContain("1/9");
     });
 
@@ -1046,22 +1052,33 @@ describe("TaskDetail image support", () => {
         );
     });
 
-    it("deletes a description image from its thumbnail and undoes", async () => {
-        const { getByTestId } = render(TaskDetail, { props: baseProps() });
-        const textarea = getByTestId("detail-description-input") as HTMLTextAreaElement;
-        await fireEvent.input(textarea, {
-            target: { value: "文字\n![](assets/a.png)" }
+    it("deletes a description image from its thumbnail and undoes at the original position", async () => {
+        const { getAllByTestId, getByTestId, queryAllByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ description: "文字\n![](assets/a.png)\n![](assets/b.png)" })
+            })
         });
-
-        await fireEvent.click(getByTestId("desc-thumb-remove"));
+        const textarea = getByTestId("detail-description-input") as HTMLTextAreaElement;
         expect(textarea.value).toBe("文字");
+        expect(getAllByTestId("desc-thumb")).toHaveLength(2);
+
+        await fireEvent.click(getAllByTestId("desc-thumb-remove")[0]);
+        expect(textarea.value).toBe("文字");
+        expect(queryAllByTestId("desc-thumb")).toHaveLength(1);
+        expect(
+            getAllByTestId("desc-thumb")[0].querySelector("img")?.getAttribute("src")
+        ).toBe("/assets/b.png");
         expect(getByTestId("undo-notice")).toBeTruthy();
 
         await fireEvent.click(getByTestId("undo-button"));
-        expect(textarea.value).toBe("文字\n![](assets/a.png)");
+        expect(
+            getAllByTestId("desc-thumb").map((thumb) =>
+                thumb.querySelector("img")?.getAttribute("src")
+            )
+        ).toEqual(["/assets/a.png", "/assets/b.png"]);
     });
 
-    it("renders standalone description images in the read-only view", () => {
+    it("renders description text above a separate image row in the read-only view", () => {
         const { getAllByTestId, getByTestId } = render(TaskDetail, {
             props: baseProps({
                 task: task({
@@ -1073,13 +1090,147 @@ describe("TaskDetail image support", () => {
             })
         });
 
+        const readonly = getByTestId("detail-description-readonly");
+        expect(readonly.textContent).toContain("说明");
+        expect(readonly.textContent).toContain("文字 ![](assets/b.png)");
+        expect(readonly.textContent).not.toContain("assets/a.png");
         const images = getAllByTestId("desc-readonly-image");
         expect(images).toHaveLength(1);
         expect(images[0].querySelector("img")?.getAttribute("src")).toBe(
             "/assets/a.png"
         );
-        expect(getByTestId("detail-description-readonly").textContent).toContain(
-            "文字 ![](assets/b.png)"
+        const imageRow = getByTestId("desc-readonly-images");
+        expect(
+            readonly.compareDocumentPosition(imageRow) &
+                Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+    });
+
+    it("opens the read-only lightbox at the clicked image and offers no delete", async () => {
+        const { getAllByTestId, getByTestId, queryByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({
+                    status: "done",
+                    marker: "x",
+                    description: "![](assets/a.png)\n![](assets/b.png)"
+                })
+            })
+        });
+
+        await fireEvent.click(getAllByTestId("desc-readonly-image")[1]);
+        expect(getByTestId("lightbox-image").getAttribute("src")).toBe("/assets/b.png");
+        expect(queryByTestId("lightbox-delete")).toBeNull();
+    });
+
+    it("rejects a new image when the task already holds the cap", async () => {
+        const upload = vi.fn(async () => "assets/new.png");
+        configureAssetUpload(upload);
+        const nine = Array.from({ length: 9 }, (_, i) => `![](assets/${i}.png)`).join("\n");
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ task: task({ description: nine }) })
+        });
+
+        pasteFiles(getByTestId("detail-description-input"), [imageFile()]);
+        await flushPromises();
+
+        expect(upload).not.toHaveBeenCalled();
+        expect(showMessage).toHaveBeenCalledWith(
+            "每个任务最多 9 张图片，先删除一些再加。",
+            5000,
+            "error"
+        );
+    });
+
+    it("splits a stored description into the text box and image area", () => {
+        const { getAllByTestId, getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ description: "说明\n![](assets/a.png)\n文字\n![](assets/b.png)" })
+            })
+        });
+        const textarea = getByTestId("detail-description-input") as HTMLTextAreaElement;
+        expect(textarea.value).toBe("说明\n文字");
+        expect(textarea.value).not.toContain("![");
+        expect(
+            getAllByTestId("desc-thumb").map((thumb) =>
+                thumb.querySelector("img")?.getAttribute("src")
+            )
+        ).toEqual(["/assets/a.png", "/assets/b.png"]);
+    });
+
+    it("saves the description with image references at the end", async () => {
+        const onSaveDescription = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ description: "旧文字\n![](assets/a.png)" }),
+                onSaveDescription
+            })
+        });
+        const textarea = getByTestId("detail-description-input") as HTMLTextAreaElement;
+        expect(textarea.value).toBe("旧文字");
+
+        await fireEvent.input(textarea, { target: { value: "新文字" } });
+        await fireEvent.blur(textarea);
+
+        expect(onSaveDescription).toHaveBeenCalledWith("新文字\n![](assets/a.png)");
+    });
+
+    it("saves references only when the text is empty", async () => {
+        const onSaveDescription = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ description: "文字\n![](assets/a.png)" }),
+                onSaveDescription
+            })
+        });
+
+        await fireEvent.input(getByTestId("detail-description-input"), {
+            target: { value: "   " }
+        });
+        await fireEvent.click(getByTestId("save-description-button"));
+
+        expect(onSaveDescription).toHaveBeenCalledWith("![](assets/a.png)");
+    });
+
+    it("migrates an interleaved description only when actually edited", async () => {
+        const onSaveDescription = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ description: "第一段\n![](assets/a.png)\n第二段" }),
+                onSaveDescription
+            })
+        });
+        const textarea = getByTestId("detail-description-input") as HTMLTextAreaElement;
+        expect(textarea.value).toBe("第一段\n第二段");
+
+        // Opening (and blurring) an old task without edits must not rewrite it.
+        await fireEvent.blur(textarea);
+        expect(onSaveDescription).not.toHaveBeenCalled();
+
+        await fireEvent.input(textarea, { target: { value: "第一段\n第二段改" } });
+        await fireEvent.blur(textarea);
+        expect(onSaveDescription).toHaveBeenCalledWith(
+            "第一段\n第二段改\n![](assets/a.png)"
+        );
+    });
+
+    it("keeps mixed lines with inline image references as text", async () => {
+        const onSaveDescription = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ description: "看这行 ![](assets/inline.png) 保留" }),
+                onSaveDescription
+            })
+        });
+        const textarea = getByTestId("detail-description-input") as HTMLTextAreaElement;
+        expect(textarea.value).toBe("看这行 ![](assets/inline.png) 保留");
+        expect(getByTestId("desc-images-empty")).toBeTruthy();
+
+        await fireEvent.input(textarea, {
+            target: { value: "看这行 ![](assets/inline.png) 保留！" }
+        });
+        await fireEvent.blur(textarea);
+        expect(onSaveDescription).toHaveBeenCalledWith(
+            "看这行 ![](assets/inline.png) 保留！"
         );
     });
 

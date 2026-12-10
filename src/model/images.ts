@@ -114,6 +114,23 @@ export function descriptionTextWithoutImages(text: string): string {
         .trim();
 }
 
+/** One description image as the editor keeps it (no line anchoring). */
+export interface DescriptionImage {
+    alt: string;
+    asset: string;
+}
+
+/**
+ * Joins the description text and its image references for storage: the text
+ * (trimmed) first, then one standalone reference per line. This is the inverse
+ * split of `descriptionTextWithoutImages` + `parseDescriptionImages`.
+ */
+export function composeDescription(text: string, images: DescriptionImage[]): string {
+    const body = text.trim();
+    const refs = images.map((image) => imageRefMarkdown(image.asset, image.alt));
+    return [body, ...refs].filter((part) => part !== "").join("\n");
+}
+
 export interface InsertImageResult {
     text: string;
     /** Caret position after the inserted reference. */

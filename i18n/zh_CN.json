@@ -30,6 +30,8 @@
   "title": "标题",
   "description": "描述",
   "descriptionPlaceholder": "添加描述…",
+  "descriptionImagesTitle": "图片",
+  "descriptionImagesEmpty": "还没有图片，可直接粘贴截图或点「添加图片」",
   "saveDescription": "保存描述",
   "startDate": "开始日期",
   "endDate": "结束日期（可选）",
