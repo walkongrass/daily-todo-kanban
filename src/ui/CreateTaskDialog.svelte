@@ -29,7 +29,6 @@
     let error = $state("");
     let remind = $state("");
     let customRemindMode = $state(false);
-    let endInput = $state<HTMLInputElement | undefined>(undefined);
 
     // Reset the form on every (re)open. Only props are read here, so editing a
     // field never retriggers the reset.
@@ -63,6 +62,10 @@
             error = t("errorEndBeforeStart", "结束日期不能早于开始日期");
             return;
         }
+        if (remind !== "" && remind < `${start} 00:00`) {
+            error = t("reminderBeforeStart", "提醒时间不能早于开始日期");
+            return;
+        }
         error = "";
         onSubmit({
             title,
@@ -74,10 +77,14 @@
         });
     }
 
-    // --- 到期提醒（新建时可直接设置，与详情控件一致） ---------------
-    const remindDisabled = $derived(end === "");
+    // --- 提醒（新建时可直接设置；一次性绝对时间，不依赖结束日期） -----
+    const startFloor = $derived(`${start} 00:00`);
     const dueStamp = $derived(end === "" ? "" : `${end} 09:00`);
     const dayBeforeStamp = $derived(end === "" ? "" : `${shiftDate(end, -1)} 09:00`);
+    const dueAvailable = $derived(dueStamp !== "" && dueStamp >= startFloor);
+    const dayBeforeAvailable = $derived(
+        dayBeforeStamp !== "" && dayBeforeStamp >= startFloor
+    );
     let remindOption = $derived(
         customRemindMode
             ? "custom"
@@ -89,6 +96,7 @@
                   ? "dayBefore"
                   : "custom"
     );
+    let customDraft = $state("");
 
     function shiftDate(date: string, days: number): string {
         const parsed = new Date(`${date}T00:00:00`);
@@ -98,23 +106,33 @@
         return `${parsed.getFullYear()}-${month}-${day}`;
     }
 
-    function handleEndChange(): void {
-        // Clearing the end date invalidates any reminder ("no end date" rule).
-        if (end === "") {
-            remind = "";
-            customRemindMode = false;
-        }
+    function defaultCustomStamp(): string {
+        return `${start} 09:00`;
     }
 
-    /** Discoverability: jump straight to the end-date field. */
-    function focusEndInput(): void {
-        endInput?.focus();
+    function handleEndChange(event: Event): void {
+        const nextEnd = (event.currentTarget as HTMLInputElement).value;
+        // Presets follow the end date; custom times stay put.
+        if (remind !== "" && end !== "") {
+            if (remind === `${end} 09:00`) {
+                remind = nextEnd === "" ? remind : `${nextEnd} 09:00`;
+            } else if (remind === `${shiftDate(end, -1)} 09:00`) {
+                remind =
+                    nextEnd === "" ? remind : `${shiftDate(nextEnd, -1)} 09:00`;
+            }
+        }
+        end = nextEnd;
     }
 
     function handleRemindChange(event: Event): void {
         const value = (event.currentTarget as HTMLSelectElement).value;
+        error = "";
         if (value === "custom") {
             customRemindMode = true;
+            customDraft =
+                remind !== ""
+                    ? remind.replace(" ", "T").slice(0, 16)
+                    : defaultCustomStamp().replace(" ", "T");
             return;
         }
         customRemindMode = false;
@@ -123,14 +141,18 @@
 
     function handleCustomRemindChange(event: Event): void {
         const value = (event.currentTarget as HTMLInputElement).value;
+        customDraft = value;
         remind = value === "" ? "" : value.replace("T", " ").slice(0, 16);
     }
 
     function customRemindValue(): string {
+        if (customDraft !== "") {
+            return customDraft;
+        }
         if (remind !== "") {
             return remind.replace(" ", "T").slice(0, 16);
         }
-        return dueStamp === "" ? "" : dueStamp.replace(" ", "T");
+        return defaultCustomStamp().replace(" ", "T");
     }
 
     function handlePriorityChange(event: Event): void {
@@ -173,47 +195,41 @@
                 <input
                     data-testid="end-input"
                     type="date"
-                    bind:this={endInput}
-                    bind:value={end}
+                    value={end}
                     onchange={handleEndChange}
                 />
             </label>
 
             <label class="task-dialog-field">
-                <span>{t("reminderLabel", "到期提醒")}</span>
+                <span>{t("reminderLabel", "提醒")}</span>
                 <select
                     data-testid="create-remind"
                     value={remindOption}
-                    disabled={remindDisabled}
                     onchange={handleRemindChange}
                 >
                     <option value="none">{t("reminderNone")}</option>
-                    <option value="due">{t("reminderAtDue")}</option>
-                    <option value="dayBefore">{t("reminderDayBefore")}</option>
+                    {#if end !== ""}
+                        <option value="due" disabled={!dueAvailable}>
+                            {t("reminderAtDue")}{dueAvailable ? "" : `（${t("reminderBeforeStartShort", "早于开始日期")}）`}
+                        </option>
+                        <option value="dayBefore" disabled={!dayBeforeAvailable}>
+                            {t("reminderDayBefore")}{dayBeforeAvailable ? "" : `（${t("reminderBeforeStartShort", "早于开始日期")}）`}
+                        </option>
+                    {/if}
                     <option value="custom">{t("reminderCustom")}</option>
                 </select>
             </label>
-            {#if remindOption === "custom" && !remindDisabled}
+            {#if remindOption === "custom"}
                 <label class="task-dialog-field">
                     <span>{t("reminderCustom")}</span>
                     <input
                         data-testid="create-remind-custom"
                         type="datetime-local"
+                        min={`${start}T00:00`}
                         value={customRemindValue()}
                         onchange={handleCustomRemindChange}
                     />
                 </label>
-            {/if}
-            {#if remindDisabled}
-                <div class="task-dialog-remind-hint" data-testid="create-remind-hint">
-                    {t("reminderNoEnd", "先设置结束日期后才能设置到期提醒")}
-                    <button
-                        type="button"
-                        class="task-dialog-remind-shortcut"
-                        data-testid="create-remind-set-end"
-                        onclick={focusEndInput}
-                    >{t("setEndDate", "设置结束日期")}</button>
-                </div>
             {/if}
 
             <label class="task-dialog-field">
@@ -309,25 +325,6 @@
     .task-dialog-error {
         color: #e5534b;
         font-size: 12px;
-    }
-
-    .task-dialog-remind-hint {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        color: var(--b3-theme-on-surface-light, #888);
-        font-size: 12px;
-        margin-top: -4px;
-    }
-
-    .task-dialog-remind-shortcut {
-        border: none;
-        background: none;
-        padding: 0;
-        color: var(--b3-theme-primary, #3b82f6);
-        font-size: 12px;
-        cursor: pointer;
-        text-decoration: underline;
     }
 
     .task-dialog-actions {

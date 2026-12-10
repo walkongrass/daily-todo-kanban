@@ -146,7 +146,7 @@ describe("CreateTaskDialog", () => {
         const { getByTestId } = render(CreateTaskDialog, { props: baseProps({ onSubmit }) });
 
         await fireEvent.input(getByTestId("title-input"), { target: { value: "写周报" } });
-        await fireEvent.input(getByTestId("end-input"), { target: { value: "2026-12-06" } });
+        await fireEvent.change(getByTestId("end-input"), { target: { value: "2026-12-06" } });
         await fireEvent.click(getByTestId("submit-button"));
 
         expect(getByTestId("form-error")).toBeTruthy();
@@ -164,12 +164,35 @@ describe("CreateTaskDialog", () => {
 });
 
 describe("CreateTaskDialog reminder", () => {
-    it("disables the reminder until an end date is set", () => {
+    it("offers only no-reminder and custom without an end date", () => {
         const { getByTestId } = render(CreateTaskDialog, { props: baseProps() });
-        expect((getByTestId("create-remind") as HTMLSelectElement).disabled).toBe(true);
-        expect(getByTestId("create-remind-hint").textContent).toContain(
-            "先设置结束日期"
+        const select = getByTestId("create-remind") as HTMLSelectElement;
+        expect(select.disabled).toBe(false);
+        expect(Array.from(select.options).map((option) => option.value)).toEqual([
+            "none",
+            "custom"
+        ]);
+    });
+
+    it("rejects a reminder before the start date on submit", async () => {
+        const onSubmit = vi.fn();
+        const { getByTestId } = render(CreateTaskDialog, { props: baseProps({ onSubmit }) });
+
+        await fireEvent.input(getByTestId("title-input"), { target: { value: "写周报" } });
+        await fireEvent.change(getByTestId("create-remind"), {
+            target: { value: "custom" }
+        });
+        await fireEvent.change(getByTestId("create-remind-custom"), {
+            target: { value: "2026-12-06T09:00" }
+        });
+        // Native `min` blocks the submit event in the browser; submit the form
+        // directly to exercise our own validation as a second guard.
+        await fireEvent.submit(getByTestId("create-task-form"));
+
+        expect(getByTestId("form-error").textContent).toContain(
+            "提醒时间不能早于开始日期"
         );
+        expect(onSubmit).not.toHaveBeenCalled();
     });
 
     it("submits the chosen 09:00 reminder with the task", async () => {
@@ -177,7 +200,7 @@ describe("CreateTaskDialog reminder", () => {
         const { getByTestId } = render(CreateTaskDialog, { props: baseProps({ onSubmit }) });
 
         await fireEvent.input(getByTestId("title-input"), { target: { value: "写周报" } });
-        await fireEvent.input(getByTestId("end-input"), { target: { value: "2026-12-09" } });
+        await fireEvent.change(getByTestId("end-input"), { target: { value: "2026-12-09" } });
         await fireEvent.change(getByTestId("create-remind"), {
             target: { value: "due" }
         });
@@ -194,15 +217,14 @@ describe("CreateTaskDialog reminder", () => {
     });
 });
 
-describe("CreateTaskDialog reminder shortcut", () => {
-    it("focuses the end date input from the disabled-reminder shortcut", async () => {
+describe("CreateTaskDialog any-time reminder", () => {
+    it("defaults a custom reminder to start 09:00", async () => {
         const { getByTestId } = render(CreateTaskDialog, { props: baseProps() });
-        // The dialog focuses the title once it opens; wait for that first so
-        // the shortcut's focus is not overwritten by it.
-        await waitFor(() =>
-            expect(document.activeElement).toBe(getByTestId("title-input"))
-        );
-        await fireEvent.click(getByTestId("create-remind-set-end"));
-        expect(document.activeElement).toBe(getByTestId("end-input"));
+        await fireEvent.change(getByTestId("create-remind"), {
+            target: { value: "custom" }
+        });
+        expect(
+            (getByTestId("create-remind-custom") as HTMLInputElement).value
+        ).toBe("2026-12-07T09:00");
     });
 });

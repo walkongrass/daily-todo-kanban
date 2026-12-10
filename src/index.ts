@@ -65,7 +65,11 @@ function escapeHtml(value: string): string {
 /** Notification body for a due reminder (localized). */
 function reminderMessage(task: Task): string {
     const today = todayStr();
-    if (task.end !== "" && task.end < today) {
+    if (task.end === "") {
+        // Any-time reminder: no due date to phrase the message around.
+        return tf("reminderAtTime", { title: task.title });
+    }
+    if (task.end < today) {
         return tf("reminderOverdue", { title: task.title });
     }
     if (task.end === today) {

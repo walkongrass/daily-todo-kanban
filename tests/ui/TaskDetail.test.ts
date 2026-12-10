@@ -1,5 +1,8 @@
 import { act, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { confirm } from "siyuan";
+
+vi.mock("siyuan", () => ({ confirm: vi.fn(), showMessage: vi.fn() }));
 import { setMessages } from "@/i18n";
 import type { LogEntry } from "@/model/logs";
 import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
@@ -143,14 +146,16 @@ describe("TaskDetail", () => {
         expect(getByText("整理提纲")).toBeTruthy();
     });
 
-    it("disables the reminder without an end date and explains why", () => {
+    it("offers only no-reminder and custom without an end date", () => {
         const { getByTestId } = render(TaskDetail, {
             props: baseProps({ task: task({ end: "" }) })
         });
-        expect((getByTestId("detail-remind") as HTMLSelectElement).disabled).toBe(true);
-        expect(getByTestId("detail-remind-hint").textContent).toContain(
-            "先设置结束日期"
-        );
+        const select = getByTestId("detail-remind") as HTMLSelectElement;
+        expect(select.disabled).toBe(false);
+        expect(Array.from(select.options).map((option) => option.value)).toEqual([
+            "none",
+            "custom"
+        ]);
     });
 
     it("sets the default 09:00 reminders from the select", async () => {
@@ -814,12 +819,72 @@ describe("TaskDetail reminder editing", () => {
     });
 });
 
-describe("TaskDetail reminder discoverability", () => {
-    it("focuses the end date input from the disabled-reminder shortcut", async () => {
+describe("TaskDetail any-time reminders", () => {
+    it("defaults a custom reminder to start 09:00 and rejects earlier times", async () => {
+        const onChangeRemind = vi.fn();
         const { getByTestId } = render(TaskDetail, {
-            props: baseProps({ task: task({ end: "" }) })
+            props: baseProps({
+                task: task({ start: "2026-12-05", end: "" }),
+                onChangeRemind
+            })
         });
-        await fireEvent.click(getByTestId("detail-remind-set-end"));
-        expect(document.activeElement).toBe(getByTestId("detail-end"));
+        await fireEvent.change(getByTestId("detail-remind"), {
+            target: { value: "custom" }
+        });
+        const input = getByTestId("detail-remind-custom") as HTMLInputElement;
+        expect(input.value).toBe("2026-12-05T09:00");
+
+        await fireEvent.change(input, { target: { value: "2026-12-04T09:00" } });
+        expect(onChangeRemind).not.toHaveBeenCalled();
+        expect(getByTestId("detail-remind-error").textContent).toContain(
+            "提醒时间不能早于开始日期"
+        );
+
+        await fireEvent.change(input, { target: { value: "2026-12-06T08:30" } });
+        expect(onChangeRemind).toHaveBeenCalledWith("2026-12-06 08:30");
+    });
+
+    it("blocks a start date change that would precede the reminder and offers to clear it", async () => {
+        const onChangeDates = vi.fn();
+        const onChangeRemind = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({
+                    start: "2026-12-05",
+                    end: "2026-12-10",
+                    remind: "2026-12-06 09:00"
+                }),
+                onChangeDates,
+                onChangeRemind
+            })
+        });
+        const startInput = getByTestId("detail-start") as HTMLInputElement;
+        await fireEvent.change(startInput, { target: { value: "2026-12-07" } });
+
+        expect(onChangeDates).not.toHaveBeenCalled();
+        expect(startInput.value).toBe("2026-12-05");
+        expect(vi.mocked(confirm)).toHaveBeenCalled();
+        const confirmCallback = vi.mocked(confirm).mock.calls[0][2] as () => void;
+        confirmCallback();
+        expect(onChangeRemind).toHaveBeenCalledWith("");
+        expect(onChangeDates).toHaveBeenCalledWith("2026-12-07", "2026-12-10");
+    });
+
+    it("recomputes a preset reminder when the end date changes", async () => {
+        const onChangeRemind = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({
+                    start: "2026-12-05",
+                    end: "2026-12-10",
+                    remind: "2026-12-10 09:00"
+                }),
+                onChangeRemind
+            })
+        });
+        await fireEvent.change(getByTestId("detail-end"), {
+            target: { value: "2026-12-11" }
+        });
+        expect(onChangeRemind).toHaveBeenCalledWith("2026-12-11 09:00");
     });
 });
