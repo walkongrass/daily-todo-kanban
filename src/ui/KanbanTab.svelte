@@ -7,8 +7,17 @@
     import { compareDates, isDateStr, todayStr } from "@/model/dates";
     import { buildExportMarkdown, exportFileName, filterTasksByRange } from "@/model/export";
     import type { ExportLogOrder, ExportRange } from "@/model/export";
-    import { addAutoLog, addLog, loadLogs, loadLogsForTasks } from "@/model/logs";
-    import type { LogEntry } from "@/model/logs";
+    import {
+        addAutoLog,
+        addLog,
+        appendLogImages,
+        deleteLogEntry,
+        deleteLogImage,
+        loadLogs,
+        loadLogsForTasks,
+        restoreLogEntry
+    } from "@/model/logs";
+    import type { LogEntry, LogSnapshot } from "@/model/logs";
     import { settingsStore } from "@/model/settings";
     import {
         createTask,
@@ -563,7 +572,7 @@
         }
     }
 
-    async function handleAddLog(text: string): Promise<void> {
+    async function handleAddLog(text: string, images: string[] = []): Promise<void> {
         const task = selectedTask;
         const notebook = settings.dailyNoteNotebook;
         if (!task || !notebook) {
@@ -571,7 +580,7 @@
         }
         let entry: LogEntry;
         try {
-            entry = await addLog(task.id, text);
+            entry = await addLog(task.id, text, undefined, images);
             applyTask({ ...task, logCount: task.logCount + 1 }, notebook);
             if (selectedTaskId === task.id) {
                 logs = [...logs, entry];
@@ -592,6 +601,89 @@
             // The write succeeded; keep the optimistic entry and let the next
             // open reload the persisted timeline.
             console.error("[daily-todo] failed to reload progress logs", err);
+        }
+    }
+
+    /** Appends images to an existing log entry and refreshes the drawer. */
+    async function handleAddLogImages(log: LogEntry, assets: string[]): Promise<void> {
+        const task = selectedTask;
+        const notebook = settings.dailyNoteNotebook;
+        if (!task || !notebook) {
+            return;
+        }
+        const previousID = log.images?.at(-1)?.id ?? log.id;
+        try {
+            await appendLogImages(task.id, log.id, assets, previousID);
+            const fresh = await loadLogs(task.id);
+            if (selectedTaskId === task.id) {
+                logs = mergeLogs(fresh, logs);
+            }
+            scheduleRefresh(notebook, 3500);
+        } catch (err) {
+            showMessage(`${t("imageUploadError")}: ${String(err)}`, 5000, "error");
+        }
+    }
+
+    /** Deletes a log entry (and its images) and drops it from the drawer. */
+    async function handleDeleteLog(log: LogEntry): Promise<void> {
+        const task = selectedTask;
+        const notebook = settings.dailyNoteNotebook;
+        if (!task || !notebook) {
+            return;
+        }
+        try {
+            await deleteLogEntry(log);
+            if (selectedTaskId === task.id) {
+                logs = logs.filter((entry) => entry.id !== log.id);
+            }
+            applyTask({ ...task, logCount: Math.max(0, task.logCount - 1) }, notebook);
+            scheduleRefresh(notebook, 3500);
+        } catch (err) {
+            showMessage(`${t("logDeleteFailed", "删除进展失败")}: ${String(err)}`, 5000, "error");
+        }
+    }
+
+    /** Removes one image block from a log entry. */
+    async function handleDeleteLogImage(log: LogEntry, imageId: string): Promise<void> {
+        const task = selectedTask;
+        if (!task) {
+            return;
+        }
+        try {
+            await deleteLogImage(imageId);
+            if (selectedTaskId === task.id) {
+                logs = logs.map((entry) =>
+                    entry.id === log.id
+                        ? {
+                              ...entry,
+                              images: (entry.images ?? []).filter(
+                                  (image) => image.id !== imageId
+                              )
+                          }
+                        : entry
+                );
+            }
+        } catch (err) {
+            showMessage(`${t("imageUploadError")}: ${String(err)}`, 5000, "error");
+        }
+    }
+
+    /** Recreates a deleted log entry (undo) and re-adds it to the drawer. */
+    async function handleRestoreLog(snapshot: LogSnapshot): Promise<void> {
+        const task = selectedTask;
+        const notebook = settings.dailyNoteNotebook;
+        if (!task || !notebook) {
+            return;
+        }
+        try {
+            const entry = await restoreLogEntry(task.id, snapshot);
+            if (selectedTaskId === task.id) {
+                logs = [...logs, entry];
+            }
+            applyTask({ ...task, logCount: task.logCount + 1 }, notebook);
+            scheduleRefresh(notebook, 3500);
+        } catch (err) {
+            showMessage(`${t("addLogFailed")}: ${String(err)}`, 5000, "error");
         }
     }
 
@@ -693,7 +785,11 @@
             onChangePriority={(priority) => void handleChangePriority(priority)}
             onChangeProgress={(progress) => void handleChangeProgress(progress)}
             onChangeRemind={(remind) => void handleChangeRemind(remind)}
-            onAddLog={(text) => void handleAddLog(text)}
+            onAddLog={(text, images) => void handleAddLog(text, images)}
+            onAddLogImages={(log, assets) => void handleAddLogImages(log, assets)}
+            onDeleteLog={(log) => void handleDeleteLog(log)}
+            onDeleteLogImage={(log, imageId) => void handleDeleteLogImage(log, imageId)}
+            onRestoreLog={(snapshot) => void handleRestoreLog(snapshot)}
             onOpenSource={handleOpenSource}
             onDetach={handleDetach}
             onDelete={handleDelete}

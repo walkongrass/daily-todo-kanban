@@ -640,7 +640,7 @@ describe("KanbanTab", () => {
             target: { value: "手动进展" }
         });
         await fireEvent.click(getByTestId("add-log-button"));
-        await waitFor(() => expect(addLog).toHaveBeenCalledWith("t1", "手动进展"));
+        await waitFor(() => expect(addLog).toHaveBeenCalledWith("t1", "手动进展", undefined, []));
         await waitFor(() => expect(getByText("手动进展")).toBeTruthy());
 
         // The manual reload is still in flight when an automatic entry lands.

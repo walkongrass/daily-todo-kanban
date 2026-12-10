@@ -2,6 +2,7 @@ import { formatPriorityLabel, t, tf } from "@/i18n";
 import type { DateStr } from "@/model/dates";
 import { nowStamp } from "@/model/dates";
 import type { LogEntry } from "@/model/logs";
+import { imageRefMarkdown } from "@/model/images";
 import type { PriorityLabels } from "@/model/settings";
 import { sortTasks } from "@/model/tasks";
 import type { Task, TaskStatus } from "@/model/tasks";
@@ -188,6 +189,11 @@ function taskBlock(task: Task, input: BuildExportInput): string {
         lines.push(`    - ${t("exportLogsHeading", "进展：")}`);
         for (const entry of ordered) {
             lines.push(`        - ${entry.content}`);
+            // Log images ride along as nested items so the export keeps the
+            // log → image association without packaging the asset files.
+            for (const image of entry.images ?? []) {
+                lines.push(`          - ${imageRefMarkdown(image.asset)}`);
+            }
         }
     }
     return lines.join("\n");

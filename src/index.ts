@@ -11,7 +11,13 @@ import {
     type IWebSocketData
 } from "siyuan";
 import "./index.scss";
-import { configureApi, lsNotebooks, sql } from "@/api";
+import {
+    configureApi,
+    configureAssetUpload,
+    lsNotebooks,
+    parseAssetUploadResponse,
+    sql
+} from "@/api";
 import type { Notebook } from "@/api";
 import { formatPriorityLabel, setMessages, t, tf } from "@/i18n";
 import { getDocBox, listNotebooksWithDailyNotes } from "@/model/dailyNote";
@@ -130,6 +136,19 @@ export default class DailyTodoPlugin extends Plugin {
 
     async onload(): Promise<void> {
         configureApi((url, body) => fetchSyncPost(url, body));
+        // Images: the kernel asset endpoint is multipart, which fetchSyncPost
+        // cannot carry, so the uploader posts FormData directly.
+        configureAssetUpload(async (file: File) => {
+            const form = new FormData();
+            form.append("assetsDirPath", "/assets/");
+            form.append("file[]", file, file.name || "image.png");
+            const response = await fetch("/api/asset/upload", {
+                method: "POST",
+                body: form
+            });
+            const payload = await response.json().catch(() => null);
+            return parseAssetUploadResponse(payload);
+        });
         setMessages(this.i18n as Record<string, string>, window.siyuan?.config?.lang);
 
         // R17: a transient kernel/settings error must not abort plugin startup.

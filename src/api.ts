@@ -112,12 +112,24 @@ export function getHPathByID(id: string): Promise<string> {
     return post<string>("/api/filetree/getHPathByID", { id });
 }
 
-export async function appendBlock(parentID: string, markdown: string): Promise<string> {
-    const data = await post<Array<{ doOperations?: Array<{ id?: string }> }>>("/api/block/appendBlock", {
+export async function appendBlock(
+    parentID: string,
+    markdown: string,
+    previousID?: string
+): Promise<string> {
+    const body: Record<string, unknown> = {
         parentID,
         dataType: "markdown",
         data: markdown
-    });
+    };
+    // Insert right after an existing block instead of at the parent's end.
+    if (previousID !== undefined) {
+        body.previousID = previousID;
+    }
+    const data = await post<Array<{ doOperations?: Array<{ id?: string }> }>>(
+        "/api/block/appendBlock",
+        body
+    );
     const id = data?.[0]?.doOperations?.[0]?.id;
     if (!id) {
         throw new ApiError("appendBlock did not return a block id", -1);
@@ -163,4 +175,48 @@ export function getBlockAttrs(id: string): Promise<Record<string, string>> {
 
 export async function transferBlockRef(fromID: string, toID: string): Promise<void> {
     await post("/api/block/transferBlockRef", { fromID, toID, reloadUI: false });
+}
+
+/**
+ * Uploads one image file to the kernel asset store and resolves to its asset
+ * path (`assets/xxx.png`).
+ *
+ * The kernel endpoint is multipart, which the JSON transport above cannot
+ * carry, so the actual request is injected once by the plugin entry. Tests
+ * inject a fake uploader.
+ */
+export type AssetUploader = (file: File) => Promise<string>;
+
+let assetUploader: AssetUploader | null = null;
+
+export function configureAssetUpload(next: AssetUploader | null): void {
+    assetUploader = next;
+}
+
+export async function uploadAsset(file: File): Promise<string> {
+    if (!assetUploader) {
+        throw new ApiError("asset uploader is not configured; call configureAssetUpload() first", -1);
+    }
+    return assetUploader(file);
+}
+
+/**
+ * Pulls the asset path out of a `/api/asset/upload` response.
+ *
+ * The kernel reports per-file failures in `data.succ`/`data.err` while the
+ * envelope code stays 0, so both layers are checked and mapped to one error.
+ */
+export function parseAssetUploadResponse(payload: any): string {
+    if (payload?.code !== 0) {
+        throw new ApiError(payload?.msg ?? "Asset upload failed", payload?.code ?? -1);
+    }
+    const data = payload?.data ?? {};
+    const name = typeof data.name === "string" ? data.name : "";
+    if (data.succ === false || name === "") {
+        throw new ApiError(data.err || "Asset upload did not return an asset name", -1);
+    }
+    if (!name.startsWith("assets/")) {
+        throw new ApiError("Asset upload returned an unexpected path", -1);
+    }
+    return name;
 }

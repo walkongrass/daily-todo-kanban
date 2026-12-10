@@ -1,6 +1,8 @@
 import { act, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { confirm } from "siyuan";
+import { confirm, showMessage } from "siyuan";
+
+import { configureAssetUpload } from "@/api";
 
 vi.mock("siyuan", () => ({ confirm: vi.fn(), showMessage: vi.fn() }));
 import { setMessages } from "@/i18n";
@@ -50,7 +52,32 @@ setMessages({
     reminderNoEnd: "先设置结束日期后才能设置到期提醒",
     reminderScheduled: "将在 {time} 提醒你",
     reminderSent: "已提醒",
-    reminderClosed: "已完成，提醒已关闭"
+    reminderClosed: "已完成，提醒已关闭",
+    imageAdd: "添加图片",
+    imagePasteHint: "可直接粘贴截图",
+    imageCount: "图片 {n}/9",
+    imageUploading: "上传中…",
+    imageUploadFailed: "上传失败",
+    imageRetry: "重试",
+    imageRemove: "移除",
+    imageDelete: "删除图片",
+    imageDeleted: "已删除图片",
+    imageTypeError: "仅支持 PNG / JPG / WebP 图片，其他格式请先转换。",
+    imageSizeError: "图片超过 5MB（当前 {size}MB），请压缩后再试。",
+    imageCountError: "每个任务最多 9 张图片，先删除一些再加。",
+    imageUploadError: "图片上传失败，请检查网络后重试。",
+    imageMissing: "图片不存在：{asset}",
+    logImageAlt: "进展图片",
+    logDelete: "删除",
+    logDeleteTitle: "删除进展",
+    logDeleteWithLabels: "",
+    logDeleteWithImages: "该进展附有 {count} 张图片，将一起删除。",
+    logDeleted: "已删除进展",
+    logImagesUploading: "图片还在上传，稍等一下再记录。",
+    logImagesFailed: "有图片上传失败，先重试或移除再记录。",
+    logTextRequired: "先写一句进展再记录（图片可以一起附上）。",
+    imageSourceDescription: "描述",
+    imageSourceLog: "进展"
 });
 
 interface DetailProps {
@@ -65,7 +92,11 @@ interface DetailProps {
     onChangePriority: (priority: Priority) => void;
     onChangeProgress: (progress: number) => void;
     onChangeRemind?: (remind: string) => void;
-    onAddLog: (text: string) => void;
+    onAddLog: (text: string, images: string[]) => void;
+    onAddLogImages?: (log: LogEntry, assets: string[]) => void;
+    onDeleteLog?: (log: LogEntry) => void;
+    onDeleteLogImage?: (log: LogEntry, imageId: string) => void;
+    onRestoreLog?: (snapshot: { content: string; auto: boolean; images: string[] }) => void;
     onOpenSource: () => void;
     onDetach: () => void;
     onDelete: () => void;
@@ -280,7 +311,7 @@ describe("TaskDetail", () => {
         await fireEvent.input(input, { target: { value: "新的进展" } });
         await fireEvent.click(getByTestId("add-log-button"));
 
-        expect(onAddLog).toHaveBeenCalledWith("新的进展");
+        expect(onAddLog).toHaveBeenCalledWith("新的进展", []);
         expect((input as HTMLTextAreaElement).value).toBe("");
     });
 
@@ -298,7 +329,7 @@ describe("TaskDetail", () => {
             props: baseProps({ logs: logEntries() })
         });
 
-        const entries = getAllByTestId("log-entry").map((entry) => entry.textContent);
+        const entries = getAllByTestId("log-entry").map((entry) => entry.querySelector(".task-log-content")?.textContent);
         expect(entries).toEqual(["整理提纲", "调研竞品"]);
     });
 
@@ -324,7 +355,7 @@ describe("TaskDetail", () => {
             props: baseProps({ logs })
         });
 
-        expect(getAllByTestId("log-entry").map((entry) => entry.textContent)).toEqual([
+        expect(getAllByTestId("log-entry").map((entry) => entry.querySelector(".task-log-content")?.textContent)).toEqual([
             "手动二",
             "手动一"
         ]);
@@ -332,7 +363,7 @@ describe("TaskDetail", () => {
 
         await fireEvent.click(getByTestId("toggle-logs-button"));
 
-        expect(getAllByTestId("log-entry").map((entry) => entry.textContent)).toEqual([
+        expect(getAllByTestId("log-entry").map((entry) => entry.querySelector(".task-log-content")?.textContent)).toEqual([
             "手动二",
             "自动一",
             "手动一"
@@ -731,7 +762,7 @@ describe("progress ordering", () => {
         const { getAllByTestId, getByTestId } = render(TaskDetail, {
             props: baseProps()
         });
-        const texts = () => getAllByTestId("log-entry").map((el) => el.textContent);
+        const texts = () => getAllByTestId("log-entry").map((el) => el.querySelector(".task-log-content")?.textContent);
         expect(texts()).toEqual(["整理提纲", "调研竞品"]);
 
         await fireEvent.click(getByTestId("log-sort-asc"));
@@ -766,20 +797,20 @@ describe("progress ordering", () => {
                 props: baseProps({ logs: entries, task: task({ logCount: 3 }) })
             }
         );
-        expect(getAllByTestId("log-entry").map((el) => el.textContent)).toEqual([
+        expect(getAllByTestId("log-entry").map((el) => el.querySelector(".task-log-content")?.textContent)).toEqual([
             "手动一"
         ]);
         expect(queryByTestId("log-sort-desc")).toBeNull();
 
         await fireEvent.click(getByTestId("toggle-logs-button"));
-        expect(getAllByTestId("log-entry").map((el) => el.textContent)).toEqual([
+        expect(getAllByTestId("log-entry").map((el) => el.querySelector(".task-log-content")?.textContent)).toEqual([
             "自动二",
             "自动一",
             "手动一"
         ]);
 
         await fireEvent.click(getByTestId("log-sort-asc"));
-        expect(getAllByTestId("log-entry").map((el) => el.textContent)).toEqual([
+        expect(getAllByTestId("log-entry").map((el) => el.querySelector(".task-log-content")?.textContent)).toEqual([
             "手动一",
             "自动一",
             "自动二"
@@ -915,5 +946,271 @@ describe("TaskDetail end-date reminder conflict", () => {
         (vi.mocked(confirm).mock.calls[0][2] as () => void)();
         expect(onChangeRemind).toHaveBeenCalledWith("");
         expect(onChangeDates).toHaveBeenCalledWith("2026-12-05", "2026-12-05");
+    });
+});
+
+function imageFile(type = "image/png", name = "shot.png"): File {
+    return new File([new Uint8Array(8)], name, { type });
+}
+
+function pasteFiles(element: Element, files: File[]): Event {
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+        value: {
+            items: files.map((file) => ({
+                kind: "file",
+                type: file.type,
+                getAsFile: () => file
+            }))
+        }
+    });
+    element.dispatchEvent(event);
+    return event;
+}
+
+describe("TaskDetail image support", () => {
+    beforeEach(() => {
+        configureAssetUpload(null);
+        vi.mocked(showMessage).mockClear();
+        vi.mocked(confirm).mockClear();
+    });
+
+    it("renders the description image toolbar with a counter", () => {
+        const { getByTestId } = render(TaskDetail, { props: baseProps() });
+        expect(getByTestId("desc-add-image")).toBeTruthy();
+        expect(getByTestId("desc-image-count").textContent).toContain("0/9");
+    });
+
+    it("uploads a pasted image and inserts its reference at the caret", async () => {
+        configureAssetUpload(async () => "assets/new.png");
+        const { getByTestId } = render(TaskDetail, { props: baseProps() });
+        const textarea = getByTestId("detail-description-input") as HTMLTextAreaElement;
+
+        await fireEvent.input(textarea, { target: { value: "第一行" } });
+        textarea.setSelectionRange(3, 3);
+        pasteFiles(textarea, [imageFile()]);
+        await flushPromises();
+
+        expect(textarea.value).toBe("第一行\n![](assets/new.png)");
+        expect(getByTestId("desc-image-count").textContent).toContain("1/9");
+    });
+
+    it("does not intercept a clipboard without image files", async () => {
+        const upload = vi.fn(async () => "assets/new.png");
+        configureAssetUpload(upload);
+        const { getByTestId } = render(TaskDetail, { props: baseProps() });
+        const textarea = getByTestId("detail-description-input");
+
+        const event = new Event("paste", { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "clipboardData", {
+            value: { items: [{ kind: "string", type: "text/plain" }] }
+        });
+        textarea.dispatchEvent(event);
+        await flushPromises();
+
+        expect(event.defaultPrevented).toBe(false);
+        expect(upload).not.toHaveBeenCalled();
+    });
+
+    it("rejects a non-image file with the type message", async () => {
+        const upload = vi.fn(async () => "assets/x.png");
+        configureAssetUpload(upload);
+        const { getByTestId } = render(TaskDetail, { props: baseProps() });
+
+        pasteFiles(getByTestId("detail-description-input"), [
+            imageFile("image/gif", "x.gif")
+        ]);
+        await flushPromises();
+
+        expect(upload).not.toHaveBeenCalled();
+        expect(showMessage).toHaveBeenCalledWith(
+            "仅支持 PNG / JPG / WebP 图片，其他格式请先转换。",
+            5000,
+            "error"
+        );
+    });
+
+    it("deletes a description image from its thumbnail and undoes", async () => {
+        const { getByTestId } = render(TaskDetail, { props: baseProps() });
+        const textarea = getByTestId("detail-description-input") as HTMLTextAreaElement;
+        await fireEvent.input(textarea, {
+            target: { value: "文字\n![](assets/a.png)" }
+        });
+
+        await fireEvent.click(getByTestId("desc-thumb-remove"));
+        expect(textarea.value).toBe("文字");
+        expect(getByTestId("undo-notice")).toBeTruthy();
+
+        await fireEvent.click(getByTestId("undo-button"));
+        expect(textarea.value).toBe("文字\n![](assets/a.png)");
+    });
+
+    it("renders standalone description images in the read-only view", () => {
+        const { getAllByTestId, getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({
+                    status: "done",
+                    marker: "x",
+                    description:
+                        "说明\n![](assets/a.png)\n文字 ![](assets/b.png)"
+                })
+            })
+        });
+
+        const images = getAllByTestId("desc-readonly-image");
+        expect(images).toHaveLength(1);
+        expect(images[0].querySelector("img")?.getAttribute("src")).toBe(
+            "/assets/a.png"
+        );
+        expect(getByTestId("detail-description-readonly").textContent).toContain(
+            "文字 ![](assets/b.png)"
+        );
+    });
+
+    it("opens the description lightbox from a thumbnail", async () => {
+        const { getAllByTestId, getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({
+                    description: "![](assets/a.png)\n![](assets/b.png)"
+                })
+            })
+        });
+
+        await fireEvent.click(getAllByTestId("desc-thumb")[1]);
+        expect(getByTestId("lightbox-image").getAttribute("src")).toBe(
+            "/assets/b.png"
+        );
+    });
+
+    it("attaches a pasted image to the log composer and submits it with the text", async () => {
+        configureAssetUpload(async () => "assets/log.png");
+        const onAddLog = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ onAddLog })
+        });
+        const logInput = getByTestId("log-input") as HTMLTextAreaElement;
+
+        pasteFiles(logInput, [imageFile()]);
+        await flushPromises();
+        expect(getByTestId("log-pending-thumb")).toBeTruthy();
+
+        await fireEvent.input(logInput, { target: { value: "新的进展" } });
+        await fireEvent.click(getByTestId("add-log-button"));
+
+        expect(onAddLog).toHaveBeenCalledWith("新的进展", ["assets/log.png"]);
+    });
+
+    it("blocks submitting while an image is still uploading", async () => {
+        configureAssetUpload(() => new Promise(() => {}));
+        const onAddLog = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ onAddLog })
+        });
+
+        pasteFiles(getByTestId("log-input"), [imageFile()]);
+        await flushPromises();
+        await fireEvent.input(getByTestId("log-input"), {
+            target: { value: "进展" }
+        });
+        await fireEvent.click(getByTestId("add-log-button"));
+
+        expect(onAddLog).not.toHaveBeenCalled();
+        expect(showMessage).toHaveBeenCalledWith(
+            "图片还在上传，稍等一下再记录。",
+            5000,
+            "error"
+        );
+    });
+
+    it("shows at most three log thumbnails with a +N overflow and opens the lightbox at the fourth", async () => {
+        const logs = [
+            {
+                id: "l1",
+                content: "带图日志",
+                created: "",
+                images: [
+                    { id: "i1", asset: "assets/1.png" },
+                    { id: "i2", asset: "assets/2.png" },
+                    { id: "i3", asset: "assets/3.png" },
+                    { id: "i4", asset: "assets/4.png" }
+                ]
+            }
+        ];
+        const { getAllByTestId, getByTestId } = render(TaskDetail, {
+            props: baseProps({ logs })
+        });
+
+        expect(getAllByTestId("log-thumb")).toHaveLength(3);
+        expect(getByTestId("log-thumb-more").textContent).toContain("+1");
+
+        await fireEvent.click(getByTestId("log-thumb-more"));
+        expect(getByTestId("lightbox-image").getAttribute("src")).toBe(
+            "/assets/4.png"
+        );
+    });
+
+    it("deletes a log entry with images after confirmation and can undo", async () => {
+        const onDeleteLog = vi.fn();
+        const onRestoreLog = vi.fn();
+        const logs = [
+            {
+                id: "l1",
+                content: "带图日志",
+                created: "",
+                images: [{ id: "i1", asset: "assets/1.png" }]
+            }
+        ];
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ logs, onDeleteLog, onRestoreLog })
+        });
+
+        await fireEvent.click(getByTestId("log-delete"));
+        expect(confirm).toHaveBeenCalled();
+        const callback = vi.mocked(confirm).mock.calls[0][2] as () => void;
+        await act(() => {
+            callback();
+        });
+        expect(onDeleteLog).toHaveBeenCalledWith(logs[0]);
+
+        await fireEvent.click(getByTestId("undo-button"));
+        expect(onRestoreLog).toHaveBeenCalledWith({
+            content: "带图日志",
+            auto: false,
+            images: ["assets/1.png"]
+        });
+    });
+
+    it("deletes a log without images without confirmation", async () => {
+        const onDeleteLog = vi.fn();
+        const logs = [{ id: "l1", content: "无图日志", created: "" }];
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ logs, onDeleteLog })
+        });
+
+        await fireEvent.click(getByTestId("log-delete"));
+        expect(confirm).not.toHaveBeenCalled();
+        expect(onDeleteLog).toHaveBeenCalledWith(logs[0]);
+    });
+
+    it("deletes a single log image and undoes it as an append", async () => {
+        const onDeleteLogImage = vi.fn();
+        const onAddLogImages = vi.fn();
+        const logs = [
+            {
+                id: "l1",
+                content: "带图",
+                created: "",
+                images: [{ id: "i1", asset: "assets/1.png" }]
+            }
+        ];
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ logs, onDeleteLogImage, onAddLogImages })
+        });
+
+        await fireEvent.click(getByTestId("log-thumb-remove"));
+        expect(onDeleteLogImage).toHaveBeenCalledWith(logs[0], "i1");
+
+        await fireEvent.click(getByTestId("undo-button"));
+        expect(onAddLogImages).toHaveBeenCalledWith(logs[0], ["assets/1.png"]);
     });
 });

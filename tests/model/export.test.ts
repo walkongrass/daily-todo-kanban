@@ -290,6 +290,38 @@ describe("buildExportMarkdown", () => {
         );
     });
 
+    it("exports log images as nested items after their log line", () => {
+        const markdown = buildExportMarkdown({
+            tasks: [task({ id: "t1", start: "2026-12-08" })],
+            logsByTask: new Map([
+                [
+                    "t1",
+                    [
+                        {
+                            id: "m",
+                            content: "2026-12-08 10:00 · 手动",
+                            created: "1",
+                            images: [
+                                { id: "img1", asset: "assets/a.png" },
+                                { id: "img2", asset: "assets/b.png" }
+                            ]
+                        }
+                    ]
+                ]
+            ]),
+            range: RANGE_ALL,
+            logOrder: "asc",
+            includeAuto: true,
+            priorityLabels: { "0": "", "1": "", "2": "" },
+            now: NOW
+        });
+        expect(markdown).toContain(
+            "        - 2026-12-08 10:00 · 手动\n" +
+                "          - ![](assets/a.png)\n" +
+                "          - ![](assets/b.png)\n"
+        );
+    });
+
     it("includes automatic logs in the selected order", () => {
         const markdown = buildExportMarkdown({
             tasks: [task({ id: "t1", start: "2026-12-08" })],

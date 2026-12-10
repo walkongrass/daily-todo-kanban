@@ -1,10 +1,23 @@
 <script lang="ts">
-    import { untrack } from "svelte";
-    import { confirm } from "siyuan";
+    import { tick, untrack } from "svelte";
+    import { confirm, showMessage } from "siyuan";
+    import { uploadAsset } from "@/api";
     import { formatPriorityLabel, t, tf } from "@/i18n";
-    import type { LogEntry } from "@/model/logs";
+    import {
+        MAX_TASK_IMAGES,
+        formatImageSize,
+        imageAssetUrl,
+        insertImageRef,
+        parseDescriptionImages,
+        parseStandaloneImage,
+        removeImageRef,
+        validateImageFile
+    } from "@/model/images";
+    import { logSnapshot } from "@/model/logs";
+    import type { LogEntry, LogSnapshot } from "@/model/logs";
     import { settingsStore } from "@/model/settings";
     import type { Priority, Task, TaskStatus } from "@/model/tasks";
+    import ImageLightbox from "@/ui/ImageLightbox.svelte";
 
     let {
         task,
@@ -19,6 +32,10 @@
         onChangeProgress,
         onChangeRemind = () => {},
         onAddLog,
+        onAddLogImages = () => {},
+        onDeleteLog = () => {},
+        onDeleteLogImage = () => {},
+        onRestoreLog = () => {},
         onOpenSource,
         onDetach,
         onDelete
@@ -35,7 +52,14 @@
         onChangeProgress(progress: number): void;
         /** Sets an existing reminder stamp, or clears it with "". */
         onChangeRemind?(remind: string): void;
-        onAddLog(text: string): void;
+        /** Appends a progress entry; `images` are uploaded asset paths. */
+        onAddLog(text: string, images: string[]): void;
+        /** Appends images to an existing progress entry. */
+        onAddLogImages?(log: LogEntry, assets: string[]): void;
+        onDeleteLog?(log: LogEntry): void;
+        onDeleteLogImage?(log: LogEntry, imageId: string): void;
+        /** Recreates a deleted progress entry (undo). */
+        onRestoreLog?(snapshot: LogSnapshot): void;
         onOpenSource(): void;
         onDetach(): void;
         onDelete(): void;
@@ -111,6 +135,372 @@
 
     const finished = $derived(status === "done" || status === "cancelled");
     const priorities: ReadonlyArray<Priority> = ["0", "1", "2"];
+
+    // --- 图片（v1.4）：描述内嵌引用 + 进展日志附图 -----------------------
+    interface PendingUpload {
+        key: number;
+        file: File;
+        status: "uploading" | "done" | "failed";
+        asset?: string;
+    }
+    let nextUploadKey = 0;
+    let descPending = $state<PendingUpload[]>([]);
+    let logPending = $state<PendingUpload[]>([]);
+    let descCaret = $state(0);
+    let descTextarea = $state<HTMLTextAreaElement | undefined>(undefined);
+    let descFileInput = $state<HTMLInputElement | undefined>(undefined);
+    let logFileInput = $state<HTMLInputElement | undefined>(undefined);
+    let pendingLogTarget = $state<LogEntry | null>(null);
+    let undoNotice = $state<null | { message: string; action: () => void }>(null);
+    let undoTimer: ReturnType<typeof setTimeout> | null = null;
+    let missingAssets = $state<Set<string>>(new Set());
+    let lightbox = $state<null | {
+        images: { asset: string; alt?: string }[];
+        index: number;
+        sourceLabel: string;
+        canDelete: boolean;
+        kind: "description" | "log";
+        log?: LogEntry;
+    }>(null);
+
+    const descRefs = $derived(parseDescriptionImages(description));
+    const descriptionLines = $derived(
+        description.split("\n").map((line) => ({
+            text: line,
+            image: parseStandaloneImage(line)
+        }))
+    );
+
+    /** Task-wide image count: committed references plus pending uploads. */
+    function imageCount(): number {
+        const committed =
+            descRefs.length +
+            logs.reduce((total, entry) => total + (entry.images?.length ?? 0), 0);
+        const pending = [...descPending, ...logPending].filter(
+            (item) => item.status !== "failed"
+        ).length;
+        return committed + pending;
+    }
+
+    function canAddImages(): boolean {
+        if (imageCount() >= MAX_TASK_IMAGES) {
+            showMessage(
+                t("imageCountError", "每个任务最多 9 张图片，先删除一些再加。"),
+                5000,
+                "error"
+            );
+            return false;
+        }
+        return true;
+    }
+
+    function imageErrorMessage(key: "imageTypeError" | "imageSizeError", file: File): string {
+        if (key === "imageSizeError") {
+            return tf("imageSizeError", { size: formatImageSize(file.size) });
+        }
+        return t("imageTypeError", "仅支持 PNG / JPG / WebP 图片，其他格式请先转换。");
+    }
+
+    function showUndo(message: string, action: () => void): void {
+        undoNotice = { message, action };
+        if (undoTimer !== null) {
+            clearTimeout(undoTimer);
+        }
+        undoTimer = setTimeout(() => {
+            undoNotice = null;
+            undoTimer = null;
+        }, 5000);
+    }
+
+    function runUndo(): void {
+        const notice = undoNotice;
+        undoNotice = null;
+        if (undoTimer !== null) {
+            clearTimeout(undoTimer);
+            undoTimer = null;
+        }
+        notice?.action();
+    }
+
+    function clipboardImageFiles(event: ClipboardEvent): File[] {
+        const items = event.clipboardData?.items;
+        if (!items) {
+            return [];
+        }
+        const files: File[] = [];
+        for (let index = 0; index < items.length; index += 1) {
+            const item = items[index];
+            if (item.kind === "file" && item.type.startsWith("image/")) {
+                const file = item.getAsFile();
+                if (file !== null) {
+                    files.push(file);
+                }
+            }
+        }
+        return files;
+    }
+
+    function insertDescriptionImage(asset: string): void {
+        const result = insertImageRef(description, descCaret, asset);
+        description = result.text;
+        descCaret = result.cursor;
+        void tick().then(() => {
+            descTextarea?.focus();
+            descTextarea?.setSelectionRange(descCaret, descCaret);
+        });
+    }
+
+    async function startDescriptionUpload(file: File): Promise<void> {
+        const invalid = validateImageFile(file);
+        if (invalid !== null) {
+            showMessage(imageErrorMessage(invalid, file), 5000, "error");
+            return;
+        }
+        if (!canAddImages()) {
+            return;
+        }
+        const pending: PendingUpload = {
+            key: nextUploadKey,
+            file,
+            status: "uploading"
+        };
+        nextUploadKey += 1;
+        descPending = [...descPending, pending];
+        try {
+            const asset = await uploadAsset(file);
+            descPending = descPending.filter((item) => item.key !== pending.key);
+            insertDescriptionImage(asset);
+        } catch {
+            descPending = descPending.map((item) =>
+                item.key === pending.key ? { ...item, status: "failed" } : item
+            );
+        }
+    }
+
+    function retryDescriptionUpload(pending: PendingUpload): void {
+        descPending = descPending.filter((item) => item.key !== pending.key);
+        void startDescriptionUpload(pending.file);
+    }
+
+    function discardDescriptionUpload(pending: PendingUpload): void {
+        descPending = descPending.filter((item) => item.key !== pending.key);
+    }
+
+    function handleDescriptionPaste(event: ClipboardEvent): void {
+        const files = clipboardImageFiles(event);
+        if (files.length === 0) {
+            return;
+        }
+        event.preventDefault();
+        descCaret =
+            (event.currentTarget as HTMLTextAreaElement).selectionStart ?? description.length;
+        for (const file of files) {
+            void startDescriptionUpload(file);
+        }
+    }
+
+    function handleDescriptionFileChange(event: Event): void {
+        const input = event.currentTarget as HTMLInputElement;
+        const files = Array.from(input.files ?? []);
+        input.value = "";
+        for (const file of files) {
+            void startDescriptionUpload(file);
+        }
+    }
+
+    function deleteDescriptionImage(asset: string): void {
+        const result = removeImageRef(description, asset);
+        if (!result.removed) {
+            return;
+        }
+        description = result.text;
+        showUndo(t("imageDeleted", "已删除图片"), () => {
+            const restored = insertImageRef(description, description.length, asset);
+            description = restored.text;
+            descCaret = restored.cursor;
+        });
+    }
+
+    function openDescriptionLightbox(index: number): void {
+        lightbox = {
+            images: descRefs.map((ref) => ({ asset: ref.asset, alt: ref.alt })),
+            index,
+            sourceLabel: t("imageSourceDescription", "描述"),
+            canDelete: !finished,
+            kind: "description"
+        };
+    }
+
+    async function startLogUpload(file: File): Promise<void> {
+        const invalid = validateImageFile(file);
+        if (invalid !== null) {
+            showMessage(imageErrorMessage(invalid, file), 5000, "error");
+            return;
+        }
+        if (!canAddImages()) {
+            return;
+        }
+        const pending: PendingUpload = {
+            key: nextUploadKey,
+            file,
+            status: "uploading"
+        };
+        nextUploadKey += 1;
+        logPending = [...logPending, pending];
+        try {
+            const asset = await uploadAsset(file);
+            logPending = logPending.map((item) =>
+                item.key === pending.key ? { ...item, status: "done", asset } : item
+            );
+        } catch {
+            logPending = logPending.map((item) =>
+                item.key === pending.key ? { ...item, status: "failed" } : item
+            );
+        }
+    }
+
+    function retryLogUpload(pending: PendingUpload): void {
+        logPending = logPending.filter((item) => item.key !== pending.key);
+        void startLogUpload(pending.file);
+    }
+
+    function discardLogUpload(pending: PendingUpload): void {
+        logPending = logPending.filter((item) => item.key !== pending.key);
+    }
+
+    function handleLogPaste(event: ClipboardEvent): void {
+        const files = clipboardImageFiles(event);
+        if (files.length === 0) {
+            return;
+        }
+        event.preventDefault();
+        for (const file of files) {
+            void startLogUpload(file);
+        }
+    }
+
+    function pickLogImageFor(log: LogEntry): void {
+        pendingLogTarget = log;
+        logFileInput?.click();
+    }
+
+    async function handleLogFileChange(event: Event): Promise<void> {
+        const input = event.currentTarget as HTMLInputElement;
+        const files = Array.from(input.files ?? []);
+        input.value = "";
+        const target = pendingLogTarget;
+        pendingLogTarget = null;
+        if (target === null) {
+            for (const file of files) {
+                void startLogUpload(file);
+            }
+            return;
+        }
+        for (const file of files) {
+            const invalid = validateImageFile(file);
+            if (invalid !== null) {
+                showMessage(imageErrorMessage(invalid, file), 5000, "error");
+                continue;
+            }
+            if (!canAddImages()) {
+                continue;
+            }
+            try {
+                const asset = await uploadAsset(file);
+                onAddLogImages(target, [asset]);
+            } catch {
+                showMessage(
+                    t("imageUploadError", "图片上传失败，请检查网络后重试。"),
+                    5000,
+                    "error"
+                );
+            }
+        }
+    }
+
+    function deleteLogEntryWithUndo(log: LogEntry): void {
+        const snapshot = logSnapshot(log);
+        const remove = (): void => {
+            onDeleteLog(log);
+            showUndo(t("logDeleted", "已删除进展"), () => {
+                onRestoreLog(snapshot);
+            });
+        };
+        const count = log.images?.length ?? 0;
+        if (count > 0) {
+            confirm(
+                t("logDeleteTitle", "删除进展"),
+                tf("logDeleteWithImages", { count }),
+                remove
+            );
+            return;
+        }
+        remove();
+    }
+
+    function deleteLogImageWithUndo(
+        log: LogEntry,
+        image: { id: string; asset: string }
+    ): void {
+        onDeleteLogImage(log, image.id);
+        showUndo(t("imageDeleted", "已删除图片"), () => {
+            onAddLogImages(log, [image.asset]);
+        });
+    }
+
+    function openLogLightbox(log: LogEntry, index: number): void {
+        lightbox = {
+            images: (log.images ?? []).map((image) => ({
+                asset: image.asset,
+                alt: t("logImageAlt", "进展图片")
+            })),
+            index,
+            sourceLabel: log.content,
+            canDelete: !finished,
+            kind: "log",
+            log
+        };
+    }
+
+    function handleLightboxDelete(index: number): void {
+        const state = lightbox;
+        if (state === null) {
+            return;
+        }
+        const image = state.images[index];
+        if (!image) {
+            return;
+        }
+        if (state.kind === "description") {
+            deleteDescriptionImage(image.asset);
+            const remaining = state.images.filter((_, i) => i !== index);
+            if (remaining.length === 0) {
+                lightbox = null;
+                return;
+            }
+            lightbox = {
+                ...state,
+                images: remaining,
+                index: Math.min(index, remaining.length - 1)
+            };
+            return;
+        }
+        if (state.log) {
+            const record = state.log.images?.[index];
+            if (record) {
+                deleteLogImageWithUndo(state.log, record);
+            }
+        }
+        // The log's image list is owned by the container; close and let the
+        // refreshed props drive the next open.
+        lightbox = null;
+    }
+
+    function markImageMissing(asset: string): void {
+        const next = new Set(missingAssets);
+        next.add(asset);
+        missingAssets = next;
+    }
 
     // --- 提醒（v1.3.2）：一次性绝对时间，不依赖结束日期 -------------------
     const remindSent = $derived(task.remindSent === true);
@@ -352,12 +742,40 @@
     }
 
     function handleAddLog(): void {
-        const text = logText.trim();
-        if (text === "" || finished) {
+        if (finished) {
             return;
         }
-        onAddLog(text);
+        if (logPending.some((pending) => pending.status === "uploading")) {
+            showMessage(
+                t("logImagesUploading", "图片还在上传，稍等一下再记录。"),
+                5000,
+                "error"
+            );
+            return;
+        }
+        if (logPending.some((pending) => pending.status === "failed")) {
+            showMessage(
+                t("logImagesFailed", "有图片上传失败，先重试或移除再记录。"),
+                5000,
+                "error"
+            );
+            return;
+        }
+        const text = logText.trim();
+        if (text === "") {
+            showMessage(
+                t("logTextRequired", "先写一句进展再记录（图片可以一起附上）。"),
+                5000,
+                "error"
+            );
+            return;
+        }
+        const images = logPending
+            .filter((pending) => pending.status === "done" && pending.asset)
+            .map((pending) => pending.asset as string);
+        onAddLog(text, images);
         logText = "";
+        logPending = [];
     }
 </script>
 
@@ -393,7 +811,40 @@
                 <div
                     class="task-detail-description-readonly"
                     data-testid="detail-description-readonly"
-                >{description}</div>
+                >
+                    {#each descriptionLines as line, index (index)}
+                        {#if line.image}
+                            <button
+                                class="task-description-image"
+                                data-testid="desc-readonly-image"
+                                type="button"
+                                onclick={() =>
+                                    openDescriptionLightbox(
+                                        Math.max(
+                                            descRefs.findIndex(
+                                                (ref) => ref.asset === line.image?.asset
+                                            ),
+                                            0
+                                        )
+                                    )}
+                            >
+                                {#if missingAssets.has(line.image.asset)}
+                                    <span class="task-image-missing" data-testid="desc-image-missing"
+                                        >{tf("imageMissing", { asset: line.image.asset })}</span
+                                    >
+                                {:else}
+                                    <img
+                                        src={imageAssetUrl(line.image.asset)}
+                                        alt={line.image.alt}
+                                        onerror={() => markImageMissing(line.image?.asset ?? "")}
+                                    />
+                                {/if}
+                            </button>
+                        {:else if line.text !== ""}
+                            <div class="task-description-line">{line.text}</div>
+                        {/if}
+                    {/each}
+                </div>
             {:else}
                 <textarea
                     class="task-detail-description-input"
@@ -401,8 +852,73 @@
                     rows="3"
                     placeholder={t("descriptionPlaceholder")}
                     bind:value={description}
+                    bind:this={descTextarea}
                     onblur={saveDescription}
+                    onpaste={handleDescriptionPaste}
                 ></textarea>
+                <div class="task-image-toolbar">
+                    <button
+                        class="task-detail-button"
+                        data-testid="desc-add-image"
+                        type="button"
+                        onclick={() => descFileInput?.click()}
+                    >{t("imageAdd", "添加图片")}</button>
+                    <input
+                        class="task-image-file"
+                        data-testid="desc-file-input"
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        bind:this={descFileInput}
+                        onchange={handleDescriptionFileChange}
+                    />
+                    <span class="task-image-hint">{t("imagePasteHint", "可直接粘贴截图")}</span>
+                    <span class="task-image-count" data-testid="desc-image-count"
+                        >{tf("imageCount", { n: imageCount() })}</span
+                    >
+                </div>
+                <div class="task-image-strip">
+                    {#each descRefs as ref, index (index)}
+                        <div class="task-image-thumb">
+                            <button
+                                class="task-image-thumb-open"
+                                data-testid="desc-thumb"
+                                type="button"
+                                onclick={() => openDescriptionLightbox(index)}
+                            >
+                                <img src={imageAssetUrl(ref.asset)} alt={ref.alt} />
+                            </button>
+                            <button
+                                class="task-image-thumb-remove"
+                                data-testid="desc-thumb-remove"
+                                type="button"
+                                aria-label={t("imageRemove", "移除")}
+                                onclick={() => deleteDescriptionImage(ref.asset)}
+                            >×</button>
+                        </div>
+                    {/each}
+                    {#each descPending as pending (pending.key)}
+                        <div
+                            class="task-image-thumb task-image-thumb-pending"
+                            data-testid="desc-pending"
+                        >
+                            {#if pending.status === "uploading"}
+                                <span>{t("imageUploading", "上传中…")}</span>
+                            {:else}
+                                <span>{t("imageUploadFailed", "上传失败")}</span>
+                                <button
+                                    type="button"
+                                    data-testid="desc-pending-retry"
+                                    onclick={() => retryDescriptionUpload(pending)}
+                                >{t("imageRetry", "重试")}</button>
+                                <button
+                                    type="button"
+                                    data-testid="desc-pending-remove"
+                                    onclick={() => discardDescriptionUpload(pending)}
+                                >{t("imageRemove", "移除")}</button>
+                            {/if}
+                        </div>
+                    {/each}
+                </div>
                 <button
                     class="task-detail-button"
                     data-testid="save-description-button"
@@ -549,7 +1065,65 @@
                 rows="3"
                 placeholder={t("logPlaceholder")}
                 bind:value={logText}
+                onpaste={handleLogPaste}
             ></textarea>
+            <div class="task-image-toolbar">
+                <button
+                    class="task-detail-button"
+                    data-testid="log-add-image"
+                    type="button"
+                    onclick={() => {
+                        pendingLogTarget = null;
+                        logFileInput?.click();
+                    }}
+                >{t("imageAdd", "添加图片")}</button>
+                <input
+                    class="task-image-file"
+                    data-testid="log-file-input"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    bind:this={logFileInput}
+                    onchange={handleLogFileChange}
+                />
+                <span class="task-image-hint">{t("imagePasteHint", "可直接粘贴截图")}</span>
+                <span class="task-image-count" data-testid="log-image-count"
+                    >{tf("imageCount", { n: imageCount() })}</span
+                >
+            </div>
+            <div class="task-image-strip">
+                {#each logPending as pending (pending.key)}
+                    <div class="task-image-thumb" data-testid="log-pending-thumb">
+                        {#if pending.status === "uploading"}
+                            <span>{t("imageUploading", "上传中…")}</span>
+                        {:else if pending.status === "failed"}
+                            <span>{t("imageUploadFailed", "上传失败")}</span>
+                            <button
+                                type="button"
+                                data-testid="log-pending-retry"
+                                onclick={() => retryLogUpload(pending)}
+                            >{t("imageRetry", "重试")}</button>
+                            <button
+                                type="button"
+                                data-testid="log-pending-remove"
+                                onclick={() => discardLogUpload(pending)}
+                            >{t("imageRemove", "移除")}</button>
+                        {:else if pending.asset}
+                            <img
+                                class="task-image-thumb-image"
+                                src={imageAssetUrl(pending.asset)}
+                                alt={t("logImageAlt", "进展图片")}
+                            />
+                            <button
+                                class="task-image-thumb-remove"
+                                data-testid="log-pending-remove-done"
+                                type="button"
+                                aria-label={t("imageRemove", "移除")}
+                                onclick={() => discardLogUpload(pending)}
+                            >×</button>
+                        {/if}
+                    </div>
+                {/each}
+            </div>
             <button
                 class="task-detail-button task-detail-button-primary"
                 data-testid="add-log-button"
@@ -608,7 +1182,64 @@
         {:else}
             <ol class="task-log-list">
                 {#each orderedLogs as log (log.id)}
-                    <li class="task-log-entry" data-testid="log-entry">{log.content}</li>
+                    <li class="task-log-entry" data-testid="log-entry">
+                        <div class="task-log-entry-head">
+                            <span class="task-log-content">{log.content}</span>
+                            {#if !finished}
+                                <span class="task-log-actions">
+                                    <button
+                                        class="task-log-action"
+                                        data-testid="log-add-image"
+                                        type="button"
+                                        onclick={() => pickLogImageFor(log)}
+                                    >{t("imageAdd", "添加图片")}</button>
+                                    <button
+                                        class="task-log-action"
+                                        data-testid="log-delete"
+                                        type="button"
+                                        onclick={() => deleteLogEntryWithUndo(log)}
+                                    >{t("logDelete", "删除")}</button>
+                                </span>
+                            {/if}
+                        </div>
+                        {#if (log.images?.length ?? 0) > 0}
+                            <div class="task-log-images">
+                                {#each log.images?.slice(0, 3) ?? [] as image, index (image.id)}
+                                    <div class="task-image-thumb">
+                                        <button
+                                            class="task-image-thumb-open"
+                                            data-testid="log-thumb"
+                                            type="button"
+                                            onclick={() => openLogLightbox(log, index)}
+                                        >
+                                            <img
+                                                src={imageAssetUrl(image.asset)}
+                                                alt={t("logImageAlt", "进展图片")}
+                                            />
+                                        </button>
+                                        {#if !finished}
+                                            <button
+                                                class="task-image-thumb-remove"
+                                                data-testid="log-thumb-remove"
+                                                type="button"
+                                                aria-label={t("imageRemove", "移除")}
+                                                onclick={() =>
+                                                    deleteLogImageWithUndo(log, image)}
+                                            >×</button>
+                                        {/if}
+                                    </div>
+                                {/each}
+                                {#if (log.images?.length ?? 0) > 3}
+                                    <button
+                                        class="task-image-more"
+                                        data-testid="log-thumb-more"
+                                        type="button"
+                                        onclick={() => openLogLightbox(log, 3)}
+                                    >+{ (log.images?.length ?? 0) - 3 }</button>
+                                {/if}
+                            </div>
+                        {/if}
+                    </li>
                 {/each}
             </ol>
         {/if}
@@ -640,6 +1271,29 @@
             {t("delete")}
         </button>
     </footer>
+
+    {#if lightbox}
+        <ImageLightbox
+            images={lightbox.images}
+            startIndex={lightbox.index}
+            sourceLabel={lightbox.sourceLabel}
+            canDelete={lightbox.canDelete}
+            onDelete={handleLightboxDelete}
+            onClose={() => (lightbox = null)}
+        />
+    {/if}
+
+    {#if undoNotice}
+        <div class="task-undo-notice" data-testid="undo-notice">
+            <span>{undoNotice.message}</span>
+            <button
+                class="task-undo-button"
+                data-testid="undo-button"
+                type="button"
+                onclick={runUndo}
+            >{t("undo", "撤销")}</button>
+        </div>
+    {/if}
 </aside>
 
 <style>
@@ -856,5 +1510,202 @@
         margin-top: auto;
         padding-top: 8px;
         border-top: 1px solid var(--b3-border-color, #d0d0d0);
+    }
+
+    .task-image-toolbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 6px;
+    }
+
+    .task-image-hint {
+        font-size: 12px;
+        opacity: 0.7;
+    }
+
+    .task-image-count {
+        margin-left: auto;
+        font-size: 12px;
+        opacity: 0.8;
+    }
+
+    .task-image-file {
+        display: none;
+    }
+
+    .task-image-strip {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 6px;
+    }
+
+    .task-image-thumb {
+        position: relative;
+        box-sizing: border-box;
+        width: 64px;
+        height: 64px;
+        border: 1px solid var(--b3-border-color, #d0d0d0);
+        border-radius: 6px;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--b3-theme-surface, #f5f5f5);
+    }
+
+    .task-image-thumb-open {
+        width: 100%;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        cursor: zoom-in;
+    }
+
+    .task-image-thumb-open img,
+    .task-image-thumb-image {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .task-image-thumb-remove {
+        position: absolute;
+        top: 1px;
+        right: 1px;
+        width: 18px;
+        height: 18px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: rgba(0, 0, 0, 0.55);
+        color: #fff;
+        font-size: 12px;
+        line-height: 18px;
+        cursor: pointer;
+    }
+
+    .task-image-thumb-pending {
+        flex-direction: column;
+        gap: 2px;
+        padding: 4px;
+        font-size: 11px;
+        text-align: center;
+    }
+
+    .task-image-thumb-pending button {
+        border: 0;
+        background: transparent;
+        padding: 0;
+        color: var(--b3-theme-primary, #3b82f6);
+        font-size: 11px;
+        cursor: pointer;
+    }
+
+    .task-description-image {
+        display: block;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        cursor: zoom-in;
+    }
+
+    .task-description-image img {
+        display: block;
+        max-width: 100%;
+        max-height: 300px;
+        border-radius: 8px;
+    }
+
+    .task-image-missing {
+        display: inline-block;
+        padding: 12px;
+        border: 1px dashed var(--b3-border-color, #d0d0d0);
+        border-radius: 8px;
+        font-size: 12px;
+        opacity: 0.7;
+    }
+
+    .task-description-line {
+        white-space: pre-wrap;
+    }
+
+    .task-log-entry-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    .task-log-content {
+        flex: 1;
+        overflow-wrap: anywhere;
+    }
+
+    .task-log-actions {
+        display: flex;
+        gap: 6px;
+        opacity: 0.65;
+    }
+
+    .task-log-entry:hover .task-log-actions {
+        opacity: 1;
+    }
+
+    .task-log-action {
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font-size: 12px;
+        cursor: pointer;
+    }
+
+    .task-log-images {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 6px;
+    }
+
+    .task-image-more {
+        box-sizing: border-box;
+        width: 64px;
+        height: 64px;
+        border: 1px solid var(--b3-border-color, #d0d0d0);
+        border-radius: 6px;
+        background: var(--b3-theme-surface, #f5f5f5);
+        color: inherit;
+        font-size: 13px;
+        cursor: pointer;
+    }
+
+    .task-undo-notice {
+        position: sticky;
+        bottom: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 8px;
+        padding: 8px 12px;
+        border: 1px solid var(--b3-border-color, #d0d0d0);
+        border-radius: 8px;
+        background: var(--b3-theme-surface, #fff);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+        font-size: 12px;
+    }
+
+    .task-undo-button {
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--b3-theme-primary, #3b82f6);
+        font-size: 12px;
+        cursor: pointer;
     }
 </style>
