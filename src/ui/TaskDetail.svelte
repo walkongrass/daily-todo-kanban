@@ -51,6 +51,7 @@
     let progress = $state(untrack(() => task.progress));
     let logText = $state("");
     let showAllLogs = $state(false);
+    let sortOrder = $state<"desc" | "asc">("desc");
 
     // The values the latest saves submitted; used to skip duplicate saves and
     // to detect external updates without clobbering an unsaved draft.
@@ -79,6 +80,7 @@
         }
         if (taskChanged) {
             showAllLogs = false;
+            sortOrder = "desc";
             shownTaskId = task.id;
         }
     });
@@ -93,7 +95,9 @@
     const visibleLogs = $derived(
         showAllLogs ? logs : logs.filter((log) => log.auto !== true)
     );
-    const orderedLogs = $derived([...visibleLogs].reverse());
+    const orderedLogs = $derived(
+        sortOrder === "desc" ? [...visibleLogs].reverse() : visibleLogs
+    );
 
     const finished = $derived(status === "done" || status === "cancelled");
     const priorities: ReadonlyArray<Priority> = ["0", "1", "2"];
@@ -140,9 +144,18 @@
         }
     }
 
+    // The slider drives the status: 100% completes the task, anything else
+    // means it is being worked on. The container persists the status change,
+    // so this local update is the optimistic view.
     function handleProgressChange(event: Event): void {
-        progress = Number((event.currentTarget as HTMLInputElement).value);
-        onChangeProgress(progress);
+        const next = Number((event.currentTarget as HTMLInputElement).value);
+        if (next === task.progress) {
+            progress = next;
+            return;
+        }
+        progress = next;
+        status = next >= 100 ? "done" : "doing";
+        onChangeProgress(next);
     }
 
     function handleTitleKeydown(event: KeyboardEvent): void {
@@ -312,7 +325,6 @@
             max="100"
             step="1"
             value={shownProgress}
-            disabled={status === "done"}
             onchange={handleProgressChange}
         />
     </div>
@@ -338,17 +350,45 @@
             </button>
         {/if}
 
-        {#if autoLogCount > 0}
-            <button
-                class="task-log-toggle"
-                data-testid="toggle-logs-button"
-                type="button"
-                onclick={() => (showAllLogs = !showAllLogs)}
-            >
-                {showAllLogs
-                    ? t("showManualLogs", "只看我添加的")
-                    : tf("showAllLogs", { count: autoLogCount })}
-            </button>
+        {#if autoLogCount > 0 || visibleLogs.length > 1}
+            <div class="task-log-controls">
+                {#if autoLogCount > 0}
+                    <button
+                        class="task-log-toggle"
+                        data-testid="toggle-logs-button"
+                        type="button"
+                        onclick={() => (showAllLogs = !showAllLogs)}
+                    >
+                        {showAllLogs
+                            ? t("showManualLogs", "只看我添加的")
+                            : tf("showAllLogs", { count: autoLogCount })}
+                    </button>
+                {/if}
+                {#if visibleLogs.length > 1}
+                    <div
+                        class="task-log-sort"
+                        role="group"
+                        aria-label={t("logSortLabel", "进展排序")}
+                    >
+                        <button
+                            class="task-log-sort-option"
+                            class:is-active={sortOrder === "desc"}
+                            data-testid="log-sort-desc"
+                            type="button"
+                            aria-pressed={sortOrder === "desc"}
+                            onclick={() => (sortOrder = "desc")}
+                        >{t("orderNewest", "最新在前")}</button>
+                        <button
+                            class="task-log-sort-option"
+                            class:is-active={sortOrder === "asc"}
+                            data-testid="log-sort-asc"
+                            type="button"
+                            aria-pressed={sortOrder === "asc"}
+                            onclick={() => (sortOrder = "asc")}
+                        >{t("orderOldest", "最早在前")}</button>
+                    </div>
+                {/if}
+            </div>
         {/if}
 
         {#if logsLoading}
@@ -482,8 +522,14 @@
         list-style: none;
     }
 
+    .task-log-controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
     .task-log-toggle {
-        align-self: flex-start;
+        margin-right: auto;
         padding: 0;
         border: none;
         background: none;
@@ -495,6 +541,42 @@
 
     .task-log-toggle:hover {
         text-decoration: underline;
+    }
+
+    .task-log-sort {
+        display: inline-flex;
+        gap: 2px;
+        padding: 2px;
+        border-radius: 6px;
+        background: var(--b3-theme-surface, #f2f3f5);
+    }
+
+    .task-log-sort-option {
+        padding: 2px 8px;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--b3-theme-on-surface, #6b7280);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+        transition: background 0.12s ease, color 0.12s ease;
+    }
+
+    .task-log-sort-option:hover {
+        color: var(--b3-theme-on-background, #1f2328);
+    }
+
+    .task-log-sort-option.is-active {
+        background: var(--b3-theme-background, #fff);
+        color: var(--b3-theme-primary, #3b82f6);
+        font-weight: 600;
+        box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+    }
+
+    .task-log-sort-option:focus-visible {
+        outline: 2px solid var(--b3-theme-primary, #3b82f6);
+        outline-offset: 1px;
     }
 
     .task-log-entry {

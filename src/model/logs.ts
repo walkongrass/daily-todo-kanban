@@ -32,6 +32,14 @@ interface LogRow {
     auto: string | null;
 }
 
+interface BatchLogRow extends LogRow {
+    task_id: string;
+}
+
+function quoteSqlList(values: string[]): string {
+    return values.map((value) => `'${value.replace(/'/g, "''")}'`).join(",");
+}
+
 /**
  * Loads a task's progress paragraphs, oldest first.
  *
@@ -55,6 +63,45 @@ export async function loadLogs(taskId: string): Promise<LogEntry[]> {
         created: row.created,
         auto: row.auto === "1"
     }));
+}
+
+/**
+ * Loads the progress paragraphs of several tasks in one SQL statement.
+ *
+ * Entries stay oldest-first and keep the automatic flag, so the export can
+ * filter and order them without a second pass over the kernel.
+ */
+export async function loadLogsForTasks(
+    taskIds: string[]
+): Promise<Map<string, LogEntry[]>> {
+    const result = new Map<string, LogEntry[]>();
+    if (taskIds.length === 0) {
+        return result;
+    }
+    const rows = await sql<BatchLogRow>(
+        `SELECT b.parent_id AS task_id, b.id, b.content, b.created, ` +
+            `(SELECT a.value FROM attributes a ` +
+            `WHERE a.block_id=b.id AND a.name='custom-todo-log-auto') AS auto ` +
+            `FROM blocks b ` +
+            `WHERE b.parent_id IN (${quoteSqlList(taskIds)}) ` +
+            `AND b.id IN (SELECT block_id FROM attributes WHERE name='custom-todo-log' AND value='1') ` +
+            `ORDER BY b.created ASC LIMIT ${SQL_ROW_LIMIT};`
+    );
+    for (const row of rows) {
+        const entry: LogEntry = {
+            id: row.id,
+            content: row.content,
+            created: row.created,
+            auto: row.auto === "1"
+        };
+        const bucket = result.get(row.task_id);
+        if (bucket === undefined) {
+            result.set(row.task_id, [entry]);
+        } else {
+            bucket.push(entry);
+        }
+    }
+    return result;
 }
 
 async function appendLog(

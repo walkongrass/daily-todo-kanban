@@ -1,0 +1,1588 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>新建聚焦、完成区折叠与进度联动 · 交互预览</title>
+    <style>
+        :root {
+            --page-bg: #edf1f3;
+            --page-fg: #1b2126;
+            --page-muted: #5f6b74;
+            --page-line: #d5dce1;
+            --page-accent: #2f7f95;
+            --page-accent-fill: #409eba;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 0 0 72px;
+            background:
+                radial-gradient(1100px 520px at 12% -10%, rgb(64 158 186 / 9%), transparent 60%),
+                radial-gradient(900px 480px at 92% 2%, rgb(47 127 149 / 6%), transparent 55%),
+                var(--page-bg);
+            color: var(--page-fg);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .page-head,
+        .block {
+            max-width: 1120px;
+            margin: 0 auto;
+            padding-right: 24px;
+            padding-left: 24px;
+        }
+
+        .page-head {
+            padding-top: 44px;
+        }
+
+        .kicker {
+            margin: 0 0 10px;
+            color: var(--page-accent);
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: clamp(26px, 3vw, 34px);
+            font-weight: 650;
+            letter-spacing: -0.02em;
+        }
+
+        .subtitle {
+            max-width: 780px;
+            margin: 10px 0 0;
+            color: var(--page-muted);
+            font-size: 14px;
+            line-height: 1.75;
+        }
+
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin-top: 16px;
+            color: var(--page-muted);
+            font-size: 12px;
+        }
+
+        .legend-dot {
+            width: 8px;
+            height: 8px;
+            border: 2px solid var(--page-bg);
+            border-radius: 50%;
+            background: var(--page-accent-fill);
+            box-shadow: 0 0 0 1px var(--page-accent-fill);
+        }
+
+        .legend-sep {
+            color: var(--page-line);
+        }
+
+        .block {
+            margin-top: 42px;
+        }
+
+        .block-head {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 24px;
+            margin-bottom: 14px;
+        }
+
+        .block-head h2 {
+            flex: 0 0 auto;
+            margin: 0;
+            font-size: 18px;
+            font-weight: 650;
+            letter-spacing: -0.01em;
+        }
+
+        .block-head p {
+            max-width: 660px;
+            margin: 0;
+            color: var(--page-muted);
+            font-size: 12.5px;
+            line-height: 1.65;
+            text-align: right;
+        }
+
+        .block-tools {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .demo-btn {
+            height: 30px;
+            padding: 0 12px;
+            border: 1px solid var(--page-line);
+            border-radius: 5px;
+            background: #fff;
+            color: var(--page-fg);
+            font: inherit;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .demo-btn:hover {
+            border-color: var(--page-accent-fill);
+            color: var(--page-accent);
+        }
+
+        .demo-btn-primary {
+            border-color: var(--page-accent-fill);
+            background: var(--page-accent-fill);
+            color: #fff;
+        }
+
+        .demo-btn-primary:hover {
+            background: var(--page-accent);
+            color: #fff;
+        }
+
+        .theme-row {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 18px;
+        }
+
+        .theme-card {
+            padding: 16px;
+            border: 1px solid var(--page-line);
+            border-radius: 12px;
+            background: var(--bg);
+            color: var(--fg);
+            box-shadow: 0 12px 36px rgb(24 39 47 / 7%);
+        }
+
+        .theme-card.light {
+            --bg: #ffffff;
+            --surface: #f2f3f5;
+            --surface-soft: #f8f9fa;
+            --fg: #1f2328;
+            --muted: #6b7280;
+            --border: #d7dae0;
+            --accent: #409eba;
+            --accent-text: #2c7f99;
+            --accent-soft: rgb(64 158 186 / 14%);
+            --primary: #3b82f6;
+            --success: #2f9e6a;
+            --success-soft: rgb(47 158 106 / 12%);
+            --shadow: 0 1px 2px rgb(16 24 40 / 10%);
+        }
+
+        .theme-card.dark {
+            --bg: #202124;
+            --surface: #2b2d31;
+            --surface-soft: #24262a;
+            --fg: #d7d9dd;
+            --muted: #8d939c;
+            --border: #3d4045;
+            --accent: #4fb3cf;
+            --accent-text: #6fc3da;
+            --accent-soft: rgb(79 179 207 / 18%);
+            --primary: #4c8ef7;
+            --success: #5bc08a;
+            --success-soft: rgb(91 192 138 / 16%);
+            --shadow: 0 1px 2px rgb(0 0 0 / 35%);
+        }
+
+        .theme-label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin: 0 0 12px 2px;
+            color: var(--muted);
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+        }
+
+        .theme-label i {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--accent);
+        }
+
+        /* ---- Focus demo ---- */
+
+        .dialog-stage {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 486px;
+            padding: 26px 18px;
+            overflow: hidden;
+            border-radius: 9px;
+            background: var(--surface);
+        }
+
+        .stage-board {
+            position: absolute;
+            inset: 18px;
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 8px;
+            opacity: 0.55;
+            pointer-events: none;
+        }
+
+        .stage-board span {
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            background: var(--bg);
+        }
+
+        .stage-board span:nth-child(2) {
+            opacity: 0.9;
+        }
+
+        .stage-board span:nth-child(3) {
+            opacity: 0.7;
+        }
+
+        .task-dialog {
+            position: relative;
+            z-index: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            width: min(420px, 100%);
+            padding: 18px;
+            border: 1px solid var(--border);
+            border-radius: 9px;
+            background: var(--bg);
+            box-shadow: 0 18px 48px rgb(15 23 42 / 20%);
+        }
+
+        .dialog-title {
+            margin: 0;
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        .field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            color: var(--fg);
+            font-size: 12px;
+        }
+
+        .field > span {
+            color: var(--muted);
+        }
+
+        .field input,
+        .field select,
+        .field textarea {
+            width: 100%;
+            padding: 5px 8px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            background: var(--bg);
+            color: var(--fg);
+            font: inherit;
+            font-size: 13px;
+        }
+
+        .field textarea {
+            resize: vertical;
+        }
+
+        .field input:focus,
+        .field select:focus,
+        .field textarea:focus {
+            border-color: var(--accent);
+            outline: none;
+            box-shadow: 0 0 0 2px var(--accent-soft);
+        }
+
+        .input-wrap {
+            position: relative;
+        }
+
+        .input-wrap input {
+            padding-right: 42px;
+        }
+
+        .input-wrap.is-focused input {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 2px var(--accent-soft);
+        }
+
+        .caret {
+            position: absolute;
+            top: 50%;
+            left: 10px;
+            width: 1.5px;
+            height: 15px;
+            margin-top: -7.5px;
+            background: var(--fg);
+            animation: blink 1.1s steps(1) infinite;
+        }
+
+        @keyframes blink {
+            0%,
+            49% {
+                opacity: 1;
+            }
+            50%,
+            100% {
+                opacity: 0;
+            }
+        }
+
+        .focus-pill {
+            position: absolute;
+            top: 50%;
+            right: 7px;
+            padding: 1px 6px;
+            border-radius: 8px;
+            background: var(--accent-soft);
+            color: var(--accent-text);
+            font-size: 10px;
+            font-weight: 600;
+            line-height: 15px;
+            transform: translateY(-50%);
+        }
+
+        .focus-hint {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin: 0 2px;
+            color: var(--accent-text);
+            font-size: 12px;
+        }
+
+        .focus-hint svg {
+            flex: 0 0 auto;
+            width: 13px;
+            height: 13px;
+        }
+
+        .dialog-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+            margin-top: 2px;
+        }
+
+        .dialog-btn {
+            height: 28px;
+            padding: 0 12px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            background: var(--bg);
+            color: var(--fg);
+            font: inherit;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .dialog-btn:hover {
+            background: var(--surface);
+        }
+
+        .dialog-btn-primary {
+            border-color: var(--accent);
+            background: var(--accent);
+            color: #fff;
+        }
+
+        .dialog-btn-primary:hover {
+            background: var(--accent);
+            filter: brightness(1.05);
+        }
+
+        /* ---- Month collapse demo ---- */
+
+        .board-mini {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+        }
+
+        .kanban-column {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            min-height: 372px;
+            padding: 9px;
+            border-radius: 8px;
+            background: var(--surface);
+        }
+
+        .column-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 0 4px;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .column-count {
+            min-width: 20px;
+            padding: 0 6px;
+            border-radius: 10px;
+            background: var(--bg);
+            color: var(--muted);
+            font-size: 11px;
+            font-weight: 500;
+            line-height: 18px;
+            text-align: center;
+        }
+
+        .column-body {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .month-group {
+            position: relative;
+            flex: 0 0 auto;
+        }
+
+        .month-group::before,
+        .month-group::after {
+            content: "";
+            position: absolute;
+            height: 16px;
+            border: 1px solid var(--border);
+            border-bottom: 0;
+            border-radius: 6px 6px 0 0;
+            background: var(--bg);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .month-group::before {
+            top: -4px;
+            left: 5px;
+            right: 5px;
+            opacity: 0.85;
+        }
+
+        .month-group::after {
+            top: -7px;
+            left: 12px;
+            right: 12px;
+            opacity: 0.42;
+        }
+
+        .month-header {
+            position: relative;
+            z-index: 1;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            width: 100%;
+            height: 34px;
+            margin: 0;
+            padding: 0 8px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: var(--bg);
+            color: var(--fg);
+            box-shadow: var(--shadow);
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+            transition: border-color 0.15s ease, background 0.15s ease;
+        }
+
+        .month-header:hover {
+            border-color: var(--accent);
+            background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+        }
+
+        .month-header:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+
+        .month-chevron {
+            flex: 0 0 auto;
+            color: var(--muted);
+            transition: transform 0.18s ease;
+        }
+
+        .month-group.is-expanded .month-chevron {
+            transform: rotate(90deg);
+        }
+
+        .month-name {
+            overflow: hidden;
+            font-size: 12.5px;
+            font-weight: 600;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .month-chip {
+            flex: 0 0 auto;
+            height: 16px;
+            padding: 0 5px;
+            border-radius: 8px;
+            background: var(--accent-soft);
+            color: var(--accent-text);
+            font-size: 10px;
+            font-weight: 600;
+            line-height: 16px;
+        }
+
+        .month-count {
+            flex: 0 0 auto;
+            min-width: 20px;
+            margin-left: auto;
+            padding: 0 6px;
+            border-radius: 10px;
+            background: var(--surface);
+            color: var(--muted);
+            font-size: 11px;
+            font-weight: 500;
+            line-height: 18px;
+            text-align: center;
+        }
+
+        .month-cards {
+            display: grid;
+            grid-template-rows: 0fr;
+            transition: grid-template-rows 0.24s ease;
+        }
+
+        .month-group.is-expanded .month-cards {
+            grid-template-rows: 1fr;
+        }
+
+        .month-cards-inner {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        .month-group.is-expanded .month-cards-inner {
+            padding-top: 8px;
+        }
+
+        .task-card {
+            display: flex;
+            overflow: hidden;
+            border-radius: 6px;
+            background: var(--bg);
+            box-shadow: var(--shadow);
+        }
+
+        .priority-bar {
+            flex: 0 0 4px;
+            width: 4px;
+            background: #6b8cae;
+        }
+
+        .priority-0 .priority-bar {
+            background: #e5534b;
+        }
+
+        .priority-1 .priority-bar {
+            background: #e8a33d;
+        }
+
+        .card-body {
+            display: flex;
+            flex: 1;
+            flex-direction: column;
+            gap: 3px;
+            min-width: 0;
+            padding: 7px 9px;
+        }
+
+        .card-title {
+            overflow: hidden;
+            font-size: 12.5px;
+            font-weight: 500;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .card-meta {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            color: var(--muted);
+            font-size: 11px;
+        }
+
+        .board-note {
+            display: flex;
+            align-items: flex-start;
+            gap: 7px;
+            margin: 12px 2px 0;
+            color: var(--muted);
+            font-size: 12px;
+            line-height: 1.65;
+        }
+
+        .board-note svg {
+            flex: 0 0 auto;
+            width: 13px;
+            height: 13px;
+            margin-top: 2px;
+            color: var(--accent-text);
+        }
+
+        /* ---- Live modal ---- */
+
+        .live-modal {
+            position: fixed;
+            inset: 0;
+            z-index: 50;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            background: rgb(15 23 42 / 40%);
+        }
+
+        .live-modal[hidden] {
+            display: none;
+        }
+
+        .toast {
+            position: fixed;
+            bottom: 24px;
+            left: 50%;
+            z-index: 60;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 14px;
+            border-radius: 8px;
+            background: #1f2937;
+            color: #f3f4f6;
+            font-size: 12px;
+            box-shadow: 0 10px 30px rgb(15 23 42 / 25%);
+            transform: translate(-50%, 12px);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.18s ease, transform 0.18s ease;
+        }
+
+        .toast.is-visible {
+            transform: translate(-50%, 0);
+            opacity: 1;
+        }
+
+        .focus-status {
+            min-height: 18px;
+            margin: 8px 2px 0;
+            color: var(--page-accent);
+            font-size: 12px;
+        }
+
+        /* ---- Progress status demo ---- */
+
+        .progress-demo {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            padding: 16px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--surface-soft);
+        }
+
+        .progress-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .progress-title {
+            overflow: hidden;
+            font-size: 13px;
+            font-weight: 600;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .progress-status {
+            display: inline-flex;
+            flex: 0 0 auto;
+            align-items: center;
+            gap: 5px;
+            padding: 2px 8px;
+            border-radius: 10px;
+            background: color-mix(in srgb, var(--primary) 12%, transparent);
+            color: var(--primary);
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .progress-status::before {
+            content: "";
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: currentColor;
+        }
+
+        .progress-status.is-done {
+            background: var(--success-soft);
+            color: var(--success);
+        }
+
+        .progress-status.is-todo {
+            background: var(--surface);
+            color: var(--muted);
+        }
+
+        .progress-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .progress-row input[type="range"] {
+            flex: 1;
+            width: 100%;
+            cursor: pointer;
+            accent-color: var(--primary);
+        }
+
+        .progress-demo.is-done .progress-row input[type="range"] {
+            accent-color: var(--success);
+        }
+
+        .progress-value {
+            min-width: 42px;
+            color: var(--muted);
+            font-size: 12px;
+            font-variant-numeric: tabular-nums;
+            text-align: right;
+        }
+
+        .progress-hint {
+            margin: 0;
+            color: var(--muted);
+            font-size: 11.5px;
+            line-height: 1.6;
+        }
+
+        @media (max-width: 900px) {
+            .theme-row {
+                grid-template-columns: minmax(0, 1fr);
+            }
+
+            .block-head {
+                align-items: flex-start;
+                flex-direction: column;
+                gap: 8px;
+            }
+
+            .block-head p {
+                text-align: left;
+            }
+        }
+
+        @media (max-width: 560px) {
+            .board-mini {
+                grid-template-columns: minmax(0, 1fr);
+            }
+
+            .kanban-column {
+                min-height: 0;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .caret {
+                animation: none;
+            }
+
+            .month-cards,
+            .month-chevron,
+            .month-header {
+                transition: none;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header class="page-head">
+        <p class="kicker">日记任务看板 · 交互预览</p>
+        <h1>新建聚焦、完成区折叠与进度联动</h1>
+        <p class="subtitle">
+            打开新建任务弹窗后，光标直接落在标题输入框；已完成、已取消两列按开始月份分组，
+            首次进入和刷新后所有月份默认折叠；进度滑块拖到 100% 时任务自动完成，低于 100% 保持进行中。
+        </p>
+        <div class="legend">
+            <span class="legend-dot"></span>
+            <span>两套主题</span>
+            <span class="legend-sep">/</span>
+            <span>点击月份标题可展开</span>
+            <span class="legend-sep">/</span>
+            <span>点击「新建任务」可试用自动聚焦</span>
+            <span class="legend-sep">/</span>
+            <span>拖动进度滑块看状态联动</span>
+        </div>
+    </header>
+
+    <main>
+        <section class="block" id="focus">
+            <div class="block-head">
+                <h2>1 · 新建任务自动聚焦</h2>
+                <div class="block-tools">
+                    <button class="demo-btn demo-btn-primary" id="open-create" type="button">新建任务</button>
+                </div>
+            </div>
+
+            <div class="theme-row">
+                <article class="theme-card light">
+                    <p class="theme-label"><i></i>浅色主题 · 打开即聚焦</p>
+                    <div class="dialog-stage">
+                        <div class="stage-board" aria-hidden="true">
+                            <span></span><span></span><span></span><span></span>
+                        </div>
+                        <form class="task-dialog" onsubmit="return false;">
+                            <h2 class="dialog-title">新建任务</h2>
+
+                            <label class="field">
+                                <span>标题</span>
+                                <div class="input-wrap is-focused">
+                                    <input type="text" aria-label="标题（已聚焦）">
+                                    <span class="caret" aria-hidden="true"></span>
+                                    <span class="focus-pill">焦点</span>
+                                </div>
+                            </label>
+
+                            <label class="field">
+                                <span>描述</span>
+                                <textarea rows="3" placeholder="添加描述…"></textarea>
+                            </label>
+
+                            <label class="field">
+                                <span>开始日期</span>
+                                <input type="date" value="2026-12-10">
+                            </label>
+
+                            <label class="field">
+                                <span>结束日期（可选）</span>
+                                <input type="date">
+                            </label>
+
+                            <label class="field">
+                                <span>优先级</span>
+                                <select>
+                                    <option>P0 高</option>
+                                    <option>P1 中</option>
+                                    <option selected>P2 低</option>
+                                </select>
+                            </label>
+
+                            <p class="focus-hint">
+                                <svg viewBox="0 0 16 16" aria-hidden="true">
+                                    <path d="M8 2.5v7.2m0 0L5.2 6.9M8 9.7l2.8-2.8" fill="none"
+                                        stroke="currentColor" stroke-width="1.4" stroke-linecap="round"
+                                        stroke-linejoin="round" />
+                                    <path d="M3 12.6h10" fill="none" stroke="currentColor" stroke-width="1.4"
+                                        stroke-linecap="round" opacity="0.45" />
+                                </svg>
+                                <span>弹窗打开后无需再点标题，直接输入</span>
+                            </p>
+
+                            <div class="dialog-actions">
+                                <button class="dialog-btn" type="button">取消</button>
+                                <button class="dialog-btn dialog-btn-primary" type="button">创建</button>
+                            </div>
+                        </form>
+                    </div>
+                </article>
+
+                <article class="theme-card dark">
+                    <p class="theme-label"><i></i>深色主题 · 打开即聚焦</p>
+                    <div class="dialog-stage">
+                        <div class="stage-board" aria-hidden="true">
+                            <span></span><span></span><span></span><span></span>
+                        </div>
+                        <form class="task-dialog" onsubmit="return false;">
+                            <h2 class="dialog-title">新建任务</h2>
+
+                            <label class="field">
+                                <span>标题</span>
+                                <div class="input-wrap is-focused">
+                                    <input type="text" aria-label="标题（已聚焦）">
+                                    <span class="caret" aria-hidden="true"></span>
+                                    <span class="focus-pill">焦点</span>
+                                </div>
+                            </label>
+
+                            <label class="field">
+                                <span>描述</span>
+                                <textarea rows="3" placeholder="添加描述…"></textarea>
+                            </label>
+
+                            <label class="field">
+                                <span>开始日期</span>
+                                <input type="date" value="2026-12-10">
+                            </label>
+
+                            <label class="field">
+                                <span>结束日期（可选）</span>
+                                <input type="date">
+                            </label>
+
+                            <label class="field">
+                                <span>优先级</span>
+                                <select>
+                                    <option>P0 高</option>
+                                    <option>P1 中</option>
+                                    <option selected>P2 低</option>
+                                </select>
+                            </label>
+
+                            <p class="focus-hint">
+                                <svg viewBox="0 0 16 16" aria-hidden="true">
+                                    <path d="M8 2.5v7.2m0 0L5.2 6.9M8 9.7l2.8-2.8" fill="none"
+                                        stroke="currentColor" stroke-width="1.4" stroke-linecap="round"
+                                        stroke-linejoin="round" />
+                                    <path d="M3 12.6h10" fill="none" stroke="currentColor" stroke-width="1.4"
+                                        stroke-linecap="round" opacity="0.45" />
+                                </svg>
+                                <span>弹窗打开后无需再点标题，直接输入</span>
+                            </p>
+
+                            <div class="dialog-actions">
+                                <button class="dialog-btn" type="button">取消</button>
+                                <button class="dialog-btn dialog-btn-primary" type="button">创建</button>
+                            </div>
+                        </form>
+                    </div>
+                </article>
+            </div>
+
+            <p class="focus-status" id="focus-status">点击右上角「新建任务」试试：弹窗打开后光标会停在标题输入框。</p>
+        </section>
+
+        <section class="block" id="collapse">
+            <div class="block-head">
+                <h2>2 · 已完成 / 已取消默认折叠</h2>
+                <div class="block-tools">
+                    <button class="demo-btn" id="collapse-all" type="button">重置演示</button>
+                </div>
+            </div>
+
+            <div class="theme-row">
+                <article class="theme-card light">
+                    <p class="theme-label"><i></i>浅色主题 · 所有月份初始折叠</p>
+                    <div class="board-mini">
+                        <section class="kanban-column">
+                            <header class="column-head">
+                                <span>已完成</span>
+                                <span class="column-count">6</span>
+                            </header>
+                            <div class="column-body">
+                                <section class="month-group">
+                                    <button class="month-header" type="button" aria-expanded="false"
+                                        data-month-toggle>
+                                        <svg class="month-chevron" width="14" height="14" viewBox="0 0 16 16"
+                                            aria-hidden="true">
+                                            <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor"
+                                                stroke-width="1.6" stroke-linecap="round"
+                                                stroke-linejoin="round" />
+                                        </svg>
+                                        <span class="month-name">2026年12月</span>
+                                        <span class="month-chip">本月</span>
+                                        <span class="month-count">3</span>
+                                    </button>
+                                    <div class="month-cards" aria-hidden="true">
+                                        <div class="month-cards-inner">
+                                            <article class="task-card priority-0">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">新华资产上线需求评估</span>
+                                                    <span class="card-meta"><span>12-07 → 12-08</span><span>100%</span></span>
+                                                </div>
+                                            </article>
+                                            <article class="task-card priority-2">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">26年KPI考核以及年底述职</span>
+                                                    <span class="card-meta"><span>12-08</span><span>100%</span></span>
+                                                </div>
+                                            </article>
+                                            <article class="task-card priority-1">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">非标双10%方案预估</span>
+                                                    <span class="card-meta"><span>12-08 → 12-09</span><span>100%</span></span>
+                                                </div>
+                                            </article>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <section class="month-group">
+                                    <button class="month-header" type="button" aria-expanded="false"
+                                        data-month-toggle>
+                                        <svg class="month-chevron" width="14" height="14" viewBox="0 0 16 16"
+                                            aria-hidden="true">
+                                            <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor"
+                                                stroke-width="1.6" stroke-linecap="round"
+                                                stroke-linejoin="round" />
+                                        </svg>
+                                        <span class="month-name">2026年11月</span>
+                                        <span class="month-count">2</span>
+                                    </button>
+                                    <div class="month-cards" aria-hidden="true">
+                                        <div class="month-cards-inner">
+                                            <article class="task-card priority-1">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">11月红黑榜数据</span>
+                                                    <span class="card-meta"><span>11-18 → 11-19</span><span>100%</span></span>
+                                                </div>
+                                            </article>
+                                            <article class="task-card priority-2">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">旧版导出格式清理</span>
+                                                    <span class="card-meta"><span>11-12</span><span>100%</span></span>
+                                                </div>
+                                            </article>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <section class="month-group">
+                                    <button class="month-header" type="button" aria-expanded="false"
+                                        data-month-toggle>
+                                        <svg class="month-chevron" width="14" height="14" viewBox="0 0 16 16"
+                                            aria-hidden="true">
+                                            <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor"
+                                                stroke-width="1.6" stroke-linecap="round"
+                                                stroke-linejoin="round" />
+                                        </svg>
+                                        <span class="month-name">2026年10月</span>
+                                        <span class="month-count">1</span>
+                                    </button>
+                                    <div class="month-cards" aria-hidden="true">
+                                        <div class="month-cards-inner">
+                                            <article class="task-card priority-2">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">三季度数据归档</span>
+                                                    <span class="card-meta"><span>10-28</span><span>100%</span></span>
+                                                </div>
+                                            </article>
+                                        </div>
+                                    </div>
+                                </section>
+                            </div>
+                        </section>
+
+                        <section class="kanban-column">
+                            <header class="column-head">
+                                <span>已取消</span>
+                                <span class="column-count">3</span>
+                            </header>
+                            <div class="column-body">
+                                <section class="month-group">
+                                    <button class="month-header" type="button" aria-expanded="false"
+                                        data-month-toggle>
+                                        <svg class="month-chevron" width="14" height="14" viewBox="0 0 16 16"
+                                            aria-hidden="true">
+                                            <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor"
+                                                stroke-width="1.6" stroke-linecap="round"
+                                                stroke-linejoin="round" />
+                                        </svg>
+                                        <span class="month-name">2026年12月</span>
+                                        <span class="month-chip">本月</span>
+                                        <span class="month-count">2</span>
+                                    </button>
+                                    <div class="month-cards" aria-hidden="true">
+                                        <div class="month-cards-inner">
+                                            <article class="task-card priority-2">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">整理 11 月日记与任务导出</span>
+                                                    <span class="card-meta"><span>12-10</span><span>取消</span></span>
+                                                </div>
+                                            </article>
+                                            <article class="task-card priority-1">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">旧看板迁移评估</span>
+                                                    <span class="card-meta"><span>12-03</span><span>取消</span></span>
+                                                </div>
+                                            </article>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <section class="month-group">
+                                    <button class="month-header" type="button" aria-expanded="false"
+                                        data-month-toggle>
+                                        <svg class="month-chevron" width="14" height="14" viewBox="0 0 16 16"
+                                            aria-hidden="true">
+                                            <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor"
+                                                stroke-width="1.6" stroke-linecap="round"
+                                                stroke-linejoin="round" />
+                                        </svg>
+                                        <span class="month-name">2026年11月</span>
+                                        <span class="month-count">1</span>
+                                    </button>
+                                    <div class="month-cards" aria-hidden="true">
+                                        <div class="month-cards-inner">
+                                            <article class="task-card priority-0">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">双周例会材料</span>
+                                                    <span class="card-meta"><span>11-21</span><span>取消</span></span>
+                                                </div>
+                                            </article>
+                                        </div>
+                                    </div>
+                                </section>
+                            </div>
+                        </section>
+                    </div>
+
+                    <p class="board-note">
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                            <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor"
+                                stroke-width="1.3" />
+                            <path d="M8 7.2v4" fill="none" stroke="currentColor" stroke-width="1.4"
+                                stroke-linecap="round" />
+                            <circle cx="8" cy="4.9" r="0.9" fill="currentColor" />
+                        </svg>
+                        <span>点击任意月份标题可展开；再次点击折叠。拖拽任务进入完成列时，目标月份会临时展开以便确认落点。</span>
+                    </p>
+                </article>
+
+                <article class="theme-card dark">
+                    <p class="theme-label"><i></i>深色主题 · 所有月份初始折叠</p>
+                    <div class="board-mini">
+                        <section class="kanban-column">
+                            <header class="column-head">
+                                <span>已完成</span>
+                                <span class="column-count">6</span>
+                            </header>
+                            <div class="column-body">
+                                <section class="month-group">
+                                    <button class="month-header" type="button" aria-expanded="false"
+                                        data-month-toggle>
+                                        <svg class="month-chevron" width="14" height="14" viewBox="0 0 16 16"
+                                            aria-hidden="true">
+                                            <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor"
+                                                stroke-width="1.6" stroke-linecap="round"
+                                                stroke-linejoin="round" />
+                                        </svg>
+                                        <span class="month-name">2026年12月</span>
+                                        <span class="month-chip">本月</span>
+                                        <span class="month-count">3</span>
+                                    </button>
+                                    <div class="month-cards" aria-hidden="true">
+                                        <div class="month-cards-inner">
+                                            <article class="task-card priority-0">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">新华资产上线需求评估</span>
+                                                    <span class="card-meta"><span>12-07 → 12-08</span><span>100%</span></span>
+                                                </div>
+                                            </article>
+                                            <article class="task-card priority-2">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">26年KPI考核以及年底述职</span>
+                                                    <span class="card-meta"><span>12-08</span><span>100%</span></span>
+                                                </div>
+                                            </article>
+                                            <article class="task-card priority-1">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">非标双10%方案预估</span>
+                                                    <span class="card-meta"><span>12-08 → 12-09</span><span>100%</span></span>
+                                                </div>
+                                            </article>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <section class="month-group">
+                                    <button class="month-header" type="button" aria-expanded="false"
+                                        data-month-toggle>
+                                        <svg class="month-chevron" width="14" height="14" viewBox="0 0 16 16"
+                                            aria-hidden="true">
+                                            <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor"
+                                                stroke-width="1.6" stroke-linecap="round"
+                                                stroke-linejoin="round" />
+                                        </svg>
+                                        <span class="month-name">2026年11月</span>
+                                        <span class="month-count">2</span>
+                                    </button>
+                                    <div class="month-cards" aria-hidden="true">
+                                        <div class="month-cards-inner">
+                                            <article class="task-card priority-1">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">11月红黑榜数据</span>
+                                                    <span class="card-meta"><span>11-18 → 11-19</span><span>100%</span></span>
+                                                </div>
+                                            </article>
+                                            <article class="task-card priority-2">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">旧版导出格式清理</span>
+                                                    <span class="card-meta"><span>11-12</span><span>100%</span></span>
+                                                </div>
+                                            </article>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <section class="month-group">
+                                    <button class="month-header" type="button" aria-expanded="false"
+                                        data-month-toggle>
+                                        <svg class="month-chevron" width="14" height="14" viewBox="0 0 16 16"
+                                            aria-hidden="true">
+                                            <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor"
+                                                stroke-width="1.6" stroke-linecap="round"
+                                                stroke-linejoin="round" />
+                                        </svg>
+                                        <span class="month-name">2026年10月</span>
+                                        <span class="month-count">1</span>
+                                    </button>
+                                    <div class="month-cards" aria-hidden="true">
+                                        <div class="month-cards-inner">
+                                            <article class="task-card priority-2">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">三季度数据归档</span>
+                                                    <span class="card-meta"><span>10-28</span><span>100%</span></span>
+                                                </div>
+                                            </article>
+                                        </div>
+                                    </div>
+                                </section>
+                            </div>
+                        </section>
+
+                        <section class="kanban-column">
+                            <header class="column-head">
+                                <span>已取消</span>
+                                <span class="column-count">3</span>
+                            </header>
+                            <div class="column-body">
+                                <section class="month-group">
+                                    <button class="month-header" type="button" aria-expanded="false"
+                                        data-month-toggle>
+                                        <svg class="month-chevron" width="14" height="14" viewBox="0 0 16 16"
+                                            aria-hidden="true">
+                                            <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor"
+                                                stroke-width="1.6" stroke-linecap="round"
+                                                stroke-linejoin="round" />
+                                        </svg>
+                                        <span class="month-name">2026年12月</span>
+                                        <span class="month-chip">本月</span>
+                                        <span class="month-count">2</span>
+                                    </button>
+                                    <div class="month-cards" aria-hidden="true">
+                                        <div class="month-cards-inner">
+                                            <article class="task-card priority-2">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">整理 11 月日记与任务导出</span>
+                                                    <span class="card-meta"><span>12-10</span><span>取消</span></span>
+                                                </div>
+                                            </article>
+                                            <article class="task-card priority-1">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">旧看板迁移评估</span>
+                                                    <span class="card-meta"><span>12-03</span><span>取消</span></span>
+                                                </div>
+                                            </article>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <section class="month-group">
+                                    <button class="month-header" type="button" aria-expanded="false"
+                                        data-month-toggle>
+                                        <svg class="month-chevron" width="14" height="14" viewBox="0 0 16 16"
+                                            aria-hidden="true">
+                                            <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor"
+                                                stroke-width="1.6" stroke-linecap="round"
+                                                stroke-linejoin="round" />
+                                        </svg>
+                                        <span class="month-name">2026年11月</span>
+                                        <span class="month-count">1</span>
+                                    </button>
+                                    <div class="month-cards" aria-hidden="true">
+                                        <div class="month-cards-inner">
+                                            <article class="task-card priority-0">
+                                                <span class="priority-bar"></span>
+                                                <div class="card-body">
+                                                    <span class="card-title">双周例会材料</span>
+                                                    <span class="card-meta"><span>11-21</span><span>取消</span></span>
+                                                </div>
+                                            </article>
+                                        </div>
+                                    </div>
+                                </section>
+                            </div>
+                        </section>
+                    </div>
+
+                    <p class="board-note">
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                            <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor"
+                                stroke-width="1.3" />
+                            <path d="M8 7.2v4" fill="none" stroke="currentColor" stroke-width="1.4"
+                                stroke-linecap="round" />
+                            <circle cx="8" cy="4.9" r="0.9" fill="currentColor" />
+                        </svg>
+                        <span>点击任意月份标题可展开；再次点击折叠。拖拽任务进入完成列时，目标月份会临时展开以便确认落点。</span>
+                    </p>
+                </article>
+            </div>
+        </section>
+
+        <section class="block" id="progress">
+            <div class="block-head">
+                <h2>3 · 进度拖到 100% 自动完成</h2>
+                <p>未开始任务拖动进度即进入进行中；到 100% 自动完成；已完成任务仍可拖回进行中。</p>
+            </div>
+
+            <div class="theme-row">
+                <article class="theme-card light">
+                    <p class="theme-label"><i></i>浅色主题 · 未开始 → 进行中 → 已完成</p>
+                    <div class="progress-demo" data-progress-demo data-zero-status="todo">
+                        <div class="progress-head">
+                            <span class="progress-title">完善任务导出功能</span>
+                            <span class="progress-status is-todo" data-progress-status>未开始</span>
+                        </div>
+                        <div class="progress-row">
+                            <input type="range" min="0" max="100" step="1" value="0"
+                                aria-label="任务进度">
+                            <span class="progress-value" data-progress-value>0%</span>
+                        </div>
+                        <p class="progress-hint">
+                            初始 0% 为未开始；拖动后进入进行中；到 100% 自动完成，拖回 99% 及以下保持进行中。
+                        </p>
+                    </div>
+                </article>
+
+                <article class="theme-card dark">
+                    <p class="theme-label"><i></i>深色主题 · 已完成仍可拖动</p>
+                    <div class="progress-demo" data-progress-demo data-zero-status="doing">
+                        <div class="progress-head">
+                            <span class="progress-title">完善任务导出功能</span>
+                            <span class="progress-status is-done" data-progress-status>已完成</span>
+                        </div>
+                        <div class="progress-row">
+                            <input type="range" min="0" max="100" step="1" value="100"
+                                aria-label="任务进度">
+                            <span class="progress-value" data-progress-value>100%</span>
+                        </div>
+                        <p class="progress-hint">
+                            100% 已完成；拖回 99% 及以下回到进行中，完成后滑块仍可拖动。
+                        </p>
+                    </div>
+                </article>
+            </div>
+
+            <p class="focus-status">
+                达到 100% 后按现有状态变更链路处理：卡片进入已完成列并追加状态动态。
+                已完成任务的滑块保持可拖动，拖回 99% 及以下即回到进行中。
+            </p>
+        </section>
+    </main>
+
+    <div class="live-modal theme-card light" id="create-modal" hidden>
+        <form class="task-dialog" id="live-form">
+            <h2 class="dialog-title">新建任务</h2>
+
+            <label class="field">
+                <span>标题</span>
+                <div class="input-wrap">
+                    <input id="live-title" type="text" autocomplete="off">
+                </div>
+            </label>
+
+            <label class="field">
+                <span>描述</span>
+                <textarea id="live-description" rows="3" placeholder="添加描述…"></textarea>
+            </label>
+
+            <label class="field">
+                <span>开始日期</span>
+                <input id="live-start" type="date" value="2026-12-10">
+            </label>
+
+            <label class="field">
+                <span>结束日期（可选）</span>
+                <input id="live-end" type="date">
+            </label>
+
+            <label class="field">
+                <span>优先级</span>
+                <select id="live-priority">
+                    <option>P0 高</option>
+                    <option>P1 中</option>
+                    <option selected>P2 低</option>
+                </select>
+            </label>
+
+            <div class="dialog-actions">
+                <button class="dialog-btn" id="live-cancel" type="button">取消</button>
+                <button class="dialog-btn dialog-btn-primary" id="live-create" type="submit">创建</button>
+            </div>
+        </form>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script>
+        (() => {
+            /* ---- Month collapse ---- */
+            function setExpanded(button, expanded) {
+                const group = button.closest(".month-group");
+                if (group === null) {
+                    return;
+                }
+                button.setAttribute("aria-expanded", String(expanded));
+                group.classList.toggle("is-expanded", expanded);
+                const cards = group.querySelector(".month-cards");
+                if (cards !== null) {
+                    cards.setAttribute("aria-hidden", String(!expanded));
+                }
+            }
+
+            document.querySelectorAll("[data-month-toggle]").forEach((button) => {
+                button.addEventListener("click", () => {
+                    const expanded = button.getAttribute("aria-expanded") === "true";
+                    setExpanded(button, !expanded);
+                });
+            });
+
+            document.getElementById("collapse-all").addEventListener("click", () => {
+                document.querySelectorAll("[data-month-toggle]").forEach((button) => {
+                    setExpanded(button, false);
+                });
+            });
+
+            /* ---- Progress status linkage ---- */
+            document.querySelectorAll("[data-progress-demo]").forEach((demo) => {
+                const range = demo.querySelector('input[type="range"]');
+                const value = demo.querySelector("[data-progress-value]");
+                const status = demo.querySelector("[data-progress-status]");
+                const zeroStatus =
+                    demo.dataset.zeroStatus === "todo" ? "未开始" : "进行中";
+                let touched = false;
+                const sync = () => {
+                    const progress = Number(range.value);
+                    const done = progress >= 100;
+                    const todo = progress === 0 && !touched && zeroStatus === "未开始";
+                    const statusText = done
+                        ? "已完成"
+                        : todo
+                          ? "未开始"
+                          : "进行中";
+                    demo.classList.toggle("is-done", done);
+                    status.classList.toggle("is-done", done);
+                    status.classList.toggle("is-todo", todo);
+                    status.textContent = statusText;
+                    value.textContent = `${progress}%`;
+                    range.setAttribute(
+                        "aria-valuetext",
+                        `${progress}% · ${statusText}`
+                    );
+                };
+                range.addEventListener("input", () => {
+                    touched = true;
+                    sync();
+                });
+                sync();
+            });
+
+            /* ---- Create dialog focus ---- */
+            const modal = document.getElementById("create-modal");
+            const titleInput = document.getElementById("live-title");
+            const focusStatus = document.getElementById("focus-status");
+            const toast = document.getElementById("toast");
+            let toastTimer = null;
+
+            function openCreate() {
+                modal.hidden = false;
+                requestAnimationFrame(() => {
+                    titleInput.focus();
+                    focusStatus.textContent = "已打开：当前焦点在标题输入框，可直接输入。";
+                });
+            }
+
+            function closeCreate() {
+                modal.hidden = true;
+                focusStatus.textContent = "点击「新建任务」试试：弹窗打开后光标会停在标题输入框。";
+            }
+
+            function showToast(message) {
+                toast.textContent = message;
+                toast.classList.add("is-visible");
+                if (toastTimer !== null) {
+                    clearTimeout(toastTimer);
+                }
+                toastTimer = setTimeout(() => {
+                    toast.classList.remove("is-visible");
+                    toastTimer = null;
+                }, 2400);
+            }
+
+            document.getElementById("open-create").addEventListener("click", openCreate);
+            document.getElementById("live-cancel").addEventListener("click", closeCreate);
+
+            modal.addEventListener("click", (event) => {
+                if (event.target === modal) {
+                    closeCreate();
+                }
+            });
+
+            document.getElementById("live-form").addEventListener("submit", (event) => {
+                event.preventDefault();
+                const title = titleInput.value.trim() || "未命名任务";
+                closeCreate();
+                titleInput.value = "";
+                showToast(`演示：计划创建「${title}」`);
+            });
+
+            document.addEventListener("keydown", (event) => {
+                if (event.key === "Escape" && !modal.hidden) {
+                    closeCreate();
+                }
+            });
+        })();
+    </script>
+</body>
+</html>

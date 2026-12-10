@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { configureApi } from "@/api";
 import { TaskValidationError } from "@/model/errors";
-import { addAutoLog, addLog, formatLogLine, loadLogs } from "@/model/logs";
+import {
+    addAutoLog,
+    addLog,
+    formatLogLine,
+    loadLogs,
+    loadLogsForTasks
+} from "@/model/logs";
 
 interface RecordedCall {
     url: string;
@@ -177,5 +183,43 @@ describe("loadLogs", () => {
         fakeKernel({ "/api/query/sql": () => ok([]) });
 
         await expect(loadLogs("t1")).resolves.toEqual([]);
+    });
+});
+
+describe("loadLogsForTasks", () => {
+    it("returns an empty map without querying for no task ids", async () => {
+        fakeKernel({});
+        await expect(loadLogsForTasks([])).resolves.toEqual(new Map());
+        expect(calls).toHaveLength(0);
+    });
+
+    it("queries all children in one statement and groups them by task", async () => {
+        fakeKernel({
+            "/api/query/sql": (body) => {
+                expect(body.stmt).toContain("b.parent_id IN ('t1','t2')");
+                expect(body.stmt).toContain("ORDER BY b.created ASC");
+                expect(body.stmt).toMatch(/\bLIMIT 1000000\b/);
+                return ok([
+                    { task_id: "t1", id: "p1", content: "a", created: "1", auto: null },
+                    { task_id: "t2", id: "p2", content: "b", created: "2", auto: "1" },
+                    { task_id: "t1", id: "p3", content: "c", created: "3", auto: null }
+                ]);
+            }
+        });
+        const result = await loadLogsForTasks(["t1", "t2"]);
+        expect(result.get("t1")?.map((entry) => entry.id)).toEqual(["p1", "p3"]);
+        expect(result.get("t2")).toEqual([
+            { id: "p2", content: "b", created: "2", auto: true }
+        ]);
+    });
+
+    it("escapes single quotes in task ids", async () => {
+        fakeKernel({
+            "/api/query/sql": (body) => {
+                expect(body.stmt).toContain("b.parent_id IN ('t''1')");
+                return ok([]);
+            }
+        });
+        await loadLogsForTasks(["t'1"]);
     });
 });

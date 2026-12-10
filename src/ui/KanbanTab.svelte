@@ -5,7 +5,9 @@
     import type { App } from "siyuan";
     import { t, tf } from "@/i18n";
     import { compareDates, isDateStr, todayStr } from "@/model/dates";
-    import { addAutoLog, addLog, loadLogs } from "@/model/logs";
+    import { buildExportMarkdown, exportFileName, filterTasksByRange } from "@/model/export";
+    import type { ExportLogOrder, ExportRange } from "@/model/export";
+    import { addAutoLog, addLog, loadLogs, loadLogsForTasks } from "@/model/logs";
     import type { LogEntry } from "@/model/logs";
     import { settingsStore } from "@/model/settings";
     import {
@@ -29,8 +31,10 @@
         taskState
     } from "@/stores/taskStore";
     import CreateTaskDialog from "@/ui/CreateTaskDialog.svelte";
+    import ExportDialog from "@/ui/ExportDialog.svelte";
     import KanbanBoard from "@/ui/KanbanBoard.svelte";
     import TaskDetail from "@/ui/TaskDetail.svelte";
+    import { saveTextFile } from "@/ui/saveFile";
 
     const STATUS_LABEL_KEYS: Record<TaskStatus, string> = {
         todo: "columnTodo",
@@ -51,6 +55,8 @@
     });
     let dialogOpen = $state(false);
     let submitting = $state(false);
+    let exportOpen = $state(false);
+    let exporting = $state(false);
 
     let selectedTaskId = $state<string | null>(null);
     let logs = $state<LogEntry[]>([]);
@@ -110,6 +116,65 @@
         dialogOpen = true;
     }
 
+    function handleExportOpen(): void {
+        if (!settings.dailyNoteNotebook) {
+            showMessage(t("notebookNotConfigured"), 4000, "error");
+            return;
+        }
+        exportOpen = true;
+    }
+
+    /**
+     * Builds and saves the export document. The dialog stays open when the
+     * log query or the save fails, so the user can retry without reselecting
+     * the options.
+     */
+    async function handleExportSubmit(options: {
+        range: ExportRange;
+        logOrder: ExportLogOrder;
+        includeAuto: boolean;
+    }): Promise<boolean> {
+        if (exporting) {
+            return false;
+        }
+        const filtered = filterTasksByRange(board.tasks, options.range);
+        if (filtered.length === 0) {
+            return false;
+        }
+        exporting = true;
+        try {
+            const logsByTask = await loadLogsForTasks(
+                filtered.map((task) => task.id)
+            );
+            const markdown = buildExportMarkdown({
+                tasks: board.tasks,
+                logsByTask,
+                range: options.range,
+                logOrder: options.logOrder,
+                includeAuto: options.includeAuto,
+                priorityLabels: settings.priorityLabels
+            });
+            const fileName = exportFileName(options.range, filter.today);
+            const result = await saveTextFile(fileName, markdown);
+            exportOpen = false;
+            if (result === "saved") {
+                showMessage(
+                    tf("exportSuccess", {
+                        count: filtered.length,
+                        fileName
+                    }),
+                    4000
+                );
+            }
+            return true;
+        } catch (err) {
+            showMessage(`${t("exportFailed")}: ${String(err)}`, 5000, "error");
+            return false;
+        } finally {
+            exporting = false;
+        }
+    }
+
     async function handleCreateSubmit(input: CreateTaskInput): Promise<void> {
         const notebook = settings.dailyNoteNotebook;
         if (!notebook || submitting) {
@@ -149,28 +214,36 @@
      * drawer shows the affected task its list is updated optimistically; the
      * lagging SQL index is reconciled later by `loadTaskLogs`.
      */
-    async function appendAutoLog(task: Task, text: string): Promise<void> {
+    async function appendAutoLog(task: Task, text: string): Promise<Task> {
         const notebook = settings.dailyNoteNotebook;
         if (!notebook) {
-            return;
+            return task;
         }
         try {
             const entry = await addAutoLog(task.id, text);
-            applyTask({ ...task, logCount: task.logCount + 1 }, notebook);
+            const next = { ...task, logCount: task.logCount + 1 };
+            applyTask(next, notebook);
             if (selectedTaskId === task.id) {
                 logs = [...logs, entry];
             }
+            return next;
         } catch (err) {
             showMessage(`${t("addLogFailed")}: ${String(err)}`, 5000, "error");
+            return task;
         }
     }
 
-    async function handleStatusChange(taskId: string, status: TaskStatus): Promise<void> {
-        const notebook = settings.dailyNoteNotebook;
-        const task = board.tasks.find((item) => item.id === taskId);
-        if (!task || !notebook || task.status === status) {
-            return;
-        }
+    /**
+     * Applies a status change and its automatic entry, returning the task
+     * after the log count update (or null when the kernel write failed). The
+     * return value lets the progress slider continue from the post-log task
+     * instead of overwriting the incremented count.
+     */
+    async function applyStatusChange(
+        task: Task,
+        status: TaskStatus,
+        notebook: string
+    ): Promise<Task | null> {
         try {
             const updated = await setTaskStatus(task, status, notebook);
             if (updated.id !== task.id) {
@@ -182,14 +255,28 @@
                 }
             }
             applyTask(updated, notebook);
-            await appendAutoLog(updated, autoStatusLogText(task.status, status));
+            const withLog = await appendAutoLog(
+                updated,
+                autoStatusLogText(task.status, status)
+            );
             scheduleRefresh(notebook, 3500);
+            return withLog;
         } catch (err) {
             showMessage(`${t("statusChangeFailed", "更新任务状态失败")}: ${String(err)}`, 5000, "error");
             // Re-read from the kernel: the optimistic state was never applied,
             // so this only reconciles with any external change.
             void refreshTasks(notebook);
+            return null;
         }
+    }
+
+    async function handleStatusChange(taskId: string, status: TaskStatus): Promise<void> {
+        const notebook = settings.dailyNoteNotebook;
+        const task = board.tasks.find((item) => item.id === taskId);
+        if (!task || !notebook || task.status === status) {
+            return;
+        }
+        await applyStatusChange(task, status, notebook);
     }
 
     function handleCancel(): void {
@@ -297,19 +384,38 @@
         }
     }
 
+    /**
+     * Persists a progress change and keeps the status in sync: 100% completes
+     * the task, anything else means it is being worked on. The status change
+     * runs first so a done task can be dragged back below 100% (the kernel
+     * projects 100 for a done task's progress).
+     */
     async function handleChangeProgress(progress: number): Promise<void> {
         const task = selectedTask;
         const notebook = settings.dailyNoteNotebook;
         if (!task || !notebook) {
             return;
         }
+        const nextStatus: TaskStatus = progress >= 100 ? "done" : "doing";
         try {
-            const updated = await setTaskProgress(task, progress);
+            let current = task;
+            if (current.status !== nextStatus) {
+                const updated = await applyStatusChange(
+                    current,
+                    nextStatus,
+                    notebook
+                );
+                if (updated === null) {
+                    return;
+                }
+                current = updated;
+            }
+            const updated = await setTaskProgress(current, progress);
             applyTask(updated, notebook);
-            if (updated.progress !== task.progress) {
+            if (updated.progress !== current.progress) {
                 await appendAutoLog(
                     updated,
-                    autoProgressLogText(task.progress, updated.progress)
+                    autoProgressLogText(current.progress, updated.progress)
                 );
             }
             scheduleRefresh(notebook, 3500);
@@ -483,6 +589,7 @@
     onOpenSource={openSource}
     onStatusChange={handleStatusChange}
     onRefresh={handleRefresh}
+    onExport={handleExportOpen}
     onOpenSettings={onOpenSettings}
 />
 
@@ -515,4 +622,12 @@
     defaultPriority={settings.defaultPriority}
     onSubmit={handleCreateSubmit}
     onCancel={handleCancel}
+/>
+
+<ExportDialog
+    open={exportOpen}
+    tasks={board.tasks}
+    today={filter.today}
+    onSubmit={handleExportSubmit}
+    onCancel={() => (exportOpen = false)}
 />

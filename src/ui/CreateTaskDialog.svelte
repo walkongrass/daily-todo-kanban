@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { tick } from "svelte";
     import { formatPriorityLabel, t } from "@/i18n";
     import { compareDates, isDateStr } from "@/model/dates";
     import { settingsStore } from "@/model/settings";
@@ -20,6 +21,7 @@
     } = $props();
 
     let title = $state("");
+    let titleInput = $state<HTMLInputElement | undefined>(undefined);
     let description = $state("");
     let start = $state("");
     let end = $state("");
@@ -36,6 +38,9 @@
             end = "";
             priority = defaultPriority;
             error = "";
+            // The dialog is created with this update; focus once the title
+            // input exists so the user can type immediately.
+            void tick().then(() => titleInput?.focus());
         }
     });
 
@@ -69,7 +74,12 @@
 
             <label class="task-dialog-field">
                 <span>{t("title")}</span>
-                <input data-testid="title-input" type="text" bind:value={title} />
+                <input
+                    data-testid="title-input"
+                    type="text"
+                    bind:this={titleInput}
+                    bind:value={title}
+                />
             </label>
 
             <label class="task-dialog-field">

@@ -1,0 +1,374 @@
+import { describe, expect, it } from "vitest";
+import { setMessages } from "@/i18n";
+import {
+    buildExportMarkdown,
+    countExportNotes,
+    exportFileName,
+    exportRangeLabel,
+    exportYearOptions,
+    filterTasksByRange,
+    groupTasksByStartDate,
+    isExportRangeInvalid,
+    rangeMonthBounds
+} from "@/model/export";
+import type { ExportRange } from "@/model/export";
+import type { LogEntry } from "@/model/logs";
+import type { Task } from "@/model/tasks";
+
+setMessages(
+    {
+        exportFileBase: "日记任务导出",
+        exportRangeAll: "全部任务",
+        exportDocTitle: "日记任务导出",
+        exportedAt: "导出时间：{time}",
+        exportRangeLine: "范围：{range}",
+        exportSummary: "共 {count} 个任务：{breakdown}",
+        exportMetaStatus: "状态：{status}",
+        exportMetaPriority: "优先级：{priority}",
+        exportMetaDate: "日期：{date}",
+        exportMetaSpan: "起止：{start} → {end}",
+        exportMetaProgress: "进度：{progress}%",
+        exportDescription: "描述：{text}",
+        exportLogsHeading: "进展：",
+        columnTodo: "未开始",
+        columnDoing: "进行中",
+        columnDone: "已完成",
+        columnCancelled: "已取消",
+        priority0: "P0 高",
+        priority1: "P1 中",
+        priority2: "P2 低",
+        noTasks: "暂无任务"
+    },
+    "zh-CN"
+);
+
+function task(overrides: Partial<Task> = {}): Task {
+    return {
+        id: "t1",
+        title: "写周报",
+        start: "2026-12-07",
+        end: "",
+        status: "todo",
+        priority: "2",
+        created: "2026-12-07 10:00",
+        docId: "doc-1",
+        docDate: "2026-12-07",
+        logCount: 0,
+        marker: " ",
+        progress: 0,
+        description: "",
+        ...overrides
+    };
+}
+
+const RANGE_ALL: ExportRange = {
+    mode: "all",
+    startYear: "2026",
+    startMonth: "",
+    endYear: "2026",
+    endMonth: ""
+};
+
+describe("export range helpers", () => {
+    it("returns null bounds for all tasks and normalizes empty months", () => {
+        expect(rangeMonthBounds(RANGE_ALL)).toBeNull();
+        expect(
+            rangeMonthBounds({
+                mode: "range",
+                startYear: "2025",
+                startMonth: "",
+                endYear: "2026",
+                endMonth: ""
+            })
+        ).toEqual({ start: "2025-01", end: "2026-12" });
+        expect(
+            rangeMonthBounds({
+                mode: "range",
+                startYear: "2025",
+                startMonth: "11",
+                endYear: "2025",
+                endMonth: "12"
+            })
+        ).toEqual({ start: "2025-11", end: "2025-12" });
+    });
+
+    it("detects a start month later than the end month", () => {
+        expect(
+            isExportRangeInvalid({
+                mode: "range",
+                startYear: "2026",
+                startMonth: "06",
+                endYear: "2025",
+                endMonth: "01"
+            })
+        ).toBe(true);
+        expect(
+            isExportRangeInvalid({
+                mode: "range",
+                startYear: "2025",
+                startMonth: "11",
+                endYear: "2025",
+                endMonth: "12"
+            })
+        ).toBe(false);
+        expect(isExportRangeInvalid(RANGE_ALL)).toBe(false);
+    });
+
+    it("filters tasks by inclusive start-month range", () => {
+        const tasks = [
+            task({ id: "a", start: "2025-10-31" }),
+            task({ id: "b", start: "2025-11-01" }),
+            task({ id: "c", start: "2025-12-31" }),
+            task({ id: "d", start: "2026-01-01" })
+        ];
+        expect(filterTasksByRange(tasks, RANGE_ALL)).toHaveLength(4);
+        expect(
+            filterTasksByRange(tasks, {
+                mode: "range",
+                startYear: "2025",
+                startMonth: "11",
+                endYear: "2025",
+                endMonth: "12"
+            }).map((t) => t.id)
+        ).toEqual(["b", "c"]);
+        expect(
+            filterTasksByRange(tasks, {
+                mode: "range",
+                startYear: "2025",
+                startMonth: "",
+                endYear: "2025",
+                endMonth: ""
+            }).map((t) => t.id)
+        ).toEqual(["a", "b", "c"]);
+        expect(
+            filterTasksByRange(tasks, {
+                mode: "range",
+                startYear: "2026",
+                startMonth: "06",
+                endYear: "2025",
+                endMonth: "01"
+            })
+        ).toEqual([]);
+    });
+
+    it("counts distinct daily-note dates and lists task years descending", () => {
+        const tasks = [
+            task({ start: "2025-11-18" }),
+            task({ start: "2026-12-08" }),
+            task({ start: "2026-12-08" })
+        ];
+        expect(countExportNotes(tasks)).toBe(2);
+        expect(exportYearOptions(tasks, "2026-12-10")).toEqual(["2026", "2025"]);
+    });
+
+    it("builds the file name from the range", () => {
+        expect(exportFileName(RANGE_ALL, "2026-12-10")).toBe(
+            "日记任务导出-2026-12-10.md"
+        );
+        expect(
+            exportFileName(
+                {
+                    mode: "range",
+                    startYear: "2025",
+                    startMonth: "11",
+                    endYear: "2025",
+                    endMonth: ""
+                },
+                "2026-12-10"
+            )
+        ).toBe("日记任务导出-2025-11_2025-12.md");
+    });
+
+    it("labels the range for the document header", () => {
+        expect(exportRangeLabel(RANGE_ALL)).toBe("全部任务");
+        expect(
+            exportRangeLabel({
+                mode: "range",
+                startYear: "2025",
+                startMonth: "11",
+                endYear: "2025",
+                endMonth: "12"
+            })
+        ).toBe("2025-11 → 2025-12");
+    });
+});
+
+describe("groupTasksByStartDate", () => {
+    it("groups by start date ascending and sorts inside each group", () => {
+        const groups = groupTasksByStartDate([
+            task({ id: "late", start: "2026-12-10", priority: "2" }),
+            task({ id: "p0", start: "2026-12-08", priority: "0" }),
+            task({ id: "p1", start: "2026-12-08", priority: "1" })
+        ]);
+        expect(groups.map((group) => group.date)).toEqual([
+            "2026-12-08",
+            "2026-12-10"
+        ]);
+        expect(groups[0].tasks.map((t) => t.id)).toEqual(["p0", "p1"]);
+    });
+});
+
+describe("buildExportMarkdown", () => {
+    const NOW = new Date(2026, 11, 10, 21, 30);
+
+    it("renders the header, ascending day groups, metadata and logs", () => {
+        const tasks = [
+            task({
+                id: "done",
+                title: "清理旧版导出格式",
+                start: "2025-11-18",
+                end: "2025-11-19",
+                status: "done",
+                priority: "1",
+                progress: 100
+            }),
+            task({
+                id: "doing",
+                title: "完善任务导出功能",
+                start: "2026-12-09",
+                end: "2026-12-12",
+                status: "doing",
+                priority: "0",
+                progress: 60,
+                description: "第一行\n第二行"
+            })
+        ];
+        const logs = new Map<string, LogEntry[]>([
+            [
+                "done",
+                [
+                    {
+                        id: "l1",
+                        content: "2025-11-18 11:30 · 完成旧结构清理",
+                        created: "20251118113000-a"
+                    }
+                ]
+            ],
+            [
+                "doing",
+                [
+                    {
+                        id: "l2",
+                        content: "2026-12-09 09:20 · 梳理导出文档结构",
+                        created: "20261209092000-b"
+                    },
+                    {
+                        id: "l3",
+                        content: "2026-12-09 08:30 · 状态：未开始 → 进行中",
+                        created: "20261209083000-c",
+                        auto: true
+                    }
+                ]
+            ]
+        ]);
+        const markdown = buildExportMarkdown({
+            tasks,
+            logsByTask: logs,
+            range: RANGE_ALL,
+            logOrder: "desc",
+            includeAuto: false,
+            priorityLabels: { "0": "", "1": "", "2": "" },
+            now: NOW
+        });
+
+        expect(markdown).toBe(
+            "# 日记任务导出\n\n" +
+                "导出时间：2026-12-10 21:30\n" +
+                "范围：全部任务\n" +
+                "共 2 个任务：进行中 1 · 已完成 1\n\n" +
+                "## 2025-11-18\n\n" +
+                "- [x] 清理旧版导出格式\n" +
+                "    - 状态：已完成 · 优先级：P1 中 · 起止：2025-11-18 → 2025-11-19\n" +
+                "    - 进展：\n" +
+                "        - 2025-11-18 11:30 · 完成旧结构清理\n\n" +
+                "## 2026-12-09\n\n" +
+                "- [ ] 完善任务导出功能\n" +
+                "    - 状态：进行中 · 优先级：P0 高 · 起止：2026-12-09 → 2026-12-12 · 进度：60%\n" +
+                "    - 描述：第一行\n      第二行\n" +
+                "    - 进展：\n" +
+                "        - 2026-12-09 09:20 · 梳理导出文档结构\n"
+        );
+    });
+
+    it("includes automatic logs in the selected order", () => {
+        const markdown = buildExportMarkdown({
+            tasks: [task({ id: "t1", start: "2026-12-08" })],
+            logsByTask: new Map([
+                [
+                    "t1",
+                    [
+                        {
+                            id: "m",
+                            content: "2026-12-08 10:00 · 手动",
+                            created: "1"
+                        },
+                        {
+                            id: "a",
+                            content: "2026-12-08 11:00 · 自动",
+                            created: "2",
+                            auto: true
+                        }
+                    ]
+                ]
+            ]),
+            range: RANGE_ALL,
+            logOrder: "asc",
+            includeAuto: true,
+            priorityLabels: { "0": "", "1": "", "2": "" },
+            now: NOW
+        });
+        expect(markdown).toContain(
+            "        - 2026-12-08 10:00 · 手动\n        - 2026-12-08 11:00 · 自动\n"
+        );
+    });
+
+    it("omits description, progress and log sections when empty", () => {
+        const markdown = buildExportMarkdown({
+            tasks: [
+                task({
+                    id: "t1",
+                    start: "2026-12-08",
+                    status: "todo",
+                    progress: 0
+                })
+            ],
+            logsByTask: new Map(),
+            range: RANGE_ALL,
+            logOrder: "desc",
+            includeAuto: false,
+            priorityLabels: { "0": "", "1": "", "2": "" },
+            now: NOW
+        });
+        expect(markdown).toContain(
+            "    - 状态：未开始 · 优先级：P2 低 · 日期：2026-12-08\n"
+        );
+        expect(markdown).not.toContain("描述：");
+        expect(markdown).not.toContain("进度：");
+        expect(markdown).not.toContain("进展：");
+    });
+
+    it("filters tasks and labels a custom range", () => {
+        const markdown = buildExportMarkdown({
+            tasks: [
+                task({ id: "a", start: "2025-11-18" }),
+                task({ id: "b", start: "2026-12-08" })
+            ],
+            logsByTask: new Map(),
+            range: {
+                mode: "range",
+                startYear: "2025",
+                startMonth: "11",
+                endYear: "2025",
+                endMonth: "12"
+            },
+            logOrder: "desc",
+            includeAuto: false,
+            priorityLabels: { "0": "", "1": "", "2": "" },
+            now: NOW
+        });
+        expect(markdown).toContain("范围：2025-11 → 2025-12");
+        expect(markdown).toContain("共 1 个任务：未开始 1");
+        expect(markdown).toContain("## 2025-11-18");
+        expect(markdown).not.toContain("2026-12-08");
+    });
+});

@@ -27,8 +27,13 @@ vi.mock("@/stores/taskStore", async (importOriginal) => {
 
 vi.mock("@/model/logs", () => ({
     loadLogs: vi.fn(),
+    loadLogsForTasks: vi.fn(),
     addLog: vi.fn(),
     addAutoLog: vi.fn()
+}));
+
+vi.mock("@/ui/saveFile", () => ({
+    saveTextFile: vi.fn()
 }));
 
 vi.mock("@/model/taskActions", () => ({
@@ -44,12 +49,18 @@ vi.mock("@/model/taskActions", () => ({
 }));
 
 import { setMessages } from "@/i18n";
-import { addAutoLog, addLog, loadLogs } from "@/model/logs";
+import {
+    addAutoLog,
+    addLog,
+    loadLogs,
+    loadLogsForTasks
+} from "@/model/logs";
 import { settingsStore, DEFAULT_SETTINGS } from "@/model/settings";
 import { createTask, saveTaskDescription, setTaskProgress, setTaskStatus } from "@/model/taskActions";
 import { loadTasks } from "@/model/tasks";
 import { scheduleRefresh, taskState } from "@/stores/taskStore";
 import KanbanTab from "@/ui/KanbanTab.svelte";
+import { saveTextFile } from "@/ui/saveFile";
 
 setMessages({
     topBarTitle: "任务看板",
@@ -68,6 +79,15 @@ setMessages({
     columnCancelled: "已取消",
     noTasks: "暂无任务",
     refresh: "刷新",
+    export: "导出",
+    exportDialogTitle: "导出日记任务",
+    exportConfirm: "导出 {count} 个任务",
+    exportCount: "将导出 {tasks} 个任务，来自 {notes} 篇日记",
+    exportRangeAll: "全部任务",
+    exportRangeCustom: "指定范围",
+    exportFileBase: "日记任务导出",
+    exportSuccess: "已导出 {count} 个任务：{fileName}",
+    exportFailed: "导出失败",
     newTask: "新建任务",
     loading: "加载中…",
     loadFailed: "加载失败",
@@ -138,16 +158,27 @@ function flushPromises(): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+let autoSeq = 0;
+
 beforeEach(() => {
     vi.resetAllMocks();
+    autoSeq = 0;
     settingsStore.set({ ...DEFAULT_SETTINGS, dailyNoteNotebook: "nb" });
     taskState.set({ tasks: [], loading: false, error: "" });
     vi.mocked(loadTasks).mockResolvedValue([]);
     vi.mocked(loadLogs).mockResolvedValue([]);
+    vi.mocked(loadLogsForTasks).mockResolvedValue(new Map());
+    vi.mocked(saveTextFile).mockResolvedValue("saved");
     vi.mocked(addLog).mockImplementation(async (_taskId, text) => log("manual", text));
     vi.mocked(addAutoLog).mockImplementation(async (_taskId, text) =>
-        log("auto", text, true)
+        log(`auto-${++autoSeq}`, text, true)
     );
+    vi.mocked(setTaskStatus).mockImplementation(async (task, status) => {
+        const progress =
+            status === "done" ? 100 : status === "todo" ? 0 : task.progress;
+        const marker: " " | "x" = status === "done" ? "x" : " ";
+        return { ...task, status, progress, marker };
+    });
 });
 
 describe("KanbanTab", () => {
@@ -218,7 +249,7 @@ describe("KanbanTab", () => {
     });
 
     it("saves the description and progress from the detail drawer", async () => {
-        const base = task();
+        const base = task({ status: "doing" });
         const described = { ...base, description: "新的描述" };
         const progressed = { ...described, progress: 60 };
         vi.mocked(loadTasks).mockResolvedValue([base]);
@@ -388,7 +419,7 @@ describe("KanbanTab", () => {
     });
 
     it("writes an automatic progress update after a progress change", async () => {
-        const base = task({ progress: 0 });
+        const base = task({ status: "doing", progress: 0 });
         const updated = { ...base, progress: 60 };
         vi.mocked(loadTasks).mockResolvedValue([base]);
         vi.mocked(setTaskProgress).mockResolvedValue(updated);
@@ -401,14 +432,134 @@ describe("KanbanTab", () => {
         await fireEvent.change(getByTestId("detail-progress"), { target: { value: "60" } });
 
         await waitFor(() => expect(addAutoLog).toHaveBeenCalledWith("t1", "进度：0% → 60%"));
+        expect(setTaskStatus).not.toHaveBeenCalled();
         expect(get(taskState).tasks[0].logCount).toBe(1);
         expect(queryByText("进度：0% → 60%")).toBeNull();
         await fireEvent.click(getByTestId("toggle-logs-button"));
         await waitFor(() => expect(getByText("进度：0% → 60%")).toBeTruthy());
     });
 
+    it("changes a todo task to doing when progress is dragged above zero", async () => {
+        const base = task({ status: "todo", progress: 0 });
+        const doing = { ...base, status: "doing" as const };
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+        vi.mocked(setTaskStatus).mockResolvedValue(doing);
+        vi.mocked(setTaskProgress).mockImplementation(async (task, value) => ({
+            ...task,
+            progress: value
+        }));
+
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-progress")).toBeTruthy());
+
+        await fireEvent.change(getByTestId("detail-progress"), { target: { value: "60" } });
+
+        await waitFor(() =>
+            expect(setTaskStatus).toHaveBeenCalledWith(
+                expect.objectContaining({ id: "t1" }),
+                "doing",
+                "nb"
+            )
+        );
+        await waitFor(() =>
+            expect(setTaskProgress).toHaveBeenCalledWith(
+                expect.objectContaining({ id: "t1", status: "doing" }),
+                60
+            )
+        );
+        await waitFor(() =>
+            expect(addAutoLog).toHaveBeenCalledWith("t1", "状态：未开始 → 进行中")
+        );
+        await waitFor(() =>
+            expect(addAutoLog).toHaveBeenCalledWith("t1", "进度：0% → 60%")
+        );
+        expect(addAutoLog).toHaveBeenCalledTimes(2);
+        expect(get(taskState).tasks[0].status).toBe("doing");
+        expect(get(taskState).tasks[0].progress).toBe(60);
+        expect(get(taskState).tasks[0].logCount).toBe(2);
+    });
+
+    it("completes a task when progress reaches 100", async () => {
+        const base = task({ status: "doing", progress: 40 });
+        const done = {
+            ...base,
+            status: "done" as const,
+            progress: 100,
+            marker: "x" as const,
+            end: "2026-12-07"
+        };
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+        vi.mocked(setTaskStatus).mockResolvedValue(done);
+        vi.mocked(setTaskProgress).mockImplementation(async (task, value) => ({
+            ...task,
+            progress: value
+        }));
+
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-progress")).toBeTruthy());
+
+        await fireEvent.change(getByTestId("detail-progress"), {
+            target: { value: "100" }
+        });
+
+        await waitFor(() =>
+            expect(setTaskStatus).toHaveBeenCalledWith(
+                expect.objectContaining({ id: "t1" }),
+                "done",
+                "nb"
+            )
+        );
+        await waitFor(() =>
+            expect(addAutoLog).toHaveBeenCalledWith("t1", "状态：进行中 → 已完成")
+        );
+        expect(addAutoLog).toHaveBeenCalledTimes(1);
+        expect(get(taskState).tasks[0].status).toBe("done");
+        expect(get(taskState).tasks[0].progress).toBe(100);
+        expect(get(taskState).tasks[0].logCount).toBe(1);
+    });
+
+    it("reopens a done task when progress is dragged below 100", async () => {
+        const base = task({ status: "done", progress: 100 });
+        const doing = { ...base, status: "doing" as const };
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+        vi.mocked(setTaskStatus).mockResolvedValue(doing);
+        vi.mocked(setTaskProgress).mockImplementation(async (task, value) => ({
+            ...task,
+            progress: value
+        }));
+
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-progress")).toBeTruthy());
+
+        await fireEvent.change(getByTestId("detail-progress"), { target: { value: "60" } });
+
+        await waitFor(() =>
+            expect(setTaskStatus).toHaveBeenCalledWith(
+                expect.objectContaining({ id: "t1" }),
+                "doing",
+                "nb"
+            )
+        );
+        await waitFor(() =>
+            expect(addAutoLog).toHaveBeenCalledWith("t1", "状态：已完成 → 进行中")
+        );
+        await waitFor(() =>
+            expect(addAutoLog).toHaveBeenCalledWith("t1", "进度：100% → 60%")
+        );
+        expect(addAutoLog).toHaveBeenCalledTimes(2);
+        expect(get(taskState).tasks[0].status).toBe("doing");
+        expect(get(taskState).tasks[0].progress).toBe(60);
+        expect(get(taskState).tasks[0].logCount).toBe(2);
+    });
+
     it("does not write a progress update when the value did not change", async () => {
-        const base = task({ progress: 40 });
+        const base = task({ status: "doing", progress: 40 });
         vi.mocked(loadTasks).mockResolvedValue([base]);
         vi.mocked(setTaskProgress).mockResolvedValue(base);
 
@@ -419,7 +570,8 @@ describe("KanbanTab", () => {
 
         await fireEvent.change(getByTestId("detail-progress"), { target: { value: "40" } });
 
-        await waitFor(() => expect(setTaskProgress).toHaveBeenCalled());
+        expect(setTaskProgress).not.toHaveBeenCalled();
+        expect(setTaskStatus).not.toHaveBeenCalled();
         expect(addLog).not.toHaveBeenCalled();
         expect(addAutoLog).not.toHaveBeenCalled();
     });
@@ -506,5 +658,54 @@ describe("KanbanTab", () => {
         await fireEvent.click(getByTestId("toggle-logs-button"));
         await waitFor(() => expect(getByText("状态：未开始 → 进行中")).toBeTruthy());
         expect(getByText("手动进展")).toBeTruthy();
+    });
+
+    it("opens the export dialog and saves the generated Markdown", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([task({ title: "写周报" })]);
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+
+        await fireEvent.click(getByTestId("export-button"));
+        await waitFor(() => expect(getByTestId("export-dialog")).toBeTruthy());
+        expect(getByTestId("export-range-count").textContent).toContain(
+            "1 个任务"
+        );
+
+        await fireEvent.click(getByTestId("export-confirm-button"));
+        await waitFor(() => expect(saveTextFile).toHaveBeenCalledTimes(1));
+        expect(loadLogsForTasks).toHaveBeenCalledWith(["t1"]);
+        const [fileName, markdown] = vi.mocked(saveTextFile).mock.calls[0];
+        expect(fileName).toBe(`日记任务导出-${todayStr()}.md`);
+        expect(markdown).toContain("- [ ] 写周报");
+        await waitFor(() => expect(showMessage).toHaveBeenCalled());
+    });
+
+    it("keeps the dialog open when saving fails", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+        vi.mocked(saveTextFile).mockRejectedValue(new Error("disk full"));
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("export-button"));
+        await fireEvent.click(getByTestId("export-confirm-button"));
+        await waitFor(() =>
+            expect(showMessage).toHaveBeenCalledWith(
+                expect.stringContaining("导出失败"),
+                5000,
+                "error"
+            )
+        );
+        expect(getByTestId("export-dialog")).toBeTruthy();
+    });
+
+    it("refuses to open export without a configured notebook", async () => {
+        settingsStore.set({ ...DEFAULT_SETTINGS });
+        const { getByTestId, queryByTestId } = renderTab();
+        await fireEvent.click(getByTestId("export-button"));
+        expect(queryByTestId("export-dialog")).toBeNull();
+        expect(showMessage).toHaveBeenCalledWith(
+            "请先选择并配置日记笔记本",
+            4000,
+            "error"
+        );
     });
 });

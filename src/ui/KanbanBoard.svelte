@@ -21,6 +21,7 @@
         onOpenSource,
         onStatusChange,
         onRefresh,
+        onExport,
         onOpenSettings
     }: {
         tasks: Task[];
@@ -35,6 +36,7 @@
         onOpenSource(taskId: string): void;
         onStatusChange(taskId: string, status: TaskStatus): void;
         onRefresh(): void;
+        onExport(): void;
         onOpenSettings(): void;
     } = $props();
 
@@ -77,12 +79,10 @@
         return `${status}:${month}`;
     }
 
-    function isMonthExpanded(
-        status: TaskStatus,
-        month: string,
-        defaultExpanded: boolean
-    ): boolean {
-        return expandedMonths[monthStateKey(status, month)] ?? defaultExpanded;
+    function isMonthExpanded(status: TaskStatus, month: string): boolean {
+        // Every month starts collapsed; only an explicit expand or a drop into
+        // the column opens one for this session.
+        return expandedMonths[monthStateKey(status, month)] ?? false;
     }
 
     function toggleMonth(status: TaskStatus, month: string, expanded: boolean): void {
@@ -314,6 +314,31 @@
                 {t("refresh")}
             </button>
             <button
+                class="kanban-button kanban-button-export"
+                data-testid="export-button"
+                type="button"
+                disabled={loading}
+                onclick={onExport}
+            >
+                <svg
+                    class="kanban-button-icon"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 16 16"
+                    aria-hidden="true"
+                >
+                    <path
+                        d="M8 2.2v7.2m0 0L5 6.6m3 2.8 3-2.8M3.2 11.2v2.2h9.6v-2.2"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.4"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                    />
+                </svg>
+                <span>{t("export", "导出")}</span>
+            </button>
+            <button
                 class="kanban-button kanban-button-primary"
                 data-testid="create-button"
                 type="button"
@@ -376,11 +401,10 @@
                 </header>
                 {#if column.grouped}
                     <div class="kanban-column-body kanban-column-body-monthly">
-                        {#each column.groups as group, index (group.month)}
+                        {#each column.groups as group (group.month)}
                             {@const expanded = isMonthExpanded(
                                 column.status,
-                                group.month,
-                                index === 0
+                                group.month
                             )}
                             <section
                                 class="task-month-group"
@@ -460,6 +484,16 @@
 </div>
 
 <style>
+    .kanban-button-export {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .kanban-button-icon {
+        flex: 0 0 auto;
+    }
+
     .kanban-column.drag-over {
         background: var(--b3-theme-primary-light, #e8f0fe);
         outline: 2px dashed var(--b3-theme-primary, #3b82f6);

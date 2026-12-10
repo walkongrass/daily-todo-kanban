@@ -33,6 +33,9 @@ setMessages({
     addLog: "添加进展",
     showAllLogs: "展开全部动态（{count}）",
     showManualLogs: "只看我添加的",
+    orderNewest: "最新在前",
+    orderOldest: "最早在前",
+    logSortLabel: "进展排序",
     openSource: "打开源日记",
     detach: "解除任务管理",
     delete: "删除任务"
@@ -570,15 +573,62 @@ describe("TaskDetail", () => {
         expect(getByTestId("detail-progress-value").textContent).toContain("60%");
     });
 
-    it("disables the progress range and shows 100 for a done task", () => {
+    it("shows 100 for a done task and keeps the slider draggable", () => {
         const { getByTestId } = render(TaskDetail, {
             props: baseProps({ task: task({ status: "done", progress: 0 }) })
         });
 
         const range = getByTestId("detail-progress") as HTMLInputElement;
-        expect(range.disabled).toBe(true);
+        expect(range.disabled).toBe(false);
         expect(range.value).toBe("100");
         expect(getByTestId("detail-progress-value").textContent).toContain("100%");
+    });
+
+    it("moves the status to done at 100% and back to doing below 100%", async () => {
+        const onChangeProgress = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ status: "doing", progress: 40 }),
+                onChangeProgress
+            })
+        });
+
+        await fireEvent.change(getByTestId("detail-progress"), {
+            target: { value: "100" }
+        });
+
+        expect(onChangeProgress).toHaveBeenCalledWith(100);
+        expect(
+            (getByTestId("detail-status") as HTMLSelectElement).value
+        ).toBe("done");
+
+        await fireEvent.change(getByTestId("detail-progress"), {
+            target: { value: "60" }
+        });
+
+        expect(onChangeProgress).toHaveBeenLastCalledWith(60);
+        expect(
+            (getByTestId("detail-status") as HTMLSelectElement).value
+        ).toBe("doing");
+    });
+
+    it("promotes a todo task to doing when progress is dragged above zero", async () => {
+        const onChangeProgress = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ status: "todo", progress: 0 }),
+                onChangeProgress
+            })
+        });
+
+        await fireEvent.change(getByTestId("detail-progress"), {
+            target: { value: "1" }
+        });
+
+        expect(onChangeProgress).toHaveBeenCalledWith(1);
+        expect(
+            (getByTestId("detail-status") as HTMLSelectElement).value
+        ).toBe("doing");
     });
 
     it("syncs the description input when the description prop changes", async () => {
@@ -604,5 +654,66 @@ describe("TaskDetail", () => {
 
         expect(input.value).toBe("未保存的草稿");
         expect((getByTestId("detail-progress") as HTMLInputElement).value).toBe("70");
+    });
+});
+
+describe("progress ordering", () => {
+    it("shows updates newest first by default and switches order", async () => {
+        const { getAllByTestId, getByTestId } = render(TaskDetail, {
+            props: baseProps()
+        });
+        const texts = () => getAllByTestId("log-entry").map((el) => el.textContent);
+        expect(texts()).toEqual(["整理提纲", "调研竞品"]);
+
+        await fireEvent.click(getByTestId("log-sort-asc"));
+        expect(texts()).toEqual(["调研竞品", "整理提纲"]);
+        expect(getByTestId("log-sort-asc").getAttribute("aria-pressed")).toBe(
+            "true"
+        );
+
+        await fireEvent.click(getByTestId("log-sort-desc"));
+        expect(texts()).toEqual(["整理提纲", "调研竞品"]);
+    });
+
+    it("hides the sort switch with fewer than two visible updates", () => {
+        const { queryByTestId } = render(TaskDetail, {
+            props: baseProps({
+                logs: [logEntries()[0]],
+                task: task({ logCount: 1 })
+            })
+        });
+        expect(queryByTestId("log-sort-desc")).toBeNull();
+    });
+
+    it("sorts automatic updates together with manual ones after expanding", async () => {
+        const entries: LogEntry[] = [
+            { id: "l1", content: "手动一", created: "1" },
+            { id: "a1", content: "自动一", created: "2", auto: true },
+            { id: "a2", content: "自动二", created: "3", auto: true }
+        ];
+        const { getAllByTestId, getByTestId, queryByTestId } = render(
+            TaskDetail,
+            {
+                props: baseProps({ logs: entries, task: task({ logCount: 3 }) })
+            }
+        );
+        expect(getAllByTestId("log-entry").map((el) => el.textContent)).toEqual([
+            "手动一"
+        ]);
+        expect(queryByTestId("log-sort-desc")).toBeNull();
+
+        await fireEvent.click(getByTestId("toggle-logs-button"));
+        expect(getAllByTestId("log-entry").map((el) => el.textContent)).toEqual([
+            "自动二",
+            "自动一",
+            "手动一"
+        ]);
+
+        await fireEvent.click(getByTestId("log-sort-asc"));
+        expect(getAllByTestId("log-entry").map((el) => el.textContent)).toEqual([
+            "手动一",
+            "自动一",
+            "自动二"
+        ]);
     });
 });

@@ -26,6 +26,7 @@ setMessages({
     loadFailed: "加载失败",
     retry: "重试",
     refresh: "刷新",
+    export: "导出",
     newTask: "新建任务",
     notebookNotConfigured: "请先选择并配置日记笔记本",
     openSettings: "打开设置",
@@ -61,6 +62,7 @@ interface BoardProps {
     onOpenSource: (taskId: string) => void;
     onStatusChange: (taskId: string, status: TaskStatus) => void;
     onRefresh: () => void;
+    onExport: () => void;
     onOpenSettings: () => void;
 }
 
@@ -102,6 +104,7 @@ function baseProps(tasks: Task[]): BoardProps {
         onOpenSource: vi.fn(),
         onStatusChange: vi.fn(),
         onRefresh: vi.fn(),
+        onExport: vi.fn(),
         onOpenSettings: vi.fn()
     };
 }
@@ -654,7 +657,7 @@ describe("KanbanBoard", () => {
         expect(getByTestId("column-doing").querySelector(".task-month-group")).toBeNull();
     });
 
-    it("expands the newest month and collapses older months by default", () => {
+    it("collapses every month by default, including the newest", () => {
         const { getByTestId } = render(KanbanBoard, {
             props: baseProps([
                 task("dec", "done", "十二月完成", { start: "2026-12-02" }),
@@ -663,10 +666,10 @@ describe("KanbanBoard", () => {
         });
         expect(
             getByTestId("month-header-done-2026-12").getAttribute("aria-expanded")
-        ).toBe("true");
+        ).toBe("false");
         expect(
             getByTestId("month-cards-done-2026-12").getAttribute("aria-hidden")
-        ).toBe("false");
+        ).toBe("true");
         expect(
             getByTestId("month-header-done-2026-11").getAttribute("aria-expanded")
         ).toBe("false");
@@ -768,5 +771,31 @@ describe("KanbanBoard", () => {
         await fireEvent.click(getByTestId("view-timeline"));
         expect((getByTestId("filter-search") as HTMLInputElement).value).toBe("周报");
         expect(getByTestId("timeline-task-t1")).toBeTruthy();
+    });
+
+    it("places the export button between refresh and new task", () => {
+        const { getByTestId } = render(KanbanBoard, { props: baseProps([]) });
+        const refresh = getByTestId("refresh-button");
+        const exportButton = getByTestId("export-button");
+        const create = getByTestId("create-button");
+        expect(refresh.nextElementSibling).toBe(exportButton);
+        expect(exportButton.nextElementSibling).toBe(create);
+    });
+
+    it("calls onExport when clicked and disables it while loading", async () => {
+        const onExport = vi.fn();
+        const first = render(KanbanBoard, {
+            props: { ...baseProps([]), onExport }
+        });
+        await fireEvent.click(first.getByTestId("export-button"));
+        expect(onExport).toHaveBeenCalledTimes(1);
+        first.unmount();
+
+        const loading = render(KanbanBoard, {
+            props: { ...baseProps([]), loading: true, onExport }
+        });
+        expect(
+            (loading.getByTestId("export-button") as HTMLButtonElement).disabled
+        ).toBe(true);
     });
 });

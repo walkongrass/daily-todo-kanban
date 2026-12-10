@@ -1,4 +1,4 @@
-import { fireEvent, render } from "@testing-library/svelte";
+import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CreateTaskInput } from "@/model/taskActions";
 import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
@@ -63,6 +63,17 @@ describe("CreateTaskDialog", () => {
 
         expect(queryByTestId("title-input")).toBeNull();
         expect(queryByTestId("submit-button")).toBeNull();
+    });
+
+    it("focuses the title input whenever the dialog opens", async () => {
+        const { getByTestId, rerender } = render(CreateTaskDialog, {
+            props: baseProps({ open: false })
+        });
+
+        await rerender({ ...baseProps(), open: true });
+
+        const title = getByTestId("title-input");
+        await waitFor(() => expect(document.activeElement).toBe(title));
     });
 
     it("rejects an empty title without calling onSubmit", async () => {
