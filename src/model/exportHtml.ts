@@ -1,0 +1,193 @@
+import { t } from "@/i18n";
+import type { ExportDoc, ExportTaskView } from "@/model/export";
+import { encodeAssetPath, parseAssetDestination } from "@/model/exportAssets";
+
+/** Escapes text for HTML text nodes and attributes (`&` must go first). */
+export function escapeHtml(text: string): string {
+    return text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+const LINK_RE = /(!?)\[([^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)\s*\)/g;
+
+/**
+ * Renders one line of Markdown-ish text with a minimal whitelist: asset and
+ * http(s) links become anchors, an inline image becomes a link to its asset,
+ * everything else is escaped text. Only these schemes can ever become links.
+ */
+function renderInline(text: string): string {
+    let out = "";
+    let last = 0;
+    for (const match of text.matchAll(LINK_RE)) {
+        const index = match.index ?? 0;
+        out += escapeHtml(text.slice(last, index));
+        last = index + match[0].length;
+        const isImage = match[1] === "!";
+        const label = match[2];
+        const destination = match[3];
+        const parsed = parseAssetDestination(destination);
+        if (parsed !== null) {
+            const href = escapeHtml(encodeAssetPath(parsed.path));
+            const linkText = isImage ? label || parsed.path : label;
+            out += `<a href="${href}">${escapeHtml(linkText)}</a>`;
+            continue;
+        }
+        if (/^https?:\/\//i.test(destination)) {
+            out += `<a href="${escapeHtml(destination)}">${escapeHtml(label || destination)}</a>`;
+            continue;
+        }
+        out += escapeHtml(match[0]);
+    }
+    out += escapeHtml(text.slice(last));
+    return out;
+}
+
+const STANDALONE_IMAGE_RE = /^!\[([^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)\s*\)$/;
+const UNORDERED_ITEM_RE = /^[-*]\s+(.*)$/;
+const ORDERED_ITEM_RE = /^\d+\.\s+(.*)$/;
+
+/**
+ * Renders rich task text for the static page: standalone images become
+ * `<img>` (relative asset path, encoded then escaped), simple `-`/`*` lists
+ * become `<ul>`, numbered lists `<ol>`, other lines inline text joined by
+ * `<br>`. No raw HTML from the input is ever emitted.
+ */
+export function renderRichText(text: string): string {
+    const lines = text.replace(/\r\n/g, "\n").split("\n");
+    const blocks: string[] = [];
+    let i = 0;
+    while (i < lines.length) {
+        const line = lines[i];
+        const imageMatch = STANDALONE_IMAGE_RE.exec(line.trim());
+        if (imageMatch !== null) {
+            const parsed = parseAssetDestination(imageMatch[2]);
+            if (parsed !== null) {
+                blocks.push(
+                    `<img src="${escapeHtml(encodeAssetPath(parsed.path))}" alt="${escapeHtml(imageMatch[1])}">`
+                );
+                i += 1;
+                continue;
+            }
+        }
+        const unordered = UNORDERED_ITEM_RE.exec(line);
+        if (unordered !== null) {
+            const items: string[] = [];
+            while (i < lines.length) {
+                const match = UNORDERED_ITEM_RE.exec(lines[i]);
+                if (match === null) {
+                    break;
+                }
+                items.push(`<li>${renderInline(match[1])}</li>`);
+                i += 1;
+            }
+            blocks.push(`<ul>${items.join("")}</ul>`);
+            continue;
+        }
+        const ordered = ORDERED_ITEM_RE.exec(line);
+        if (ordered !== null) {
+            const items: string[] = [];
+            while (i < lines.length) {
+                const match = ORDERED_ITEM_RE.exec(lines[i]);
+                if (match === null) {
+                    break;
+                }
+                items.push(`<li>${renderInline(match[1])}</li>`);
+                i += 1;
+            }
+            blocks.push(`<ol>${items.join("")}</ol>`);
+            continue;
+        }
+        blocks.push(renderInline(line));
+        i += 1;
+    }
+    return blocks.join("<br>");
+}
+
+const STYLE = [
+    ":root{color-scheme:light dark}",
+    'body{margin:0;background:#f6f7f9;color:#1f2328;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.6}',
+    "main{max-width:860px;margin:0 auto;padding:24px 20px 48px}",
+    "h1{font-size:1.5rem;margin:0 0 8px}",
+    "h2{font-size:1.15rem;border-bottom:1px solid #d0d7de;padding-bottom:4px;margin:32px 0 8px}",
+    "article{background:#fff;border:1px solid #d0d7de;border-radius:8px;padding:14px 16px;margin:14px 0}",
+    "h3{font-size:1.02rem;margin:0 0 4px}",
+    "h4{font-size:.95rem;margin:12px 0 4px}",
+    ".meta{color:#59636e;font-size:.86rem;margin:4px 0}",
+    ".rich{margin:8px 0}",
+    ".rich img,.log img{max-width:100%;height:auto;border-radius:6px;margin:6px 0}",
+    ".log{margin:4px 0;padding-left:20px}",
+    ".log li{margin:6px 0}",
+    "a{color:#0969da}",
+    "@media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}article{background:#161b22;border-color:#30363d}h2{border-color:#30363d}.meta{color:#8d96a0}a{color:#4493f8}}"
+].join("");
+
+function pageLang(): string {
+    const lang = typeof navigator !== "undefined" ? navigator.language : "";
+    return lang.toLowerCase().startsWith("zh") ? "zh-CN" : "en";
+}
+
+function renderTaskArticle(view: ExportTaskView): string {
+    const title = view.task.status === "done"
+        ? `✓ ${escapeHtml(view.task.title)}`
+        : escapeHtml(view.task.title);
+    const parts = [
+        "<article>",
+        `<h3>${title}</h3>`,
+        `<p class="meta">${escapeHtml(view.meta)}</p>`
+    ];
+    if (view.description.trim() !== "") {
+        parts.push(`<div class="rich">${renderRichText(view.description)}</div>`);
+    }
+    if (view.logs.length > 0) {
+        parts.push(`<h4>${escapeHtml(t("exportLogsHeading", "进展："))}</h4>`);
+        parts.push('<ul class="log">');
+        for (const log of view.logs) {
+            const images = log.images
+                .map((image) => `<img src="${escapeHtml(encodeAssetPath(image))}" alt="">`)
+                .join("");
+            parts.push(`<li><div>${renderRichText(log.content)}</div>${images}</li>`);
+        }
+        parts.push("</ul>");
+    }
+    parts.push("</article>");
+    return parts.join("");
+}
+
+/**
+ * Builds the self-contained share page: static HTML, no scripts and no
+ * external resources. Every piece of task text is escaped or goes through
+ * the whitelist renderer; asset paths stay relative to the zip root.
+ */
+export function buildExportHtml(doc: ExportDoc): string {
+    const sections = doc.days
+        .map((day) => {
+            const articles = day.tasks.map((view) => renderTaskArticle(view)).join("");
+            return `<section><h2>${escapeHtml(day.date)}</h2>${articles}</section>`;
+        })
+        .join("");
+    const headerLines = [doc.exportedAtLine, doc.rangeLine, doc.summaryLine]
+        .map((line) => `<p class="meta">${escapeHtml(line)}</p>`)
+        .join("");
+    return [
+        "<!DOCTYPE html>",
+        `<html lang="${pageLang()}">`,
+        "<head>",
+        '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        `<title>${escapeHtml(doc.title)}</title>`,
+        `<style>${STYLE}</style>`,
+        "</head>",
+        "<body>",
+        "<main>",
+        `<h1>${escapeHtml(doc.title)}</h1>`,
+        headerLines,
+        sections,
+        "</main>",
+        "</body>",
+        "</html>"
+    ].join("");
+}
