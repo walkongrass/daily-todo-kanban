@@ -1,4 +1,5 @@
 import { fireEvent, render } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import KanbanBoard from "@/ui/KanbanBoard.svelte";
 import { setMessages } from "@/i18n";
@@ -46,7 +47,9 @@ setMessages({
     timelineIndex: "时间索引",
     timelineYear: "{year}年",
     timelineCloseDay: "关闭任务展开层",
-    timelineOpenDay: "展开 {date} 的 {count} 项任务"
+    timelineOpenDay: "展开 {date} 的 {count} 项任务",
+    moveNotice: "已把「{title}」移入「{column} · {month}」",
+    undo: "撤销"
 }, "zh-CN");
 
 interface BoardProps {
@@ -726,7 +729,7 @@ describe("KanbanBoard", () => {
         expect(getByTestId("column-done").textContent).toContain("1");
     });
 
-    it("expands the target month when a task is dropped into a grouped column", async () => {
+    it("keeps the target month collapsed when a task is dropped into a grouped column", async () => {
         const onStatusChange = vi.fn();
         const existing = task("existing", "done", "已有完成", { start: "2026-12-02" });
         const moving = task("moving", "todo", "移动任务", { start: "2026-11-20" });
@@ -745,7 +748,69 @@ describe("KanbanBoard", () => {
         });
         expect(
             getByTestId("month-header-done-2026-11").getAttribute("aria-expanded")
+        ).toBe("false");
+        expect(
+            getByTestId("month-cards-done-2026-11").getAttribute("aria-hidden")
         ).toBe("true");
+    });
+
+    it("shows a move notice with undo after dropping into a grouped column", async () => {
+        const onStatusChange = vi.fn();
+        const onUndoStatusChange = vi.fn();
+        const moving = task("moving", "todo", "移动任务", { start: "2026-11-20" });
+        const { getByTestId, queryByTestId, rerender } = render(KanbanBoard, {
+            props: {
+                ...baseProps([moving]),
+                onStatusChange,
+                onUndoStatusChange
+            }
+        });
+
+        await fireEvent.dragStart(getByTestId("task-moving"));
+        await fireEvent.drop(getByTestId("column-done"));
+
+        const notice = getByTestId("move-notice");
+        expect(notice.textContent).toContain("移动任务");
+        expect(notice.textContent).toContain("已完成");
+        expect(notice.textContent).toContain("2026年11月");
+
+        await rerender({
+            ...baseProps([{ ...moving, status: "done", marker: "x" }]),
+            onStatusChange,
+            onUndoStatusChange
+        });
+        expect(
+            getByTestId("column-done")
+                .querySelector(".kanban-column-count")
+                ?.classList.contains("is-flashing")
+        ).toBe(true);
+        expect(
+            getByTestId("month-done-2026-11")
+                .querySelector(".task-month-count")
+                ?.classList.contains("is-flashing")
+        ).toBe(true);
+
+        await fireEvent.click(getByTestId("undo-move"));
+        expect(onUndoStatusChange).toHaveBeenCalledWith(
+            "moving",
+            "todo",
+            "2026-11-20",
+            ""
+        );
+        expect(queryByTestId("move-notice")).toBeNull();
+    });
+
+    it("dismisses the move notice after 8 seconds", async () => {
+        const onStatusChange = vi.fn();
+        const { getByTestId, queryByTestId } = render(KanbanBoard, {
+            props: { ...baseProps([task("moving", "todo", "移动任务")]), onStatusChange }
+        });
+        await fireEvent.dragStart(getByTestId("task-moving"));
+        await fireEvent.drop(getByTestId("column-done"));
+        expect(getByTestId("move-notice")).toBeTruthy();
+        vi.advanceTimersByTime(8000);
+        await tick();
+        expect(queryByTestId("move-notice")).toBeNull();
     });
 
     it("switches from the board to the timeline and back", async () => {

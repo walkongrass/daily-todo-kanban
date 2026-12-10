@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onDestroy } from "svelte";
-    import { formatMonthLabel, formatPriorityLabel, t } from "@/i18n";
+    import { formatMonthLabel, formatPriorityLabel, t, tf } from "@/i18n";
     import { compareDates } from "@/model/dates";
     import { settingsStore } from "@/model/settings";
     import { filterTasks, groupTasksByMonth, sortTasks } from "@/model/tasks";
@@ -20,6 +20,7 @@
         onCloseDetail,
         onOpenSource,
         onStatusChange,
+        onUndoStatusChange,
         onRefresh,
         onExport,
         onOpenSettings
@@ -35,6 +36,13 @@
         onCloseDetail(): void;
         onOpenSource(taskId: string): void;
         onStatusChange(taskId: string, status: TaskStatus): void;
+        /** Restores the previous status and dates after an archive drag. */
+        onUndoStatusChange?(
+            taskId: string,
+            previousStatus: TaskStatus,
+            previousStart: string,
+            previousEnd: string
+        ): void;
         onRefresh(): void;
         onExport(): void;
         onOpenSettings(): void;
@@ -80,8 +88,8 @@
     }
 
     function isMonthExpanded(status: TaskStatus, month: string): boolean {
-        // Every month starts collapsed; only an explicit expand or a drop into
-        // the column opens one for this session.
+        // Every month starts collapsed; only an explicit click on the month
+        // header opens one for this session. Dropping a task never expands.
         return expandedMonths[monthStateKey(status, month)] ?? false;
     }
 
@@ -89,11 +97,82 @@
         expandedMonths[monthStateKey(status, month)] = !expanded;
     }
 
-    function expandMonthFor(status: TaskStatus, start: string): void {
-        if (GROUPED_STATUSES.has(status)) {
-            expandedMonths[monthStateKey(status, start.slice(0, 7))] = true;
+    // Light feedback after archiving by drag: counts flash for ~0.9s and a
+    // status line offers an 8-second undo. The notice is view state only.
+    const FLASH_MS = 900;
+    const UNDO_MS = 8000;
+
+    interface LastMove {
+        taskId: string;
+        title: string;
+        from: TaskStatus;
+        to: TaskStatus;
+        start: string;
+        end: string;
+        month: string;
+        expanded: Record<string, boolean>;
+    }
+
+    let lastMove = $state<LastMove | null>(null);
+    let flashKeys = $state<string[]>([]);
+    let flashTimer: ReturnType<typeof setTimeout> | null = null;
+    let undoTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function flashCounts(keys: string[]): void {
+        flashKeys = keys;
+        if (flashTimer !== null) {
+            clearTimeout(flashTimer);
+        }
+        flashTimer = setTimeout(() => {
+            flashKeys = [];
+            flashTimer = null;
+        }, FLASH_MS);
+    }
+
+    function clearMoveNotice(): void {
+        lastMove = null;
+        if (undoTimer !== null) {
+            clearTimeout(undoTimer);
+            undoTimer = null;
         }
     }
+
+    /**
+     * Resolves the task to undo. A future-dated completion physically moves
+     * the block and may rebuild it under a new id, so fall back to the title
+     * when the original id is gone.
+     */
+    function undoTaskId(move: LastMove): string | null {
+        if (tasks.some((task) => task.id === move.taskId)) {
+            return move.taskId;
+        }
+        const matches = tasks.filter(
+            (task) => task.title === move.title && task.status === move.to
+        );
+        return matches.length === 1 ? matches[0].id : null;
+    }
+
+    function undoMove(): void {
+        const move = lastMove;
+        if (move === null) {
+            return;
+        }
+        expandedMonths = move.expanded;
+        const taskId = undoTaskId(move);
+        clearMoveNotice();
+        if (taskId !== null) {
+            onUndoStatusChange?.(taskId, move.from, move.start, move.end);
+        }
+    }
+
+    onDestroy(() => {
+        if (flashTimer !== null) {
+            clearTimeout(flashTimer);
+        }
+        if (undoTimer !== null) {
+            clearTimeout(undoTimer);
+        }
+    });
 
     function handleScopeChange(event: Event): void {
         const value = (event.currentTarget as HTMLSelectElement).value;
@@ -223,14 +302,38 @@
         if (draggedTask === undefined || draggedTask.status === status) {
             return;
         }
-        // Completing a future-dated task moves its start to today; mirror that
-        // date rule so the month group that will receive the card is open.
-        const nextStart =
-            status === "done" && compareDates(draggedTask.start, filter.today) > 0
-                ? filter.today
-                : draggedTask.start;
-        expandMonthFor(status, nextStart);
+        // Archiving (done/cancelled) keeps month groups exactly as they are:
+        // the date rule lives in setTaskStatus, the view only updates counts.
+        const previousExpanded = { ...expandedMonths };
         onStatusChange(taskId, status);
+
+        if (GROUPED_STATUSES.has(status)) {
+            // Mirror the date rule to know which month group receives the card
+            // (the view never expands it).
+            const targetStart =
+                status === "done" && compareDates(draggedTask.start, filter.today) > 0
+                    ? filter.today
+                    : draggedTask.start;
+            const month = targetStart.slice(0, 7);
+            lastMove = {
+                taskId,
+                title: draggedTask.title,
+                from: draggedTask.status,
+                to: status,
+                start: draggedTask.start,
+                end: draggedTask.end,
+                month,
+                expanded: previousExpanded
+            };
+            flashCounts([status, `${status}:${month}`]);
+            if (undoTimer !== null) {
+                clearTimeout(undoTimer);
+            }
+            undoTimer = setTimeout(() => {
+                lastMove = null;
+                undoTimer = null;
+            }, UNDO_MS);
+        }
     }
 
     function handleDragEnd(): void {
@@ -397,7 +500,10 @@
             >
                 <header class="kanban-column-header">
                     <span class="kanban-column-title">{column.label}</span>
-                    <span class="kanban-column-count">{column.tasks.length}</span>
+                    <span
+                        class="kanban-column-count"
+                        class:is-flashing={flashKeys.includes(column.status)}
+                    >{column.tasks.length}</span>
                 </header>
                 {#if column.grouped}
                     <div class="kanban-column-body kanban-column-body-monthly">
@@ -445,7 +551,12 @@
                                             {t("monthCurrent")}
                                         </span>
                                     {/if}
-                                    <span class="task-month-count">{group.tasks.length}</span>
+                                    <span
+                                        class="task-month-count"
+                                        class:is-flashing={flashKeys.includes(
+                                            `${column.status}:${group.month}`
+                                        )}
+                                    >{group.tasks.length}</span>
                                 </button>
                                 <div
                                     class="task-month-cards"
@@ -480,6 +591,24 @@
         </div>
     {:else}
         <TimelineView tasks={visibleTasks} {filter} onOpenDetail={onOpenDetail} />
+    {/if}
+
+    {#if lastMove !== null}
+        <div class="kanban-move-notice" role="status" data-testid="move-notice">
+            <span class="kanban-move-text">
+                {tf("moveNotice", {
+                    title: lastMove.title,
+                    column: t(lastMove.to === "done" ? "columnDone" : "columnCancelled"),
+                    month: formatMonthLabel(lastMove.month)
+                })}
+            </span>
+            <button
+                type="button"
+                class="kanban-move-undo"
+                data-testid="undo-move"
+                onclick={undoMove}
+            >{t("undo")}</button>
+        </div>
     {/if}
 </div>
 

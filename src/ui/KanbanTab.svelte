@@ -279,6 +279,44 @@
         await applyStatusChange(task, status, notebook);
     }
 
+    /**
+     * Undo for the archive-drag notice: restore the original dates first (a
+     * future-dated completion moved the block to today), then the status.
+     */
+    async function handleUndoStatusChange(
+        taskId: string,
+        previousStatus: TaskStatus,
+        previousStart: string,
+        previousEnd: string
+    ): Promise<void> {
+        const notebook = settings.dailyNoteNotebook;
+        const task = board.tasks.find((item) => item.id === taskId);
+        if (!task || !notebook) {
+            return;
+        }
+        try {
+            let current = task;
+            if (task.start !== previousStart || task.end !== previousEnd) {
+                current = await setTaskDates(task, previousStart, previousEnd, notebook);
+                if (current.id !== task.id) {
+                    removeTask(task.id, notebook);
+                    if (selectedTaskId === task.id) {
+                        repointDetail(current.id);
+                    }
+                }
+                applyTask(current, notebook);
+            }
+            await applyStatusChange(current, previousStatus, notebook);
+        } catch (err) {
+            showMessage(
+                `${t("statusChangeFailed", "更新任务状态失败")}: ${String(err)}`,
+                5000,
+                "error"
+            );
+            void refreshTasks(notebook);
+        }
+    }
+
     function handleCancel(): void {
         dialogOpen = false;
     }
@@ -588,6 +626,8 @@
     onCloseDetail={closeDetail}
     onOpenSource={openSource}
     onStatusChange={handleStatusChange}
+    onUndoStatusChange={(taskId, status, start, end) =>
+        void handleUndoStatusChange(taskId, status, start, end)}
     onRefresh={handleRefresh}
     onExport={handleExportOpen}
     onOpenSettings={onOpenSettings}

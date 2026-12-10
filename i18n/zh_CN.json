@@ -19,6 +19,8 @@
   "columnDoing": "进行中",
   "columnDone": "已完成",
   "columnCancelled": "已取消",
+  "moveNotice": "已把「{title}」移入「{column} · {month}」",
+  "undo": "撤销",
   "monthCurrent": "本月",
   "noTasks": "暂无任务",
   "notebookNotConfigured": "请先选择并配置日记笔记本",

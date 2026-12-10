@@ -503,3 +503,46 @@
     font-size: 13px;
     resize: vertical;
 }
+
+// Archiving by drag: count flash + 8s undo notice (v1.3.2)
+@keyframes kanban-count-flash {
+    0% {
+        transform: scale(1);
+    }
+    35% {
+        transform: scale(1.35);
+        color: var(--b3-theme-primary, #3b82f6);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+
+.kanban-column-count.is-flashing,
+.task-month-count.is-flashing {
+    display: inline-block;
+    animation: kanban-count-flash 0.9s ease;
+}
+
+.kanban-move-notice {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin: 8px 12px 12px;
+    padding: 8px 16px;
+    border-radius: 6px;
+    background: var(--b3-theme-surface, #fff);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    font-size: 13px;
+    color: var(--b3-theme-on-surface, #333);
+}
+
+.kanban-move-undo {
+    border: none;
+    background: none;
+    padding: 2px 6px;
+    color: var(--b3-theme-primary, #3b82f6);
+    font-size: 13px;
+    cursor: pointer;
+}

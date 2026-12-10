@@ -19,6 +19,8 @@
   "columnDoing": "In progress",
   "columnDone": "Done",
   "columnCancelled": "Cancelled",
+  "moveNotice": "Moved \"{title}\" to \"{column} · {month}\"",
+  "undo": "Undo",
   "monthCurrent": "This month",
   "noTasks": "No tasks",
   "notebookNotConfigured": "Please select and configure a daily note notebook first",
