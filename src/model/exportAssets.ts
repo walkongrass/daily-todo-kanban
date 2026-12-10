@@ -59,26 +59,42 @@ export function encodeAssetPath(path: string): string {
         .join("/");
 }
 
-/** Removes fenced code blocks and inline code spans before link scanning. */
+const FENCE_OPEN_RE = /^(`{3,}|~{3,})/;
+
+function fenceOpenMarker(line: string): string | null {
+    const match = FENCE_OPEN_RE.exec(line.trimStart());
+    return match === null ? null : match[1];
+}
+
+/** A closing fence needs the same character, at least the opener's length, and nothing else. */
+function closesFence(line: string, marker: string): boolean {
+    const match = /^(`{3,}|~{3,})\s*$/.exec(line.trimStart());
+    return (
+        match !== null &&
+        match[1][0] === marker[0] &&
+        match[1].length >= marker.length
+    );
+}
+
+/**
+ * Removes fenced code blocks and inline code spans before link scanning.
+ * Fence-aware: a four-backtick fence may quote a three-backtick one, an info
+ * string (` ```js `) is part of the opener, and only a bare marker line of the
+ * same character and length closes. An unclosed fence runs to the end.
+ */
 function stripCode(text: string): string {
     const kept: string[] = [];
     let fence: string | null = null;
     for (const line of text.split("\n")) {
-        const trimmed = line.trimStart();
-        let marker: string | null = null;
-        if (trimmed.startsWith("```")) {
-            marker = "```";
-        } else if (trimmed.startsWith("~~~")) {
-            marker = "~~~";
-        }
         if (fence !== null) {
-            if (marker === fence) {
+            if (closesFence(line, fence)) {
                 fence = null;
             }
             continue;
         }
-        if (marker !== null) {
-            fence = marker;
+        const opener = fenceOpenMarker(line);
+        if (opener !== null) {
+            fence = opener;
             continue;
         }
         kept.push(line);

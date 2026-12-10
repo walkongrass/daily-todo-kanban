@@ -150,8 +150,18 @@
         exportLogsByTask = null;
     }
 
-    /** Loads logs once per dialog session, then builds the pack plan. */
-    async function exportPackPlanFor(options: ExportOptions): Promise<ExportPackPlan> {
+    /**
+     * Builds the pack plan. The dialog previews with a cached log read; a
+     * submit passes `refreshLogs` so the zip reflects updates added while the
+     * dialog was open (the SQL index lags writes, and the cache could be stale).
+     */
+    async function exportPackPlanFor(
+        options: ExportOptions,
+        refreshLogs = false
+    ): Promise<ExportPackPlan> {
+        if (refreshLogs) {
+            exportLogsByTask = null;
+        }
         if (exportLogsByTask === null) {
             exportLogsByTask = await loadLogsForTasks(
                 board.tasks.map((task) => task.id)
@@ -213,7 +223,11 @@
         }
         exporting = true;
         try {
-            const plan = await exportPackPlanFor(options);
+            // Submit re-reads logs so a just-added update is never dropped.
+            const plan = await exportPackPlanFor(options, true);
+            if (signal.aborted) {
+                throw new DOMException("Export cancelled", "AbortError");
+            }
             const base = exportBaseName(options.range, filter.today);
             if (plan.refs.length === 0) {
                 const fileName = `${base}.md`;

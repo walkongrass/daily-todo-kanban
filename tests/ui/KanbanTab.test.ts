@@ -5,7 +5,7 @@ import { tick } from "svelte";
 import { todayStr } from "@/model/dates";
 import type { LogEntry } from "@/model/logs";
 import type { Task } from "@/model/tasks";
-import { openTab, showMessage } from "siyuan";
+import { confirm, openTab, showMessage } from "siyuan";
 import type { App } from "siyuan";
 
 // The kernel-facing modules are mocked; the container wiring (store updates,
@@ -899,6 +899,134 @@ describe("KanbanTab", () => {
             expect(showMessage).toHaveBeenCalledWith("已取消导出", 4000)
         );
         expect(getByTestId("export-dialog")).toBeTruthy();
+    });
+
+    it("reloads logs at submit so an update added while the dialog is open is exported", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([task({ title: "写周报" })]);
+        vi.mocked(loadLogsForTasks)
+            .mockResolvedValueOnce(new Map())
+            .mockResolvedValueOnce(new Map<string, LogEntry[]>([
+                ["t1", [log("l1", "刚加的进展")]]
+            ]));
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("export-button"));
+        await waitFor(() => expect(getByTestId("export-dialog")).toBeTruthy());
+        await waitFor(() =>
+            expect((getByTestId("export-confirm-button") as HTMLButtonElement).disabled).toBe(false)
+        );
+        await fireEvent.click(getByTestId("export-confirm-button"));
+
+        await waitFor(() => expect(saveTextFile).toHaveBeenCalledTimes(1));
+        const [, markdown] = vi.mocked(saveTextFile).mock.calls[0];
+        expect(markdown).toContain("刚加的进展");
+        expect(loadLogsForTasks).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks before packaging a known 100MB+ export and continues when accepted", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([
+            task({ title: "大包", description: "![](assets/big.bin)" })
+        ]);
+        vi.mocked(probeAsset).mockResolvedValue({ status: "ok", size: 200 * 1024 * 1024 });
+        vi.mocked(fetchAssetBytes).mockResolvedValue(new Uint8Array([1]));
+        vi.mocked(saveBlobFile).mockResolvedValue("saved");
+        vi.mocked(confirm).mockImplementation(
+            ((_title: string, _text: string, ok?: () => void) => ok?.()) as any
+        );
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("export-button"));
+        await waitFor(() => expect(getByTestId("export-dialog")).toBeTruthy());
+        await waitFor(() =>
+            expect((getByTestId("export-confirm-button") as HTMLButtonElement).disabled).toBe(false)
+        );
+        await fireEvent.click(getByTestId("export-confirm-button"));
+
+        await waitFor(() =>
+            expect(confirm).toHaveBeenCalledWith(
+                "导出大文件",
+                expect.stringContaining("200.0 MB"),
+                expect.any(Function),
+                expect.any(Function)
+            )
+        );
+        await waitFor(() => expect(saveBlobFile).toHaveBeenCalledTimes(1));
+    });
+
+    it("does not package a 100MB+ export when the confirmation is declined", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([
+            task({ title: "大包", description: "![](assets/big.bin)" })
+        ]);
+        vi.mocked(probeAsset).mockResolvedValue({ status: "ok", size: 200 * 1024 * 1024 });
+        vi.mocked(saveBlobFile).mockResolvedValue("saved");
+        vi.mocked(confirm).mockImplementation(
+            ((_title: string, _text: string, _ok?: () => void, cancel?: () => void) => cancel?.()) as any
+        );
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("export-button"));
+        await waitFor(() => expect(getByTestId("export-dialog")).toBeTruthy());
+        await waitFor(() =>
+            expect((getByTestId("export-confirm-button") as HTMLButtonElement).disabled).toBe(false)
+        );
+        await fireEvent.click(getByTestId("export-confirm-button"));
+
+        await waitFor(() => expect(confirm).toHaveBeenCalled());
+        await waitFor(() =>
+            expect((getByTestId("export-confirm-button") as HTMLButtonElement).disabled).toBe(false)
+        );
+        expect(saveBlobFile).not.toHaveBeenCalled();
+        expect(getByTestId("export-dialog")).toBeTruthy();
+    });
+
+    it("does not prompt for the large-pack confirmation when sizes are unknown", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([
+            task({ title: "未知大小", description: "![](assets/odd.bin)" })
+        ]);
+        vi.mocked(probeAsset).mockResolvedValue({ status: "unknown" });
+        vi.mocked(fetchAssetBytes).mockResolvedValue(new Uint8Array([1]));
+        vi.mocked(saveBlobFile).mockResolvedValue("saved");
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("export-button"));
+        await waitFor(() => expect(getByTestId("export-dialog")).toBeTruthy());
+        await waitFor(() =>
+            expect((getByTestId("export-confirm-button") as HTMLButtonElement).disabled).toBe(false)
+        );
+        await fireEvent.click(getByTestId("export-confirm-button"));
+
+        await waitFor(() => expect(saveBlobFile).toHaveBeenCalledTimes(1));
+        expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it("does not save when cancelled while the submit log reload is in flight", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([task({ title: "写周报" })]);
+        let resolveReload: (value: Map<string, LogEntry[]>) => void = () => {};
+        vi.mocked(loadLogsForTasks)
+            .mockResolvedValueOnce(new Map())
+            .mockImplementationOnce(
+                () =>
+                    new Promise<Map<string, LogEntry[]>>((resolve) => {
+                        resolveReload = resolve;
+                    })
+            );
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("export-button"));
+        await waitFor(() => expect(getByTestId("export-dialog")).toBeTruthy());
+        await waitFor(() =>
+            expect((getByTestId("export-confirm-button") as HTMLButtonElement).disabled).toBe(false)
+        );
+        await fireEvent.click(getByTestId("export-confirm-button"));
+        await waitFor(() => expect(loadLogsForTasks).toHaveBeenCalledTimes(2));
+
+        await fireEvent.click(getByTestId("export-cancel-button"));
+        resolveReload(new Map());
+
+        await waitFor(() =>
+            expect(showMessage).toHaveBeenCalledWith("已取消导出", 4000)
+        );
+        expect(saveTextFile).not.toHaveBeenCalled();
     });
 
     it("keeps the dialog open when saving fails", async () => {

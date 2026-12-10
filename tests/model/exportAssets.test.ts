@@ -35,6 +35,37 @@ describe("extractAssetRefs", () => {
         ].join("\n");
         expect(extractAssetRefs(md)).toEqual(["assets/a.png", "assets/报表.pdf"]);
     });
+
+    it("ignores references inside nested and mismatched fences", () => {
+        const md = [
+            "````",
+            "```",
+            "![](assets/ghost-a.png)",
+            "```",
+            "````",
+            "```js",
+            "![](assets/ghost-b.png)",
+            "```",
+            "![](assets/real.png)"
+        ].join("\n");
+        expect(extractAssetRefs(md)).toEqual(["assets/real.png"]);
+    });
+
+    it("does not close a fence on a longer line with trailing text", () => {
+        const md = [
+            "```",
+            "```js",
+            "![](assets/ghost.png)",
+            "```",
+            "![](assets/real.png)"
+        ].join("\n");
+        expect(extractAssetRefs(md)).toEqual(["assets/real.png"]);
+    });
+
+    it("ignores an unclosed fence through the end of the text", () => {
+        const md = ["![ok](assets/ok.png)", "```", "![](assets/ghost.png)"].join("\n");
+        expect(extractAssetRefs(md)).toEqual(["assets/ok.png"]);
+    });
 });
 
 describe("collectDocAssetHits / diffAssetRefs", () => {
