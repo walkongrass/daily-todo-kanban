@@ -165,6 +165,7 @@
   "reminderScheduled": "将在 {time} 提醒你",
   "reminderSent": "已提醒",
   "reminderClosed": "已完成，提醒已关闭",
+  "setEndDate": "设置结束日期",
   "settingsReminderGroup": "提醒",
   "settingsReminderEnabled": "到期提醒",
   "settingsReminderEnabledDesc": "到达设置的提醒时间时通知你（依赖 SiYuan 保持运行）",

@@ -1429,3 +1429,31 @@ describe("markTaskRemindSent", () => {
         await markTaskRemindSent("t1");
     });
 });
+
+describe("createTask with reminder", () => {
+    it("writes the reminder attribute and returns it on the task", async () => {
+        const attrsBodies: any[] = [];
+        fakeKernel(
+            createTaskRoutes({
+                onTaskAttrs: (body) => {
+                    attrsBodies.push(body);
+                    return ok(null);
+                }
+            })
+        );
+
+        const task = await createTask(
+            "nb",
+            { ...BASE_INPUT, end: "2026-12-09", remind: "2026-12-09 09:00" },
+            NOW
+        );
+
+        expect(attrsBodies).toContainEqual({
+            id: "t1",
+            attrs: expect.objectContaining({
+                "custom-todo-remind": "2026-12-09 09:00"
+            })
+        });
+        expect(task.remind).toBe("2026-12-09 09:00");
+    });
+});

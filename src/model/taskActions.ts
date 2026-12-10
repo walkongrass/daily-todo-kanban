@@ -31,6 +31,8 @@ export interface CreateTaskInput {
     end: DateStr | "";
     priority: Priority;
     description?: string;
+    /** Optional one-shot reminder stamp `YYYY-MM-DD HH:mm`. */
+    remind?: string;
 }
 
 export interface AdoptTaskInput {
@@ -123,7 +125,7 @@ export async function createTask(
         throw new Error("task list item not found");
     }
 
-    await setBlockAttrs(item.id, {
+    const attrs: Record<string, string | null> = {
         "custom-todo": "1",
         "custom-todo-start": input.start,
         "custom-todo-end": input.end || null,
@@ -131,7 +133,11 @@ export async function createTask(
         "custom-todo-priority": input.priority,
         "custom-todo-created": nowStamp(now),
         "custom-todo-progress": "0"
-    });
+    };
+    if (input.remind && input.remind !== "") {
+        attrs["custom-todo-remind"] = input.remind;
+    }
+    await setBlockAttrs(item.id, attrs);
 
     if (description !== "") {
         // The kernel parses markdown into blocks: line-leading block markers
@@ -140,7 +146,7 @@ export async function createTask(
         await setBlockAttrs(descId, { "custom-todo-desc": "1" });
     }
 
-    return {
+    const task: Task = {
         id: item.id,
         title,
         start: input.start,
@@ -155,6 +161,10 @@ export async function createTask(
         progress: 0,
         description
     };
+    if (input.remind && input.remind !== "") {
+        task.remind = input.remind;
+    }
+    return task;
 }
 
 /**

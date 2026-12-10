@@ -165,6 +165,7 @@
   "reminderScheduled": "Will remind you at {time}",
   "reminderSent": "Reminded",
   "reminderClosed": "Finished — reminders are off",
+  "setEndDate": "Set end date",
   "settingsReminderGroup": "Reminders",
   "settingsReminderEnabled": "Due reminders",
   "settingsReminderEnabledDesc": "Notify you when a reminder is due (SiYuan must be running)",

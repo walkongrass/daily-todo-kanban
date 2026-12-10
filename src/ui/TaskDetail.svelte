@@ -54,6 +54,7 @@
     let progress = $state(untrack(() => task.progress));
     let remind = $state(untrack(() => task.remind ?? ""));
     let customRemindMode = $state(false);
+    let endInput = $state<HTMLInputElement | undefined>(undefined);
     let logText = $state("");
     let showAllLogs = $state(false);
     let sortOrder = $state<"desc" | "asc">("desc");
@@ -171,6 +172,11 @@
             return remind.replace(" ", "T").slice(0, 16);
         }
         return dueStamp === "" ? "" : dueStamp.replace(" ", "T");
+    }
+
+    /** Discoverability: jump straight to the end-date field when disabled. */
+    function focusEndDate(): void {
+        endInput?.focus();
     }
     const statuses: ReadonlyArray<{ value: TaskStatus; labelKey: string }> = [
         { value: "todo", labelKey: "columnTodo" },
@@ -346,6 +352,7 @@
                 data-testid="detail-end"
                 type="date"
                 value={end}
+                bind:this={endInput}
                 onchange={handleEndChange}
             />
         </label>
@@ -418,6 +425,12 @@
     {:else if end === ""}
         <div class="task-detail-remind-hint" data-testid="detail-remind-hint">
             {t("reminderNoEnd")}
+            <button
+                type="button"
+                class="task-detail-remind-shortcut"
+                data-testid="detail-remind-set-end"
+                onclick={focusEndDate}
+            >{t("setEndDate", "设置结束日期")}</button>
         </div>
     {:else if remind !== ""}
         <div class="task-detail-remind-hint" data-testid="detail-remind-hint">

@@ -162,3 +162,47 @@ describe("CreateTaskDialog", () => {
         expect(onCancel).toHaveBeenCalledTimes(1);
     });
 });
+
+describe("CreateTaskDialog reminder", () => {
+    it("disables the reminder until an end date is set", () => {
+        const { getByTestId } = render(CreateTaskDialog, { props: baseProps() });
+        expect((getByTestId("create-remind") as HTMLSelectElement).disabled).toBe(true);
+        expect(getByTestId("create-remind-hint").textContent).toContain(
+            "先设置结束日期"
+        );
+    });
+
+    it("submits the chosen 09:00 reminder with the task", async () => {
+        const onSubmit = vi.fn();
+        const { getByTestId } = render(CreateTaskDialog, { props: baseProps({ onSubmit }) });
+
+        await fireEvent.input(getByTestId("title-input"), { target: { value: "写周报" } });
+        await fireEvent.input(getByTestId("end-input"), { target: { value: "2026-12-09" } });
+        await fireEvent.change(getByTestId("create-remind"), {
+            target: { value: "due" }
+        });
+        await fireEvent.click(getByTestId("submit-button"));
+
+        expect(onSubmit).toHaveBeenCalledWith({
+            title: "写周报",
+            start: "2026-12-07",
+            end: "2026-12-09",
+            priority: "2",
+            description: "",
+            remind: "2026-12-09 09:00"
+        });
+    });
+});
+
+describe("CreateTaskDialog reminder shortcut", () => {
+    it("focuses the end date input from the disabled-reminder shortcut", async () => {
+        const { getByTestId } = render(CreateTaskDialog, { props: baseProps() });
+        // The dialog focuses the title once it opens; wait for that first so
+        // the shortcut's focus is not overwritten by it.
+        await waitFor(() =>
+            expect(document.activeElement).toBe(getByTestId("title-input"))
+        );
+        await fireEvent.click(getByTestId("create-remind-set-end"));
+        expect(document.activeElement).toBe(getByTestId("end-input"));
+    });
+});

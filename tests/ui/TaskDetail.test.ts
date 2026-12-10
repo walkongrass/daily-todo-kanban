@@ -781,3 +781,45 @@ describe("progress ordering", () => {
         ]);
     });
 });
+
+describe("TaskDetail reminder editing", () => {
+    it("changes an existing preset reminder to another preset", async () => {
+        const onChangeRemind = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ end: "2026-12-08", remind: "2026-12-08 09:00" }),
+                onChangeRemind
+            })
+        });
+        const select = getByTestId("detail-remind") as HTMLSelectElement;
+        expect(select.value).toBe("due");
+        await fireEvent.change(select, { target: { value: "dayBefore" } });
+        expect(onChangeRemind).toHaveBeenCalledWith("2026-12-07 09:00");
+    });
+
+    it("edits a custom reminder time through the datetime input", async () => {
+        const onChangeRemind = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ end: "2026-12-08", remind: "2026-12-08 10:30" }),
+                onChangeRemind
+            })
+        });
+        const select = getByTestId("detail-remind") as HTMLSelectElement;
+        expect(select.value).toBe("custom");
+        const input = getByTestId("detail-remind-custom") as HTMLInputElement;
+        expect(input.value).toBe("2026-12-08T10:30");
+        await fireEvent.change(input, { target: { value: "2026-12-08T11:45" } });
+        expect(onChangeRemind).toHaveBeenCalledWith("2026-12-08 11:45");
+    });
+});
+
+describe("TaskDetail reminder discoverability", () => {
+    it("focuses the end date input from the disabled-reminder shortcut", async () => {
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({ task: task({ end: "" }) })
+        });
+        await fireEvent.click(getByTestId("detail-remind-set-end"));
+        expect(document.activeElement).toBe(getByTestId("detail-end"));
+    });
+});
