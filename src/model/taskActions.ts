@@ -279,6 +279,18 @@ export async function markTaskRemindSent(taskId: string): Promise<void> {
 }
 
 /**
+ * Marks the current reminder stamp as seen. Storing the stamp (rather than a
+ * boolean) lets a later reminder time show again; clearing the reminder keeps
+ * the stamp harmlessly.
+ */
+export async function setTaskRemindAck(taskId: string, remind: string): Promise<void> {
+    if (remind === "") {
+        return;
+    }
+    await setBlockAttrs(taskId, { "custom-todo-remind-ack": remind });
+}
+
+/**
  * Writes the four-state status and applies the "actual occurrence" date rules:
  * completing ends the task today, and starting or completing a task planned
  * for the future first moves it to today's daily note. `setTaskDates` may

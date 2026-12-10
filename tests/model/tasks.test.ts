@@ -393,4 +393,38 @@ describe("normalizeTask reminders", () => {
         expect(r.task.remindSent).toBeUndefined();
         expect(r.attrWrites["custom-todo-remind-sent"]).toBeNull();
     });
+
+    it("parses the reminder acknowledgment stamp", () => {
+        const r = normalizeTask({
+            block,
+            attrs: {
+                ...attrs,
+                "custom-todo-remind": "2026-12-09 09:00",
+                "custom-todo-remind-ack": "2026-12-09 09:00"
+            },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.remindAck).toBe("2026-12-09 09:00");
+        expect(r.attrWrites["custom-todo-remind-ack"]).toBeUndefined();
+    });
+
+    it("keeps an acknowledgment stamp after the reminder is cleared", () => {
+        const r = normalizeTask({
+            block,
+            attrs: { ...attrs, "custom-todo-remind-ack": "2026-12-09 09:00" },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.remindAck).toBe("2026-12-09 09:00");
+        expect(r.task.remind).toBeUndefined();
+    });
+
+    it("clears an invalid acknowledgment stamp", () => {
+        const r = normalizeTask({
+            block,
+            attrs: { ...attrs, "custom-todo-remind-ack": "yesterday" },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.remindAck).toBeUndefined();
+        expect(r.attrWrites["custom-todo-remind-ack"]).toBeNull();
+    });
 });

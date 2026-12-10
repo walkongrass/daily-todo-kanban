@@ -28,11 +28,14 @@
         setTaskPriority,
         setTaskProgress,
         setTaskRemind,
+        setTaskRemindAck,
         setTaskStatus,
         updateTaskTitle
     } from "@/model/taskActions";
     import type { CreateTaskInput } from "@/model/taskActions";
+    import { reminderUnseen } from "@/model/reminders";
     import type { Priority, Task, TaskFilter, TaskStatus } from "@/model/tasks";
+    import { nowStore } from "@/stores/nowStore";
     import {
         applyTask,
         refreshTasks,
@@ -421,13 +424,40 @@
     }
 
     function handleOpenDetail(taskId: string): void {
-        if (!board.tasks.some((task) => task.id === taskId)) {
+        const task = board.tasks.find((item) => item.id === taskId);
+        if (!task) {
             return;
         }
         selectedTaskId = taskId;
         logs = [];
         logsLoading = true;
         void loadTaskLogs(taskId);
+        acknowledgeReminder(task);
+    }
+
+    /**
+     * Opening the detail counts as reading the due reminder: remember the
+     * current stamp so the card's bell disappears (the reminder itself and its
+     * fired state are kept). Future reminders are untouched, so they still
+     * bell when they come due.
+     */
+    function acknowledgeReminder(task: Task): void {
+        const current = get(settingsStore);
+        if (!current.reminderEnabled) {
+            return;
+        }
+        if (!reminderUnseen(task, get(nowStore), current.reminderIconSince)) {
+            return;
+        }
+        const stamp = task.remind;
+        if (!stamp) {
+            return;
+        }
+        void setTaskRemindAck(task.id, stamp)
+            .then(() => applyTask({ ...task, remindAck: stamp }, current.dailyNoteNotebook))
+            .catch((err) =>
+                console.error("[daily-todo] failed to acknowledge reminder", task.id, err)
+            );
     }
 
     async function handleSaveTitle(title: string): Promise<void> {

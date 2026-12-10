@@ -1,9 +1,14 @@
 import { fireEvent, render } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { writable } from "svelte/store";
 import { setMessages } from "@/i18n";
 import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
 import type { Task } from "@/model/tasks";
 import Strip from "@/ui/Strip.svelte";
+
+vi.mock("@/stores/nowStore", () => ({
+    nowStore: writable(new Date(2026, 11, 9, 9, 0, 0))
+}));
 
 setMessages({
     crossDayTasks: "跨日任务",
@@ -11,7 +16,8 @@ setMessages({
     priority1: "P1 中",
     priority2: "P2 低",
     logs: "进展",
-    openSource: "打开源日记"
+    openSource: "打开源日记",
+    reminderDueIcon: "提醒时间到了"
 });
 
 function task(id: string, overrides: Partial<Task> = {}): Task {
@@ -195,5 +201,33 @@ describe("Strip", () => {
         const row = getByTestId("strip-task-t1");
         expect(row.textContent).toContain("<b>粗体</b>");
         expect(row.querySelector("b")).toBeNull();
+    });
+});
+
+describe("Strip reminder bell", () => {
+    it("shows the bell for a due reminder that was not acknowledged", () => {
+        const { getByTestId } = render(Strip, {
+            props: baseProps({
+                tasks: [task("t1", { remind: "2026-12-08 18:00" })]
+            })
+        });
+
+        const bell = getByTestId("strip-reminder-t1");
+        expect(bell.getAttribute("aria-label")).toBe("提醒时间到了");
+        expect(bell.getAttribute("title")).toBe("提醒时间到了");
+    });
+
+    it("hides the bell for future and acknowledged reminders", () => {
+        const { queryByTestId } = render(Strip, {
+            props: baseProps({
+                tasks: [
+                    task("t1", { remind: "2026-12-09 10:00" }),
+                    task("t2", { remind: "2026-12-08 18:00", remindAck: "2026-12-08 18:00" })
+                ]
+            })
+        });
+
+        expect(queryByTestId("strip-reminder-t1")).toBeNull();
+        expect(queryByTestId("strip-reminder-t2")).toBeNull();
     });
 });

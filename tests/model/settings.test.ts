@@ -29,6 +29,7 @@ const EXPECTED_DEFAULTS: Settings = {
     defaultPriority: "2",
     priorityLabels: { "0": "", "1": "", "2": "" },
     reminderEnabled: true,
+    reminderIconSince: "",
     systemNotification: true,
     inAppNotification: true
 };
@@ -137,9 +138,20 @@ describe("normalizeSettings", () => {
             defaultPriority: "0",
             priorityLabels: { "0": "紧急", "1": "高", "2": "普通" },
             reminderEnabled: false,
+            reminderIconSince: "",
             systemNotification: false,
             inAppNotification: true
         });
+    });
+
+    it("keeps a valid reminder icon baseline and rejects an invalid one", () => {
+        expect(
+            normalizeSettings({ reminderIconSince: "2026-12-10 09:00" }).reminderIconSince
+        ).toBe("2026-12-10 09:00");
+        expect(normalizeSettings({ reminderIconSince: "not-a-stamp" }).reminderIconSince).toBe(
+            ""
+        );
+        expect(normalizeSettings({ reminderIconSince: 42 }).reminderIconSince).toBe("");
     });
 
     it("trims custom priority labels and ignores invalid values", () => {
@@ -218,7 +230,8 @@ describe("loadSettings", () => {
     it("reads the settings file, fills defaults and publishes to the store", async () => {
         const { plugin, loadData, saveData } = fakePlugin({
             dailyNoteNotebook: "nb",
-            showCrossDayStrip: false
+            showCrossDayStrip: false,
+            reminderIconSince: "2026-12-10 09:00"
         });
 
         const settings = await loadSettings(plugin);
@@ -227,7 +240,8 @@ describe("loadSettings", () => {
         expect(settings).toEqual({
             ...EXPECTED_DEFAULTS,
             dailyNoteNotebook: "nb",
-            showCrossDayStrip: false
+            showCrossDayStrip: false,
+            reminderIconSince: "2026-12-10 09:00"
         });
         expect(get(settingsStore)).toEqual(settings);
         expect(saveData).not.toHaveBeenCalled();
@@ -237,7 +251,24 @@ describe("loadSettings", () => {
         mockedListNotebooks.mockResolvedValue([]);
         const { plugin } = fakePlugin("garbage");
 
-        await expect(loadSettings(plugin)).resolves.toEqual(EXPECTED_DEFAULTS);
+        const settings = await loadSettings(plugin);
+
+        expect(settings).toEqual({
+            ...EXPECTED_DEFAULTS,
+            reminderIconSince: settings.reminderIconSince
+        });
+        expect(settings.reminderIconSince).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    });
+
+    it("starts the reminder icon baseline on upgrade and persists it", async () => {
+        const { plugin, saves } = fakePlugin({ dailyNoteNotebook: "nb" });
+
+        const settings = await loadSettings(plugin);
+
+        expect(settings.reminderIconSince).toMatch(
+            /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/
+        );
+        expect(saves).toEqual([{ name: "settings.json", data: settings }]);
     });
 
     it("detects and persists the only daily-note notebook when none is configured", async () => {
@@ -255,7 +286,10 @@ describe("loadSettings", () => {
 
     it("does not save when detection finds no unique notebook", async () => {
         mockedListNotebooks.mockResolvedValue([]);
-        const { plugin, saveData } = fakePlugin({ dailyNoteNotebook: "" });
+        const { plugin, saveData } = fakePlugin({
+            dailyNoteNotebook: "",
+            reminderIconSince: "2026-12-10 09:00"
+        });
 
         const settings = await loadSettings(plugin);
 
@@ -264,7 +298,10 @@ describe("loadSettings", () => {
     });
 
     it("skips detection when a notebook is already configured", async () => {
-        const { plugin, saveData } = fakePlugin({ dailyNoteNotebook: "nb" });
+        const { plugin, saveData } = fakePlugin({
+            dailyNoteNotebook: "nb",
+            reminderIconSince: "2026-12-10 09:00"
+        });
 
         await loadSettings(plugin);
 

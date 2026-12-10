@@ -1,5 +1,5 @@
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
-import { get } from "svelte/store";
+import { get, writable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tick } from "svelte";
 import { todayStr } from "@/model/dates";
@@ -26,6 +26,11 @@ vi.mock("@/stores/taskStore", async (importOriginal) => {
     return { ...actual, scheduleRefresh: vi.fn() };
 });
 
+// Fixed wall clock so reminder acknowledgment on detail open is deterministic.
+vi.mock("@/stores/nowStore", () => ({
+    nowStore: writable(new Date(2026, 11, 9, 9, 0, 0))
+}));
+
 vi.mock("@/model/logs", () => ({
     loadLogs: vi.fn(),
     loadLogsForTasks: vi.fn(),
@@ -46,6 +51,7 @@ vi.mock("@/model/taskActions", () => ({
     setTaskDates: vi.fn(),
     setTaskPriority: vi.fn(),
     setTaskProgress: vi.fn(),
+    setTaskRemindAck: vi.fn(),
     setTaskStatus: vi.fn(),
     updateTaskTitle: vi.fn()
 }));
@@ -60,7 +66,13 @@ import {
     loadLogsForTasks
 } from "@/model/logs";
 import { settingsStore, DEFAULT_SETTINGS } from "@/model/settings";
-import { createTask, saveTaskDescription, setTaskProgress, setTaskStatus } from "@/model/taskActions";
+import {
+    createTask,
+    saveTaskDescription,
+    setTaskProgress,
+    setTaskRemindAck,
+    setTaskStatus
+} from "@/model/taskActions";
 import { loadTasks } from "@/model/tasks";
 import { scheduleRefresh, taskState } from "@/stores/taskStore";
 import KanbanTab from "@/ui/KanbanTab.svelte";
@@ -187,6 +199,7 @@ beforeEach(() => {
         const marker: " " | "x" = status === "done" ? "x" : " ";
         return { ...task, status, progress, marker };
     });
+    vi.mocked(setTaskRemindAck).mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -213,6 +226,33 @@ describe("KanbanTab", () => {
         );
         // A double-click opens the source note, not the detail drawer.
         expect(queryByTestId("detail-description-input")).toBeNull();
+    });
+
+    it("acknowledges a due reminder when the detail opens", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([task({ remind: "2026-12-09 08:30" })]);
+
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        expect(getByTestId("card-reminder-t1")).toBeTruthy();
+
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-description-input")).toBeTruthy());
+
+        await waitFor(() =>
+            expect(setTaskRemindAck).toHaveBeenCalledWith("t1", "2026-12-09 08:30")
+        );
+    });
+
+    it("does not acknowledge a reminder that is not due yet", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([task({ remind: "2026-12-09 10:00" })]);
+
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-description-input")).toBeTruthy());
+
+        expect(setTaskRemindAck).not.toHaveBeenCalled();
     });
 
     it("closes the detail drawer when blank board space is clicked", async () => {

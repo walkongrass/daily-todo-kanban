@@ -165,6 +165,7 @@
   "reminderCustom": "Custom time…",
   "reminderScheduled": "Will remind you at {time}",
   "reminderSent": "Reminded",
+  "reminderDueIcon": "Reminder is due",
   "reminderClosed": "Finished — reminders are off",
   "settingsReminderGroup": "Reminders",
   "settingsReminderEnabled": "Reminders",

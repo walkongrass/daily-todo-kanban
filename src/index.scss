@@ -365,7 +365,7 @@
 
 .task-card-heading {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 6px;
     min-width: 0;
 }
@@ -390,11 +390,27 @@
 }
 
 .task-card-title {
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     font-size: 13px;
     font-weight: 500;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* Due-reminder bell: shown until the task detail is opened (acknowledged). */
+.task-card-reminder {
+    flex-shrink: 0;
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #fbf0e7;
+    color: #c2703f;
 }
 
 .task-card-dates {

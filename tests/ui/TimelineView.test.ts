@@ -1,9 +1,14 @@
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { writable } from "svelte/store";
 import { setMessages } from "@/i18n";
 import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
 import type { Task, TaskFilter } from "@/model/tasks";
 import TimelineView from "@/ui/TimelineView.svelte";
+
+vi.mock("@/stores/nowStore", () => ({
+    nowStore: writable(new Date(2026, 11, 9, 9, 0, 0))
+}));
 
 setMessages(
     {
@@ -25,7 +30,8 @@ setMessages(
         timelineYear: "{year}年",
         monthCurrent: "本月",
         timelineCloseDay: "关闭任务展开层",
-        timelineOpenDay: "展开 {date} 的 {count} 项任务"
+        timelineOpenDay: "展开 {date} 的 {count} 项任务",
+        reminderDueIcon: "提醒时间到了"
     },
     "zh_CN"
 );
@@ -270,5 +276,37 @@ describe("TimelineView", () => {
         await fireEvent.keyDown(document, { key: "Escape" });
         expect(card.getAttribute("aria-expanded")).toBe("false");
         expect(document.activeElement).toBe(card);
+    });
+
+    it("shows the reminder bell on a due task", () => {
+        const { getByTestId } = render(TimelineView, {
+            props: {
+                tasks: [task("a", "2026-12-07", { remind: "2026-12-08 18:00" })],
+                filter,
+                onOpenDetail: vi.fn()
+            }
+        });
+
+        const bell = getByTestId("timeline-reminder-a");
+        expect(bell.getAttribute("aria-label")).toBe("提醒时间到了");
+    });
+
+    it("hides the reminder bell for future and acknowledged reminders", () => {
+        const { queryByTestId } = render(TimelineView, {
+            props: {
+                tasks: [
+                    task("a", "2026-12-07", { remind: "2026-12-09 10:00" }),
+                    task("b", "2026-12-07", {
+                        remind: "2026-12-08 18:00",
+                        remindAck: "2026-12-08 18:00"
+                    })
+                ],
+                filter,
+                onOpenDetail: vi.fn()
+            }
+        });
+
+        expect(queryByTestId("timeline-reminder-a")).toBeNull();
+        expect(queryByTestId("timeline-reminder-b")).toBeNull();
     });
 });

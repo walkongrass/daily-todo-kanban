@@ -22,6 +22,34 @@ export function formatReminderStamp(now: Date): string {
 }
 
 /**
+ * Whether the task's due reminder should show the "reminder is due" bell.
+ *
+ * True when a reminder is set and due at or before `now`, the task is still
+ * open, the current stamp has not been acknowledged, and (when a baseline is
+ * given) the reminder became due after the bell feature was first enabled.
+ * The baseline suppresses backfilling reminders that were already overdue
+ * before the upgrade; an empty string means no baseline.
+ */
+export function reminderUnseen(task: Task, now: Date, since = ""): boolean {
+    if (task.remind === undefined || task.remind === "") {
+        return false;
+    }
+    if (task.status !== "todo" && task.status !== "doing") {
+        return false;
+    }
+    if (task.remindAck === task.remind) {
+        return false;
+    }
+    if (task.remind > formatReminderStamp(now)) {
+        return false;
+    }
+    if (since !== "" && task.remind <= since) {
+        return false;
+    }
+    return true;
+}
+
+/**
  * Tasks whose reminder should fire at `now`.
  *
  * Pure and side-effect free: the caller persists `remindSent` for the

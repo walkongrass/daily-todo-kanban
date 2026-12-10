@@ -34,8 +34,15 @@ import {
     settingsStore
 } from "@/model/settings";
 import type { Settings } from "@/model/settings";
-import { adoptTask, adoptUnmanagedInDoc, markTaskRemindSent, setTaskStatus } from "@/model/taskActions";
+import {
+    adoptTask,
+    adoptUnmanagedInDoc,
+    markTaskRemindSent,
+    setTaskRemindAck,
+    setTaskStatus
+} from "@/model/taskActions";
 import { fireDueReminders } from "@/model/reminderScheduler";
+import { reminderUnseen } from "@/model/reminders";
 import {
     getDailyNoteInfo,
     injectStrip,
@@ -419,6 +426,7 @@ export default class DailyTodoPlugin extends Plugin {
                 void this.toggleStripTask(taskId, done);
             },
             onOpenTask: (taskId) => {
+                void this.acknowledgeReminder(taskId);
                 void this.openTaskBlock(taskId);
             }
         });
@@ -445,6 +453,29 @@ export default class DailyTodoPlugin extends Plugin {
             scheduleRefresh(notebook, 3500);
         } catch (error) {
             showMessage(`${t("statusChangeFailed")}: ${String(error)}`, 5000, "error");
+        }
+    }
+
+    /**
+     * Opening a task from the cross-day strip counts as reading its due
+     * reminder, mirroring the board's detail-open acknowledgment.
+     */
+    private async acknowledgeReminder(taskId: string): Promise<void> {
+        const task = get(taskState).tasks.find((item) => item.id === taskId);
+        const settings = get(settingsStore);
+        if (
+            !task ||
+            !task.remind ||
+            !settings.reminderEnabled ||
+            !reminderUnseen(task, new Date(), settings.reminderIconSince)
+        ) {
+            return;
+        }
+        try {
+            await setTaskRemindAck(task.id, task.remind);
+            applyTask({ ...task, remindAck: task.remind }, settings.dailyNoteNotebook);
+        } catch (error) {
+            console.error("[daily-todo] failed to acknowledge reminder", task.id, error);
         }
     }
 

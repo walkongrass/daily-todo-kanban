@@ -31,6 +31,8 @@ export interface Task {
     remind?: string;
     /** Whether the reminder has already fired (`custom-todo-remind-sent=1`). */
     remindSent?: boolean;
+    /** Reminder stamp the user has already seen (`custom-todo-remind-ack`). */
+    remindAck?: string;
 }
 
 export interface TaskFilter {
@@ -49,7 +51,7 @@ function isTaskStatus(value: unknown): value is TaskStatus {
 }
 
 /** A reminder stamp is a valid local `YYYY-MM-DD HH:mm`. */
-function isReminderStamp(value: string): boolean {
+export function isReminderStamp(value: string): boolean {
     const match = /^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})$/.exec(value);
     if (match === null) {
         return false;
@@ -230,6 +232,19 @@ export function normalizeTask(input: {
         remindSent = false;
     }
 
+    // Acknowledgment stamp: which reminder stamp the user has already seen.
+    // It stays valid after the reminder is cleared (harmless, and re-setting
+    // the same stamp keeps it read only until the stamp changes).
+    const rawAck = attrs["custom-todo-remind-ack"] ?? "";
+    let remindAck = "";
+    if (rawAck !== "") {
+        if (isReminderStamp(rawAck)) {
+            remindAck = rawAck;
+        } else {
+            attrWrites["custom-todo-remind-ack"] = null;
+        }
+    }
+
     const task: Task = {
         id: block.id,
         title: parsed.title,
@@ -250,6 +265,9 @@ export function normalizeTask(input: {
     }
     if (remindSent) {
         task.remindSent = true;
+    }
+    if (remindAck !== "") {
+        task.remindAck = remindAck;
     }
 
     return { task, attrWrites };

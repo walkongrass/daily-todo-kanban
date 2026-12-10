@@ -1,15 +1,22 @@
 import { fireEvent, render } from "@testing-library/svelte";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { writable } from "svelte/store";
 import { setMessages } from "@/i18n";
 import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
 import type { Task } from "@/model/tasks";
 import TaskCard from "@/ui/TaskCard.svelte";
 
+// Fixed wall clock so the reminder bell is deterministic in tests.
+vi.mock("@/stores/nowStore", () => ({
+    nowStore: writable(new Date(2026, 11, 9, 9, 0, 0))
+}));
+
 setMessages(
     {
         progress: "进度",
         logs: "进展",
-        imageMissing: "图片不存在：{asset}"
+        imageMissing: "图片不存在：{asset}",
+        reminderDueIcon: "提醒时间到了"
     },
     "zh-CN"
 );
@@ -122,5 +129,65 @@ describe("TaskCard description images", () => {
 
         expect(getByTestId("task-description-t1").textContent).toBe("纯文字描述");
         expect(queryByTestId("card-desc-images")).toBeNull();
+    });
+});
+
+describe("TaskCard reminder bell", () => {
+    it("shows the bell for a due reminder that was not acknowledged", () => {
+        const { getByTestId } = render(TaskCard, {
+            props: { task: task({ remind: "2026-12-09 08:30" }) }
+        });
+
+        const bell = getByTestId("card-reminder-t1");
+        expect(bell.getAttribute("title")).toBe("提醒时间到了");
+        expect(bell.getAttribute("aria-label")).toBe("提醒时间到了");
+        expect(bell.querySelector("svg")).not.toBeNull();
+    });
+
+    it("hides the bell for a future reminder", () => {
+        const { queryByTestId } = render(TaskCard, {
+            props: { task: task({ remind: "2026-12-09 09:01" }) }
+        });
+        expect(queryByTestId("card-reminder-t1")).toBeNull();
+    });
+
+    it("hides the bell once the reminder is acknowledged", () => {
+        const { queryByTestId } = render(TaskCard, {
+            props: {
+                task: task({ remind: "2026-12-09 08:30", remindAck: "2026-12-09 08:30" })
+            }
+        });
+        expect(queryByTestId("card-reminder-t1")).toBeNull();
+    });
+
+    it("hides the bell for finished tasks even when due", () => {
+        const { queryByTestId } = render(TaskCard, {
+            props: { task: task({ status: "done", remind: "2026-12-09 08:30" }) }
+        });
+        expect(queryByTestId("card-reminder-t1")).toBeNull();
+    });
+
+    it("hides the bell when the reminder master switch is off", () => {
+        settingsStore.set({
+            ...DEFAULT_SETTINGS,
+            reminderEnabled: false,
+            priorityLabels: { ...DEFAULT_SETTINGS.priorityLabels }
+        });
+        const { queryByTestId } = render(TaskCard, {
+            props: { task: task({ remind: "2026-12-09 08:30" }) }
+        });
+        expect(queryByTestId("card-reminder-t1")).toBeNull();
+    });
+
+    it("does not backfill reminders due before the icon baseline", () => {
+        settingsStore.set({
+            ...DEFAULT_SETTINGS,
+            reminderIconSince: "2026-12-09 09:00",
+            priorityLabels: { ...DEFAULT_SETTINGS.priorityLabels }
+        });
+        const { queryByTestId } = render(TaskCard, {
+            props: { task: task({ remind: "2026-12-08 18:00" }) }
+        });
+        expect(queryByTestId("card-reminder-t1")).toBeNull();
     });
 });

@@ -3,8 +3,10 @@
     import { formatPriorityLabel, t } from "@/i18n";
     import { formatMmDd } from "@/model/dates";
     import type { DateStr } from "@/model/dates";
+    import { reminderUnseen } from "@/model/reminders";
     import { settingsStore } from "@/model/settings";
     import type { Task } from "@/model/tasks";
+    import { nowStore } from "@/stores/nowStore";
 
     let {
         tasks,
@@ -69,6 +71,9 @@
     {#if !isCollapsed}
         <ul class="todo-strip-list">
             {#each tasks as task (task.id)}
+                {@const reminderDue =
+                    $settingsStore.reminderEnabled &&
+                    reminderUnseen(task, $nowStore, $settingsStore.reminderIconSince)}
                 <li
                     class="todo-strip-row"
                     class:done={task.status === "done" || task.status === "cancelled"}
@@ -89,6 +94,32 @@
                         title={task.title}
                         onclick={() => onOpenTask(task.id)}
                     >{task.title}</button>
+                    {#if reminderDue}
+                        <span
+                            class="todo-strip-reminder"
+                            data-testid="strip-reminder-{task.id}"
+                            role="img"
+                            title={t("reminderDueIcon")}
+                            aria-label={t("reminderDueIcon")}
+                        >
+                            <svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true">
+                                <path
+                                    d="M8 1.5A4.5 4.5 0 0 0 3.5 6v2.3L2.2 11h11.6l-1.3-2.7V6A4.5 4.5 0 0 0 8 1.5Z"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="1.5"
+                                    stroke-linejoin="round"
+                                />
+                                <path
+                                    d="M6.3 13a1.8 1.8 0 0 0 3.4 0"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="1.5"
+                                    stroke-linecap="round"
+                                />
+                            </svg>
+                        </span>
+                    {/if}
                     <span class="todo-strip-dates">{dateRange(task)}</span>
                     <span class="todo-strip-priority priority-{task.priority}">
                         {priorityText(task)}
@@ -120,6 +151,18 @@
         color: var(--b3-theme-on-background, #1f2328);
         font-size: 13px;
         overflow: hidden;
+    }
+
+    .todo-strip-reminder {
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: #fbf0e7;
+        color: #c2703f;
     }
 
     .todo-strip-header {

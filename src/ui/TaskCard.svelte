@@ -6,8 +6,10 @@
         imageAssetUrl,
         parseDescriptionImages
     } from "@/model/images";
+    import { reminderUnseen } from "@/model/reminders";
     import { settingsStore } from "@/model/settings";
     import type { Task } from "@/model/tasks";
+    import { nowStore } from "@/stores/nowStore";
 
     let { task }: { task: Task } = $props();
 
@@ -38,6 +40,10 @@
     const priorityText = $derived(
         formatPriorityLabel(task.priority, $settingsStore.priorityLabels[task.priority])
     );
+    const reminderDue = $derived(
+        $settingsStore.reminderEnabled &&
+            reminderUnseen(task, $nowStore, $settingsStore.reminderIconSince)
+    );
 </script>
 
 <div
@@ -50,6 +56,32 @@
         <div class="task-card-heading">
             <span class="task-card-priority-label">{priorityText}</span>
             <span class="task-card-title" title={task.title}>{task.title}</span>
+            {#if reminderDue}
+                <span
+                    class="task-card-reminder"
+                    data-testid="card-reminder-{task.id}"
+                    role="img"
+                    title={t("reminderDueIcon")}
+                    aria-label={t("reminderDueIcon")}
+                >
+                    <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
+                        <path
+                            d="M8 1.5A4.5 4.5 0 0 0 3.5 6v2.3L2.2 11h11.6l-1.3-2.7V6A4.5 4.5 0 0 0 8 1.5Z"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.5"
+                            stroke-linejoin="round"
+                        />
+                        <path
+                            d="M6.3 13a1.8 1.8 0 0 0 3.4 0"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.5"
+                            stroke-linecap="round"
+                        />
+                    </svg>
+                </span>
+            {/if}
         </div>
         {#if descriptionText !== ""}
             <div class="task-card-description" data-testid="task-description-{task.id}">

@@ -1,5 +1,7 @@
 import { writable } from "svelte/store";
 import { listNotebooksWithDailyNotes } from "@/model/dailyNote";
+import { formatReminderStamp } from "@/model/reminders";
+import { isReminderStamp } from "@/model/tasks";
 import type { Priority } from "@/model/tasks";
 
 /** Display names for the three fixed priority levels; empty means default. */
@@ -14,6 +16,11 @@ export interface Settings {
     priorityLabels: PriorityLabels;
     /** Master switch for due-date reminders. */
     reminderEnabled: boolean;
+    /**
+     * First-run stamp of the due-reminder bell (`YYYY-MM-DD HH:mm`). Reminders
+     * due at or before it are not backfilled with the bell after upgrading.
+     */
+    reminderIconSince: string;
     /** Use OS notifications (Electron) when available. */
     systemNotification: boolean;
     /** Fall back to in-app messages. */
@@ -45,6 +52,7 @@ export const DEFAULT_SETTINGS: Settings = {
     defaultPriority: "2",
     priorityLabels: { ...DEFAULT_PRIORITY_LABELS },
     reminderEnabled: true,
+    reminderIconSince: "",
     systemNotification: true,
     inAppNotification: true
 };
@@ -118,6 +126,11 @@ export function normalizeSettings(raw: unknown): Settings {
             source.reminderEnabled,
             DEFAULT_SETTINGS.reminderEnabled
         ),
+        reminderIconSince:
+            typeof source.reminderIconSince === "string" &&
+            isReminderStamp(source.reminderIconSince)
+                ? source.reminderIconSince
+                : DEFAULT_SETTINGS.reminderIconSince,
         systemNotification: booleanOr(
             source.systemNotification,
             DEFAULT_SETTINGS.systemNotification
@@ -147,13 +160,25 @@ export async function detectDailyNoteNotebook(): Promise<string> {
 export async function loadSettings(plugin: PluginLike): Promise<Settings> {
     const raw = await plugin.loadData(SETTINGS_FILE);
     const settings = normalizeSettings(raw);
+    let dirty = false;
 
     if (settings.dailyNoteNotebook === "") {
         const detected = await detectDailyNoteNotebook();
         if (detected !== "") {
             settings.dailyNoteNotebook = detected;
-            await saveSettings(plugin, settings);
+            dirty = true;
         }
+    }
+
+    // First run after the due-reminder bell was introduced: remember when it
+    // started so reminders that were already overdue are not backfilled.
+    if (settings.reminderIconSince === "") {
+        settings.reminderIconSince = formatReminderStamp(new Date());
+        dirty = true;
+    }
+
+    if (dirty) {
+        await saveSettings(plugin, settings);
     }
 
     settingsStore.set(settings);

@@ -8,8 +8,10 @@
         tf
     } from "@/i18n";
     import { formatMmDd } from "@/model/dates";
+    import { reminderUnseen } from "@/model/reminders";
     import { settingsStore } from "@/model/settings";
     import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
+    import { nowStore } from "@/stores/nowStore";
     import {
         buildTimelineRows,
         buildTimelineSpine,
@@ -361,6 +363,37 @@
                                     >
                                         <div class="card-head">
                                             <span class="card-title" title={top.title}>{top.title}</span>
+                                            {#if $settingsStore.reminderEnabled && reminderUnseen(top, $nowStore, $settingsStore.reminderIconSince)}
+                                                <span
+                                                    class="card-reminder"
+                                                    data-testid="timeline-reminder-{top.id}"
+                                                    role="img"
+                                                    title={t("reminderDueIcon")}
+                                                    aria-label={t("reminderDueIcon")}
+                                                >
+                                                    <svg
+                                                        width="11"
+                                                        height="11"
+                                                        viewBox="0 0 16 16"
+                                                        aria-hidden="true"
+                                                    >
+                                                        <path
+                                                            d="M8 1.5A4.5 4.5 0 0 0 3.5 6v2.3L2.2 11h11.6l-1.3-2.7V6A4.5 4.5 0 0 0 8 1.5Z"
+                                                            fill="none"
+                                                            stroke="currentColor"
+                                                            stroke-width="1.5"
+                                                            stroke-linejoin="round"
+                                                        />
+                                                        <path
+                                                            d="M6.3 13a1.8 1.8 0 0 0 3.4 0"
+                                                            fill="none"
+                                                            stroke="currentColor"
+                                                            stroke-width="1.5"
+                                                            stroke-linecap="round"
+                                                        />
+                                                    </svg>
+                                                </span>
+                                            {/if}
                                             <span class="prio-pill">
                                                 {formatPriorityLabel(
                                                     top.priority,
@@ -941,6 +974,19 @@
         align-items: flex-start;
         gap: 6px;
         min-width: 0;
+    }
+
+    .card-reminder {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        margin-top: 1px;
+        border-radius: 50%;
+        background: #fbf0e7;
+        color: #c2703f;
     }
 
     .card-title {
