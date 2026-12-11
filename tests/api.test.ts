@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
     ApiError, configureApi, appendBlock, createDocWithMd, createDailyNote,
-    getHPathByID, getNotebookConf, lsNotebooks, setTaskMarker, batchSetTaskMarker, sql
+    getHPathByID, getNotebookConf, lsNotebooks, setTaskMarker, batchSetTaskMarker, sql,
+    forwardProxy
 } from "@/api";
 
 let calls: { url: string; body: any }[] = [];
@@ -71,4 +72,35 @@ it("sends marker payloads to the right endpoints", async () => {
         { url: "/api/block/updateTaskListItemMarker", body: { id: "t1", marker: "x" } },
         { url: "/api/block/batchUpdateTaskListItemMarker", body: { items: [{ id: "t1", marker: " " }] } }
     ]);
+});
+
+it("forwards CalDAV bodies as base64 and passes headers", async () => {
+    responder = () => ({
+        code: 0,
+        data: {
+            status: 207,
+            contentType: "application/xml",
+            body: "<xml/>",
+            headers: { Dav: ["1"] },
+            elapsed: 3
+        }
+    });
+    const res = await forwardProxy({
+        url: "https://cal.example/dav/",
+        method: "PROPFIND",
+        headers: { Depth: "0", Authorization: "Basic x" },
+        payload: "<?xml version=\"1.0\"?><propfind/>",
+        contentType: "application/xml"
+    });
+    const body = calls[0].body;
+    expect(calls[0].url).toBe("/api/network/forwardProxy");
+    expect(body.method).toBe("PROPFIND");
+    expect(body.payloadEncoding).toBe("base64");
+    expect(Buffer.from(body.payload, "base64").toString()).toBe(
+        "<?xml version=\"1.0\"?><propfind/>"
+    );
+    expect(body.headers).toEqual([{ Depth: "0" }, { Authorization: "Basic x" }]);
+    expect(body.redirect).toBe(false);
+    expect(res.status).toBe(207);
+    expect(res.headers.Dav).toEqual(["1"]);
 });

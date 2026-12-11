@@ -5,6 +5,8 @@
  * `configureApi(fetchSyncPost)` once, and tests inject a fake transport.
  */
 
+import { toBase64Utf8 } from "@/model/calendar/base64";
+
 export type KernelTransport = (url: string, body?: Record<string, unknown>) => Promise<any>;
 
 export interface Notebook {
@@ -76,6 +78,70 @@ export async function post<T>(url: string, body?: Record<string, unknown>): Prom
         throw new ApiError(response?.msg ?? "Kernel API request failed", response?.code ?? -1);
     }
     return response.data as T;
+}
+
+export interface ForwardProxyOptions {
+    url: string;
+    method?: string;
+    timeoutMs?: number;
+    headers?: Record<string, string>;
+    contentType?: string;
+    payload?: string;
+    redirect?: boolean;
+}
+
+export interface ForwardProxyResult {
+    status: number;
+    contentType: string;
+    body: string;
+    headers: Record<string, string[]>;
+    elapsed: number;
+}
+
+/**
+ * Sends one request through the kernel's `/api/network/forwardProxy`.
+ *
+ * Request bodies travel as base64: the kernel's `payloadEncoding: "text"`
+ * path drops the body entirely (verified on SiYuan 3.9.0), while base64
+ * reaches the destination byte-for-byte. Redirects are disabled by default
+ * because the kernel's automatic redirect turns non-GET methods into GET and
+ * drops Authorization across hosts; CalDAV callers replay them explicitly.
+ */
+export async function forwardProxy(options: ForwardProxyOptions): Promise<ForwardProxyResult> {
+    const body: Record<string, unknown> = {
+        url: options.url,
+        redirect: options.redirect ?? false
+    };
+    if (options.method !== undefined) {
+        body.method = options.method;
+    }
+    if (options.timeoutMs !== undefined) {
+        body.timeout = options.timeoutMs;
+    }
+    if (options.contentType !== undefined) {
+        body.contentType = options.contentType;
+    }
+    if (options.headers !== undefined) {
+        body.headers = Object.entries(options.headers).map(([key, value]) => ({ [key]: value }));
+    }
+    if (options.payload !== undefined) {
+        body.payloadEncoding = "base64";
+        body.payload = toBase64Utf8(options.payload);
+    }
+    const data = await post<{
+        status: number;
+        contentType: string;
+        body: string;
+        headers: Record<string, string[]> | null;
+        elapsed: number;
+    }>("/api/network/forwardProxy", body);
+    return {
+        status: data.status,
+        contentType: data.contentType ?? "",
+        body: data.body ?? "",
+        headers: data.headers ?? {},
+        elapsed: data.elapsed ?? 0
+    };
 }
 
 export async function sql<T = any>(stmt: string): Promise<T[]> {
