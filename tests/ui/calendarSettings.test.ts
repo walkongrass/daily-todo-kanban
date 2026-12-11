@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { setMessages } from "@/i18n";
 import { DEFAULT_SETTINGS, normalizeSettings } from "@/model/settings";
@@ -144,6 +146,9 @@ describe("buildCalendarSettings", () => {
         await vi.waitFor(() => expect(connect).toHaveBeenCalled());
         await vi.waitFor(() =>
             expect(container.querySelector('[data-testid="calendar-choice"]')).toBeTruthy()
+        );
+        expect(container.querySelector('[data-testid="calendar-status"]')?.textContent).toContain(
+            "连接成功"
         );
         const choice = container.querySelector(
             '[data-testid="calendar-choice"]'
@@ -330,5 +335,22 @@ describe("spec v5 connection UX", () => {
             )
         );
         expect(connect).not.toHaveBeenCalled();
+    });
+});
+
+
+describe("real zh_CN messages", () => {
+    it("uses the dedicated required key for the new-account password placeholder", () => {
+        const zh = JSON.parse(
+            readFileSync(resolve(process.cwd(), "i18n", "zh_CN.json"), "utf8")
+        ) as Record<string, string>;
+        setMessages(zh, "zh-CN");
+        const draft = settings();
+        const container = buildCalendarSettings(draft, handlers());
+        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
+        const password = container.querySelector(
+            '[data-testid="calendar-account-password"]'
+        ) as HTMLInputElement;
+        expect(password.placeholder).toBe("请输入密码");
     });
 });

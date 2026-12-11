@@ -71,6 +71,8 @@ export function buildCalendarSettings(
 ): HTMLElement {
     const container = element("div", "calendar-settings");
     const accountsHost = element("div", "calendar-settings-accounts");
+    // Statuses survive the card re-render that follows a successful test.
+    const transientStatus = new Map<string, string>();
 
     const renderAccounts = (): void => {
         accountsHost.textContent = "";
@@ -115,7 +117,7 @@ export function buildCalendarSettings(
             password.value = "";
             password.placeholder =
                 account.password === ""
-                    ? t("settingsCalendarPassword", "请输入密码")
+                    ? t("settingsCalendarPasswordRequired", "请输入密码")
                     : t("settingsCalendarPasswordKeep", "留空保持不变");
             password.addEventListener("input", () => {
                 if (password.value !== "") {
@@ -129,7 +131,7 @@ export function buildCalendarSettings(
             enabled.addEventListener("change", () => (account.enabled = enabled.checked));
 
             const status = element("span", "calendar-settings-status", "calendar-status");
-            status.textContent = "";
+            status.textContent = transientStatus.get(account.id) ?? "";
 
             const test = element("button", "b3-button b3-button--outline", "calendar-test-connection");
             test.textContent = t("settingsCalendarTest", "测试连接");
@@ -148,6 +150,7 @@ export function buildCalendarSettings(
                     return;
                 }
                 test.disabled = true;
+                transientStatus.set(account.id, t("settingsCalendarTesting", "连接中…"));
                 status.textContent = t("settingsCalendarTesting", "连接中…");
                 void handlers
                     .connect({
@@ -188,7 +191,7 @@ export function buildCalendarSettings(
                             ...calendar,
                             selected: selected.get(calendar.href) ?? calendar.selected
                         }));
-                        status.textContent = t("settingsCalendarConnected", "连接成功");
+                        transientStatus.set(account.id, t("settingsCalendarConnected", "连接成功"));
                         renderAccounts();
                     })
                     .catch(() => {
