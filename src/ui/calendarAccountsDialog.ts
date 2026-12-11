@@ -24,7 +24,7 @@ export type CalendarConnectResult =
 
 export interface CalendarAccountsHandlers {
     connect(input: CalendarConnectInput): Promise<CalendarConnectResult>;
-    onSyncNow(accountId: string): void;
+    onSyncNow(accountId: string): Promise<void>;
     /** On-disk calendar config; the draft is compared against it. */
     getSavedCalendar(): CalendarConfig;
     getSyncStatus(): CalendarSyncStatus;
@@ -112,6 +112,10 @@ export function buildCalendarAccountsPanel(
         helpOpen: false
     };
     let testSeq = 0;
+    // Any navigation away from the form invalidates results still in flight.
+    const cancelPendingTest = (): void => {
+        testSeq += 1;
+    };
     // Element references are only valid for the render pass that created them;
     // the panel is often detached from the document in tests, so isConnected
     // cannot be used as a probe.
@@ -271,6 +275,7 @@ export function buildCalendarAccountsPanel(
             service === "dingtalk"
                 ? dingTalkUserLevelUrl(state.form.username)
                 : state.form.serverUrl.trim();
+        const requestSnapshot = currentSnapshot();
         const seq = ++testSeq;
         state.test = "testing";
         state.testError = null;
@@ -290,6 +295,15 @@ export function buildCalendarAccountsPanel(
                 render();
                 return;
             }
+            if (requestSnapshot !== currentSnapshot()) {
+                // The form changed while the request ran, so the result
+                // describes values that are no longer on screen. Drop it and
+                // require a fresh test instead of certifying untested input.
+                state.test = "idle";
+                state.testError = null;
+                render();
+                return;
+            }
             const previous = new Map<string, boolean>();
             for (const calendar of editing?.calendars ?? state.choices) {
                 previous.set(calendar.href, calendar.selected);
@@ -299,11 +313,11 @@ export function buildCalendarAccountsPanel(
                 selected: previous.get(calendar.href) ?? calendar.selected
             }));
             state.test = "ok";
-            state.testedSnapshot = currentSnapshot();
+            state.testedSnapshot = requestSnapshot;
             state.step = 3;
             render();
         } catch {
-            if (seq !== testSeq) {
+            if (seq !== testSeq || state.step !== 2) {
                 return;
             }
             state.test = "error";
@@ -313,6 +327,7 @@ export function buildCalendarAccountsPanel(
     };
 
     const resetWizard = (): void => {
+        cancelPendingTest();
         state.step = 0;
         state.service = null;
         state.editingId = null;
@@ -325,6 +340,7 @@ export function buildCalendarAccountsPanel(
     };
 
     const pickProvider = (service: CalendarService): void => {
+        cancelPendingTest();
         if (state.service !== service) {
             // Never carry credentials across a service switch.
             state.form = { name: state.form.name, serverUrl: "", username: "", password: "" };
@@ -339,6 +355,7 @@ export function buildCalendarAccountsPanel(
     };
 
     const backFromForm = (): void => {
+        cancelPendingTest();
         if (state.editingId !== null) {
             resetWizard();
             render();
@@ -728,6 +745,7 @@ export function buildCalendarAccountsPanel(
     };
 
     const startAdd = (): void => {
+        cancelPendingTest();
         state.step = 1;
         state.service = null;
         state.editingId = null;
@@ -743,6 +761,7 @@ export function buildCalendarAccountsPanel(
     };
 
     const startEdit = (account: CalendarAccount): void => {
+        cancelPendingTest();
         state.step = 2;
         state.service = inferCalendarService(account.serverUrl);
         state.editingId = account.id;
@@ -754,8 +773,9 @@ export function buildCalendarAccountsPanel(
         };
         state.test = "idle";
         state.testError = null;
-        state.testedSnapshot =
-            account.calendars.length > 0 ? savedSnapshot(account) : null;
+        state.testedSnapshot = account.calendars.some((calendar) => calendar.selected)
+            ? savedSnapshot(account)
+            : null;
         state.choices = account.calendars.map((calendar) => ({ ...calendar }));
         state.menuFor = null;
         state.removeConfirmId = null;
@@ -823,8 +843,26 @@ export function buildCalendarAccountsPanel(
         if (!accountMatchesSaved(account, handlers.getSavedCalendar())) {
             sync.disabled = true;
             sync.title = t("settingsCalendarSyncSaveFirst");
+        } else if (
+            handlers.getSyncStatus().syncing ||
+            !account.enabled ||
+            !account.calendars.some((calendar) => calendar.selected)
+        ) {
+            sync.disabled = true;
         }
-        sync.addEventListener("click", () => handlers.onSyncNow(account.id));
+        sync.addEventListener("click", () => {
+            const pending = handlers.onSyncNow(account.id);
+            // runCalendarSync flips the syncing flag synchronously, so the
+            // card can show 同步中… right away; re-render again on settle.
+            if (state.step === 0) {
+                render();
+            }
+            void pending.finally(() => {
+                if (state.step === 0) {
+                    render();
+                }
+            });
+        });
 
         const edit = button(
             t("settingsCalendarEdit"),

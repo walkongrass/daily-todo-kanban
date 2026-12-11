@@ -979,8 +979,8 @@ export default class DailyTodoPlugin extends Plugin {
                     return { ok: false as const, kind: "network" };
                 }
             },
-            onSyncNow: () => {
-                void runCalendarSync("manual");
+            onSyncNow: async () => {
+                await runCalendarSync("manual");
             },
             getSavedCalendar: () => get(settingsStore).calendar,
             getSyncStatus: () => calendarSyncStatus(get(calendarStore)),

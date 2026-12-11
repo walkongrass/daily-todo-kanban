@@ -6,9 +6,11 @@ import {
     type CalendarConfig
 } from "@/model/calendar/config";
 import type { CalendarAccount } from "@/model/calendar/types";
+import type { CalendarSyncStatus } from "@/stores/calendarStore";
 import {
     buildCalendarAccountsPanel,
-    type CalendarAccountsHandlers
+    type CalendarAccountsHandlers,
+    type CalendarConnectResult
 } from "@/ui/calendarAccountsDialog";
 
 setMessages(
@@ -144,7 +146,7 @@ function mount(
 ): Mounted {
     const handlers: CalendarAccountsHandlers = {
         connect: vi.fn(async () => ({ ok: true as const, calendars: [] })),
-        onSyncNow: vi.fn(),
+        onSyncNow: vi.fn(async () => {}),
         getSavedCalendar: () => cloneCalendarConfig(saved),
         getSyncStatus: () => ({
             syncing: false,
@@ -258,7 +260,9 @@ describe("calendar accounts dialog — list view", () => {
     });
 
     it("gates the sync button on the account matching the saved config", () => {
-        const saved = draftOf([account()]);
+        const saved = draftOf([
+            account({ calendars: [{ href: "c1", displayName: "C1", selected: true }] })
+        ]);
         const clean = mount(saved);
         const sync = q<HTMLButtonElement>(clean.panel.element, "calendar-sync");
         expect(sync.disabled).toBe(false);
@@ -735,5 +739,156 @@ describe("calendar accounts dialog — edit flow", () => {
             "Work"
         );
         expect(m.draft.accounts[0].name).toBe("Work");
+    });
+});
+
+function syncStatus(overrides: Partial<CalendarSyncStatus> = {}): CalendarSyncStatus {
+    return {
+        syncing: false,
+        failedAccountIds: [],
+        lastSyncAt: "",
+        accountStatuses: {},
+        ...overrides
+    };
+}
+
+describe("calendar accounts dialog — final review fixes", () => {
+    it("discards a test result when the form changed while it ran", async () => {
+        let resolveConnect: ((value: CalendarConnectResult) => void) | null = null;
+        const connect = vi.fn(
+            () =>
+                new Promise<CalendarConnectResult>((resolve) => {
+                    resolveConnect = resolve;
+                })
+        );
+        const m = mount(draftOf([]), { connect });
+        openWizard(m, "dingtalk");
+        fill(m, "calendar-form-user", "u_1");
+        fill(m, "calendar-form-password", "secret");
+        q<HTMLButtonElement>(m.panel.element, "calendar-test").click();
+        await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
+        fill(m, "calendar-form-user", "u_2");
+        resolveConnect!({
+            ok: true,
+            calendars: [{ href: "c1", displayName: "C1", selected: false }]
+        });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(q<HTMLButtonElement>(m.panel.element, "calendar-test").textContent).toBe(
+            "测试连接"
+        );
+        expect(
+            m.panel.element.querySelector('[data-testid="calendar-choice"]')
+        ).toBeNull();
+    });
+
+    it("ignores a pending test when the user starts editing another account", async () => {
+        let resolveConnect: ((value: CalendarConnectResult) => void) | null = null;
+        const connect = vi.fn(
+            () =>
+                new Promise<CalendarConnectResult>((resolve) => {
+                    resolveConnect = resolve;
+                })
+        );
+        const saved = draftOf([
+            account({
+                id: "a1",
+                serverUrl: "https://calendar.dingtalk.com/dav/u_1/primary/",
+                username: "u_1",
+                calendars: [{ href: "c1", displayName: "C1", selected: true }]
+            }),
+            account({
+                id: "a2",
+                serverUrl: "https://calendar.dingtalk.com/dav/u_2/primary/",
+                username: "u_2",
+                calendars: [{ href: "c2", displayName: "C2", selected: true }]
+            })
+        ]);
+        const m = mount(saved, { connect });
+        const firstCards = m.panel.element.querySelectorAll<HTMLElement>(
+            '[data-testid="calendar-account-card"]'
+        );
+        q<HTMLButtonElement>(firstCards[0], "calendar-edit").click();
+        fill(m, "calendar-form-user", "u_1x");
+        q<HTMLButtonElement>(m.panel.element, "calendar-test").click();
+        await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
+        q<HTMLButtonElement>(m.panel.element, "calendar-back").click();
+        const secondCards = m.panel.element.querySelectorAll<HTMLElement>(
+            '[data-testid="calendar-account-card"]'
+        );
+        q<HTMLButtonElement>(secondCards[1], "calendar-edit").click();
+        resolveConnect!({
+            ok: true,
+            calendars: [
+                {
+                    href: "https://calendar.dingtalk.com/dav/u_1x/primary/c9/",
+                    displayName: "A-Cal",
+                    selected: true
+                }
+            ]
+        });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(q<HTMLInputElement>(m.panel.element, "calendar-form-user").value).toBe("u_2");
+        expect(
+            m.panel.element.querySelector('[data-testid="calendar-choice"]')
+        ).toBeNull();
+        expect(m.panel.element.textContent).not.toContain("A-Cal");
+    });
+
+    it("forces a test when saved calendars exist but none are selected", () => {
+        const m = mount(
+            draftOf([
+                editAccount({
+                    calendars: [{ href: "c1", displayName: "C1", selected: false }]
+                })
+            ])
+        );
+        openEdit(m);
+        expect(q<HTMLButtonElement>(m.panel.element, "calendar-test").textContent).toBe(
+            "测试连接"
+        );
+    });
+
+    it("disables sync without selected calendars and while a sync runs", async () => {
+        const saved = draftOf([
+            account({ calendars: [{ href: "c1", displayName: "C1", selected: true }] })
+        ]);
+        let syncing = false;
+        let releaseSync: (() => void) | null = null;
+        const onSyncNow = vi.fn(async () => {
+            syncing = true;
+            await new Promise<void>((resolve) => {
+                releaseSync = resolve;
+            });
+            syncing = false;
+        });
+        const m = mount(saved, {
+            onSyncNow,
+            getSyncStatus: () => syncStatus({ syncing })
+        });
+        const sync = q<HTMLButtonElement>(m.panel.element, "calendar-sync");
+        expect(sync.disabled).toBe(false);
+        sync.click();
+        expect(q<HTMLElement>(m.panel.element, "calendar-account-status").textContent).toBe(
+            "同步中…"
+        );
+        expect(q<HTMLButtonElement>(m.panel.element, "calendar-sync").disabled).toBe(true);
+        releaseSync!();
+        await vi.waitFor(() =>
+            expect(
+                q<HTMLElement>(m.panel.element, "calendar-account-status").textContent
+            ).not.toBe("同步中…")
+        );
+        expect(q<HTMLButtonElement>(m.panel.element, "calendar-sync").disabled).toBe(false);
+
+        const noSelection = mount(
+            draftOf([
+                account({
+                    calendars: [{ href: "c1", displayName: "C1", selected: false }]
+                })
+            ])
+        );
+        expect(
+            q<HTMLButtonElement>(noSelection.panel.element, "calendar-sync").disabled
+        ).toBe(true);
     });
 });
