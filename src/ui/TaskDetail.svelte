@@ -37,7 +37,9 @@
         onRestoreLog = () => {},
         onOpenSource,
         onDetach,
-        onDelete
+        onDelete,
+        meetingLink = null,
+        onOpenMeeting = () => {}
     }: {
         task: Task;
         logs: LogEntry[];
@@ -62,6 +64,9 @@
         onOpenSource(): void;
         onDetach(): void;
         onDelete(): void;
+        /** Meeting this task was converted from, when any. */
+        meetingLink?: { title: string; date: string } | null;
+        onOpenMeeting?(): void;
     } = $props();
 
     // Editable copies of the task fields. The container owns persistence: it
@@ -808,6 +813,21 @@
                 onblur={saveTitle}
             />
         </label>
+
+        {#if meetingLink}
+            <div class="task-detail-meeting" data-testid="task-meeting-link">
+                {tf("taskFromMeeting", {
+                    title: meetingLink.title,
+                    date: meetingLink.date
+                })}
+                <button
+                    class="task-detail-meeting-open"
+                    type="button"
+                    data-testid="task-open-meeting"
+                    onclick={onOpenMeeting}
+                >{t("taskOpenMeeting", "打开会议")}</button>
+            </div>
+        {/if}
 
         <div class="task-detail-field">
             <span>{t("description")}</span>

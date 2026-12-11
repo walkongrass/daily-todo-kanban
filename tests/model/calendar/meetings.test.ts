@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "@/api";
 import {
     addActionItem,
+    convertActionItem,
+    getMeetingSummary,
     calloutTitle,
     ensureMeetingSection,
     insertMeeting,
@@ -521,5 +523,52 @@ describe("action items", () => {
             { id: "action", text: "准备材料", taskId: null, done: false },
             { id: "task", text: "跟进接口", taskId: "task", done: true }
         ]);
+    });
+});
+
+describe("convertActionItem", () => {
+    it("converts in place with the meeting date as start and clears the action marker", async () => {
+        getBlockAttrs.mockResolvedValueOnce({ "custom-calendar-action": "1" });
+        await expect(
+            convertActionItem("c1", "a1", "准备材料", "2026-12-11", "2")
+        ).resolves.toBe("a1");
+        expect(updateBlockMarkdown).toHaveBeenCalledWith("a1", "- [ ] 准备材料");
+        expect(setBlockAttrs).toHaveBeenCalledWith(
+            "a1",
+            expect.objectContaining({
+                "custom-todo": "1",
+                "custom-todo-start": "2026-12-11",
+                "custom-todo-status": "todo",
+                "custom-todo-priority": "2",
+                "custom-todo-progress": "0",
+                "custom-todo-meeting": "c1",
+                "custom-calendar-action": null
+            })
+        );
+    });
+
+    it("refuses to convert an item that is already a task", async () => {
+        getBlockAttrs.mockResolvedValueOnce({ "custom-todo": "1" });
+        await expect(
+            convertActionItem("c1", "a1", "准备材料", "2026-12-11", "2")
+        ).rejects.toThrow();
+        expect(updateBlockMarkdown).not.toHaveBeenCalled();
+    });
+});
+
+describe("getMeetingSummary", () => {
+    it("returns the title and date for the task backlink", async () => {
+        sql.mockResolvedValue([{ root_id: "d1" }]);
+        getChildBlocks.mockImplementation(async (id: string) =>
+            id === "d1" ? [{ id: "c1", type: "callout" }] : []
+        );
+        getBlockAttrs.mockImplementation(
+            async (id: string): Promise<Record<string, string>> =>
+                id === "c1" ? attrsOf(event()) : {}
+        );
+        await expect(getMeetingSummary("c1")).resolves.toEqual({
+            title: "周会",
+            date: "2026-12-11"
+        });
     });
 });

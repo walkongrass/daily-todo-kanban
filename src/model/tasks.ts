@@ -33,6 +33,8 @@ export interface Task {
     remindSent?: boolean;
     /** Reminder stamp the user has already seen (`custom-todo-remind-ack`). */
     remindAck?: string;
+    /** Meeting callout this task was converted from (`custom-todo-meeting`). */
+    meetingId?: string;
 }
 
 export interface TaskFilter {
@@ -245,6 +247,7 @@ export function normalizeTask(input: {
         }
     }
 
+    const meetingId = attrs["custom-todo-meeting"] ?? "";
     const task: Task = {
         id: block.id,
         title: parsed.title,
@@ -258,7 +261,8 @@ export function normalizeTask(input: {
         logCount,
         marker: parsed.marker,
         progress,
-        description
+        description,
+        ...(meetingId !== "" ? { meetingId } : {})
     };
     if (remind !== "") {
         task.remind = remind;

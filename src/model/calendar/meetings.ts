@@ -11,7 +11,9 @@ import {
     updateBlockMarkdown
 } from "@/api";
 import { t } from "@/i18n";
+import { nowStamp } from "@/model/dates";
 import { escapeBlockMarkdown } from "@/model/markdown";
+import type { Priority } from "@/model/tasks";
 import type { ActionItem, MeetingEvent, MeetingStatus } from "@/model/calendar/types";
 
 export const CALENDAR_SECTION_ATTR = "custom-calendar-section";
@@ -499,6 +501,60 @@ export async function saveConclusion(calloutId: string, markdown: string): Promi
         await setBlockAttrs(blockId, { "custom-calendar-conclusion": "1" });
         previousId = blockId;
     }
+}
+
+/**
+ * Converts one plain action item into a normal task in place.
+ *
+ * The block id and its children survive (verified on SiYuan 3.9.0); the
+ * start date is the meeting's date so the task loader's start invariant
+ * holds on the next load. The plain action marker is cleared and the task
+ * links back to its meeting.
+ */
+export async function convertActionItem(
+    calloutId: string,
+    itemId: string,
+    text: string,
+    meetingDate: string,
+    priority: Priority
+): Promise<string> {
+    const attrs = await getBlockAttrs(itemId);
+    if (attrs[TODO_ATTR] === "1") {
+        throw new Error("action item is already a task");
+    }
+    const title = text.trim();
+    if (title === "") {
+        throw new Error("action item text is empty");
+    }
+    await updateBlockMarkdown(itemId, `- [ ] ${escapeBlockMarkdown(title)}`);
+    await setBlockAttrs(itemId, {
+        [TODO_ATTR]: "1",
+        "custom-todo-start": meetingDate,
+        "custom-todo-status": "todo",
+        "custom-todo-priority": priority,
+        "custom-todo-progress": "0",
+        "custom-todo-created": nowStamp(),
+        [MEETING_LINK_ATTR]: calloutId,
+        [ACTION_ATTR]: null
+    });
+    return itemId;
+}
+
+/** Title and date of the meeting a task came from, for the backlink. */
+export async function getMeetingSummary(
+    blockId: string
+): Promise<{ title: string; date: string } | null> {
+    const meeting = await readMeetingDetail(blockId);
+    if (meeting === null) {
+        return null;
+    }
+    return {
+        title:
+            meeting.event.title.trim() === ""
+                ? t("meetingUntitled", "（无标题会议）")
+                : meeting.event.title,
+        date: meeting.event.date
+    };
 }
 
 /** Reloads one meeting by block id; null when the block is gone. */

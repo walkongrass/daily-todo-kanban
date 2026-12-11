@@ -428,3 +428,14 @@ describe("normalizeTask reminders", () => {
         expect(r.attrWrites["custom-todo-remind-ack"]).toBeNull();
     });
 });
+
+describe("meeting backlink", () => {
+    it("reads custom-todo-meeting into task.meetingId", () => {
+        const r = normalizeTask({
+            block,
+            attrs: { ...attrs, "custom-todo-meeting": "callout-1" },
+            docDate: "2026-12-05"
+        })!;
+        expect(r.task.meetingId).toBe("callout-1");
+    });
+});

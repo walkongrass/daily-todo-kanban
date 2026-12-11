@@ -645,3 +645,21 @@
     color: var(--b3-theme-on-surface-light, #888);
     font-size: 12px;
 }
+
+.task-detail-meeting {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    color: var(--b3-theme-on-surface-light, #6b7280);
+    margin: 2px 0 6px;
+}
+
+.task-detail-meeting-open {
+    border: none;
+    background: transparent;
+    color: var(--b3-theme-primary, #3b82f6);
+    cursor: pointer;
+    padding: 0;
+    font-size: inherit;
+}

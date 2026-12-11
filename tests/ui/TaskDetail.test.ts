@@ -77,7 +77,9 @@ setMessages({
     logTextRequired: "先写一句进展或添加图片再记录。",
     logImageOnly: "图片",
     imageSourceDescription: "描述",
-    imageSourceLog: "进展"
+    imageSourceLog: "进展",
+    taskFromMeeting: "来自会议：{title}（{date}）",
+    taskOpenMeeting: "打开会议"
 });
 
 interface DetailProps {
@@ -100,6 +102,8 @@ interface DetailProps {
     onOpenSource: () => void;
     onDetach: () => void;
     onDelete: () => void;
+    meetingLink?: { title: string; date: string } | null;
+    onOpenMeeting?: () => void;
 }
 
 function task(overrides: Partial<Task> = {}): Task {
@@ -1437,5 +1441,22 @@ describe("TaskDetail image support", () => {
 
         await fireEvent.click(getByTestId("undo-button"));
         expect(onAddLogImages).toHaveBeenCalledWith(logs[0], ["assets/1.png"]);
+    });
+});
+
+
+describe("meeting backlink", () => {
+    it("shows the source meeting and opens it", () => {
+        const onOpenMeeting = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: {
+                ...baseProps(),
+                meetingLink: { title: "周会", date: "2026-12-11" },
+                onOpenMeeting
+            }
+        });
+        expect(getByTestId("task-meeting-link").textContent).toContain("周会");
+        fireEvent.click(getByTestId("task-open-meeting"));
+        expect(onOpenMeeting).toHaveBeenCalled();
     });
 });
