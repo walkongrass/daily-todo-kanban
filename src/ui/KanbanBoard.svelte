@@ -654,12 +654,14 @@
             </section>
         {/each}
         </div>
-        <div class="board-stats" data-testid="board-stats">
-            {t("meetingStatsMeetings", "会议")} {meetings.length} · {t(
-                "meetingStatsPending",
-                "待补结论"
-            )} {calendarPending.length}
-        </div>
+        {#if calendarVisible}
+            <div class="board-stats" data-testid="board-stats">
+                {t("meetingStatsMeetings", "会议")} {meetings.length} · {t(
+                    "meetingStatsPending",
+                    "待补结论"
+                )} {calendarPending.length}
+            </div>
+        {/if}
     {:else}
         <TimelineView tasks={visibleTasks} {filter} onOpenDetail={onOpenDetail} />
     {/if}

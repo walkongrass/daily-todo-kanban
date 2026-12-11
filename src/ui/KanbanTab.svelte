@@ -58,6 +58,7 @@
         taskState
     } from "@/stores/taskStore";
     import {
+        applyCalendarVisibility,
         calendarStore,
         EMPTY_CALENDAR_VIEW,
         loadTodayMeetings,
@@ -145,6 +146,7 @@
         const unsubscribeSettings = settingsStore.subscribe((value) => {
             const previousNotebook = settings.dailyNoteNotebook;
             settings = value;
+            applyCalendarVisibility(value.calendar);
             if (value.dailyNoteNotebook !== previousNotebook) {
                 // A task selected from another notebook must not stay open.
                 closeDetail();
@@ -205,7 +207,11 @@
         if (!settings.dailyNoteNotebook) {
             return;
         }
-        const meetings = await loadTodayMeetings(settings.dailyNoteNotebook, todayStr());
+        const meetings = await loadTodayMeetings(
+            settings.dailyNoteNotebook,
+            todayStr(),
+            settings.calendar
+        );
         calendarStore.update((state) => ({ ...state, meetings }));
     }
 
@@ -244,6 +250,8 @@
         await reloadMeeting(blockId);
         if (settings.dailyNoteNotebook) {
             await refreshTasks(settings.dailyNoteNotebook);
+            // The SQL index lags the new task's attributes; refresh again.
+            scheduleRefresh(settings.dailyNoteNotebook, 3500);
         }
     }
 
@@ -251,6 +259,7 @@
         await setTaskMarker(itemId, done ? "x" : " ");
         if (settings.dailyNoteNotebook) {
             await refreshTasks(settings.dailyNoteNotebook);
+            scheduleRefresh(settings.dailyNoteNotebook, 3500);
         }
         if (meetingDetail !== null) {
             await reloadMeeting(meetingDetail.blockId);

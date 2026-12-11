@@ -7,6 +7,7 @@ import type { StoredMeeting } from "@/model/calendar/meetings";
 import type { MeetingEvent } from "@/model/calendar/types";
 import type { SyncSummary } from "@/model/calendar/sync";
 import {
+    applyCalendarVisibility,
     applySyncToStore,
     calendarStore,
     EMPTY_CALENDAR_VIEW,
@@ -171,5 +172,30 @@ describe("applySyncToStore", () => {
         );
         expect(get(calendarStore).visible).toBe(false);
         expect(get(calendarStore).meetings).toEqual([]);
+    });
+});
+
+describe("configuration-driven visibility and filtering", () => {
+    it("updates visibility from configuration without waiting for a sync", () => {
+        applyCalendarVisibility(config([account("a1")]));
+        expect(get(calendarStore).visible).toBe(true);
+        expect(get(calendarStore).accountCount).toBe(1);
+        applyCalendarVisibility(config([]));
+        expect(get(calendarStore).visible).toBe(false);
+        expect(get(calendarStore).accountCount).toBe(0);
+    });
+
+    it("drops meetings from disabled accounts and unselected calendars", async () => {
+        const kept = stored({
+            event: event({ accountId: "a1", calendarHref: "https://cal.example/dav/a1/" })
+        });
+        const meeting = stored({
+            event: event({ accountId: "a2", calendarHref: "https://cal.example/dav/a2/" })
+        });
+        mockedFind.mockResolvedValueOnce("doc-1");
+        mockedList.mockResolvedValueOnce([kept, meeting]);
+        const only = await loadTodayMeetings("nb", "2026-12-11", config([account("a1")]));
+        expect(only).toHaveLength(1);
+        expect(only[0].event.accountId).toBe("a1");
     });
 });

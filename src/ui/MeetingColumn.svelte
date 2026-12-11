@@ -2,6 +2,7 @@
     import { t, tf } from "@/i18n";
     import type { StoredMeeting } from "@/model/calendar/meetings";
     import { meetingCardStatus, meetingStatusKey } from "@/stores/calendarStore";
+    import { nowStore } from "@/stores/nowStore";
 
     let {
         visible,
@@ -35,6 +36,9 @@
         now?: Date;
     } = $props();
 
+    // Live clock unless a caller pins one (tests); a board left open across a
+    // meeting's start/end must update its statuses.
+    const current = $derived(now ?? $nowStore);
     const sorted = $derived(
         [...meetings].sort((left, right) => left.event.start.localeCompare(right.event.start))
     );
@@ -51,7 +55,7 @@
     );
 
     const todayPending = $derived(
-        sorted.filter((meeting) => meetingCardStatus(meeting, now) === "pending")
+        sorted.filter((meeting) => meetingCardStatus(meeting, current) === "pending")
     );
 
     function titleOf(meeting: StoredMeeting): string {
@@ -76,7 +80,7 @@
     }
 
     function isCancelled(meeting: StoredMeeting): boolean {
-        return meetingCardStatus(meeting, now) === "cancelled";
+        return meetingCardStatus(meeting, current) === "cancelled";
     }
 
     function syncLabel(): string {
@@ -153,7 +157,7 @@
                     <div class="meeting-card-title">{titleOf(meeting)}</div>
                     <div class="meeting-card-meta">
                         <span class="meeting-status-chip">
-                            {t(meetingStatusKey(meeting, now))}
+                            {t(meetingStatusKey(meeting, current))}
                         </span>
                         {#if meeting.event.rrule !== ""}
                             <span class="meeting-recurring">{t("meetingRecurring", "循环")}</span>

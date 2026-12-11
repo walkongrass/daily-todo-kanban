@@ -280,10 +280,23 @@ export interface DavRequest {
  * 404 from other failures); kernel code 8 (network/timeout) maps to
  * `network`.
  */
+function isLocalHost(hostname: string): boolean {
+    return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+}
+
 export async function davRequest(
     account: CalendarAccount,
     request: DavRequest
 ): Promise<ForwardProxyResult> {
+    let initial: URL;
+    try {
+        initial = new URL(request.url);
+    } catch {
+        throw new CalDavError("redirect", "invalid request URL");
+    }
+    if (initial.protocol !== "https:" && !(initial.protocol === "http:" && isLocalHost(initial.hostname))) {
+        throw new CalDavError("redirect", "refusing to send credentials over cleartext HTTP");
+    }
     let currentUrl = request.url;
     for (let redirects = 0; ; redirects += 1) {
         let result: ForwardProxyResult;

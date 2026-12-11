@@ -1,7 +1,11 @@
 import { get } from "svelte/store";
 import { applyMeetings } from "@/model/calendar/apply";
 import { checkEventExists, queryEvents } from "@/model/calendar/caldav";
-import { calendarVisible, type CalendarConfig } from "@/model/calendar/config";
+import {
+    calendarVisible,
+    isMeetingConfigured,
+    type CalendarConfig
+} from "@/model/calendar/config";
 import {
     ensureMeetingSection,
     insertMeeting,
@@ -16,14 +20,21 @@ import { syncCalendar, type SyncDeps, type SyncSummary } from "@/model/calendar/
 import { todayStr } from "@/model/dates";
 import { ensureDailyNote, findDailyNote } from "@/model/dailyNote";
 import { settingsStore } from "@/model/settings";
-import { applySyncToStore, loadTodayMeetings, setCalendarSyncing } from "@/stores/calendarStore";
+import {
+    applyCalendarVisibility,
+    applySyncToStore,
+    loadTodayMeetings,
+    setCalendarSyncing
+} from "@/stores/calendarStore";
 
 /** Binds the pure sync pipeline to the real kernel operations. */
 export function buildSyncDeps(config: CalendarConfig): SyncDeps {
+    const configured = (meetings: Awaited<ReturnType<typeof listMeetingBlocks>>) =>
+        meetings.filter((meeting) => isMeetingConfigured(meeting.event, config));
     const applyDeps = {
         findDailyNote,
         ensureDailyNote,
-        listMeetingBlocks,
+        listMeetingBlocks: async (docId: string) => configured(await listMeetingBlocks(docId)),
         ensureMeetingSection,
         insertMeeting,
         updateMeetingMeta,
@@ -45,7 +56,7 @@ export function buildSyncDeps(config: CalendarConfig): SyncDeps {
             for (const date of dates) {
                 const docId = await findDailyNote(notebook, date);
                 if (docId !== null) {
-                    meetings.push(...(await listMeetingBlocks(docId)));
+                    meetings.push(...configured(await listMeetingBlocks(docId)));
                 }
             }
             return meetings;
@@ -66,6 +77,7 @@ export async function runCalendarSync(reason: string): Promise<SyncSummary | nul
     const settings = get(settingsStore);
     const notebook = settings.dailyNoteNotebook;
     const config = settings.calendar;
+    applyCalendarVisibility(config);
     if (notebook === "" || !calendarVisible(config)) {
         return null;
     }
@@ -74,7 +86,7 @@ export async function runCalendarSync(reason: string): Promise<SyncSummary | nul
     try {
         const today = todayStr();
         const summary = await syncCalendar(notebook, config, today, buildSyncDeps(config));
-        const meetings = await loadTodayMeetings(notebook, today);
+        const meetings = await loadTodayMeetings(notebook, today, config);
         applySyncToStore(summary, meetings, config);
         return summary;
     } catch (error) {
@@ -99,7 +111,10 @@ export const calendarScheduler: CalendarScheduler = createCalendarScheduler(
 
 /** Starts the scheduler and keeps it in step with settings changes. */
 export function startCalendarRuntime(): () => void {
-    const unsubscribe = settingsStore.subscribe(() => calendarScheduler.start());
+    const unsubscribe = settingsStore.subscribe((settings) => {
+        applyCalendarVisibility(settings.calendar);
+        calendarScheduler.start();
+    });
     return () => {
         calendarScheduler.stop();
         unsubscribe();

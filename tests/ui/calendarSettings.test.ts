@@ -1,5 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
+import { setMessages } from "@/i18n";
 import { DEFAULT_SETTINGS, normalizeSettings } from "@/model/settings";
+setMessages(
+    {
+        settingsCalendarConnectFailedStatus: "连接失败（HTTP {status}）",
+        settingsCalendarConnectFailed: "连接失败",
+        settingsCalendarUnauthorized: "凭据无效",
+        settingsCalendarConnected: "连接成功",
+        settingsCalendarTesting: "连接中…"
+    },
+    "zh-CN"
+);
+
 import {
     buildCalendarSettings,
     validateAccountInput,
@@ -154,5 +166,85 @@ describe("buildCalendarSettings", () => {
         backfill.value = "14";
         backfill.dispatchEvent(new Event("change"));
         expect(draft.calendar.backfillDays).toBe(14);
+    });
+});
+
+describe("connection failures", () => {
+    it("clears stale calendars when the server url changes", () => {
+        const draft = settings();
+        draft.calendar.accounts.push({
+            id: "a1",
+            name: "Work",
+            serverUrl: "https://cal.example/dav",
+            username: "u",
+            password: "secret",
+            enabled: true,
+            calendars: [
+                { href: "https://cal.example/dav/c1/", displayName: "C1", selected: true }
+            ]
+        });
+        const container = buildCalendarSettings(draft, handlers());
+        const server = container.querySelector(
+            '[data-testid="calendar-account-server"]'
+        ) as HTMLInputElement;
+        server.value = "https://other.example/dav";
+        server.dispatchEvent(new Event("input"));
+        expect(draft.calendar.accounts[0].calendars).toEqual([]);
+    });
+
+    it("shows the http status and re-enables the test button on failure", async () => {
+        const draft = settings();
+        const connect = vi.fn(async () => ({
+            ok: false as const,
+            kind: "server",
+            status: 405
+        }));
+        const container = buildCalendarSettings(draft, handlers({ connect }));
+        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
+        const name = container.querySelector('[data-testid="calendar-account-name"]') as HTMLInputElement;
+        name.value = "Work";
+        name.dispatchEvent(new Event("input"));
+        const server = container.querySelector('[data-testid="calendar-account-server"]') as HTMLInputElement;
+        server.value = "https://cal.example/dav";
+        server.dispatchEvent(new Event("input"));
+        const user = container.querySelector('[data-testid="calendar-account-username"]') as HTMLInputElement;
+        user.value = "u";
+        user.dispatchEvent(new Event("input"));
+        const button = container.querySelector(
+            '[data-testid="calendar-test-connection"]'
+        ) as HTMLButtonElement;
+        button.click();
+        await vi.waitFor(() =>
+            expect(container.querySelector('[data-testid="calendar-status"]')?.textContent).toContain(
+                "405"
+            )
+        );
+        expect(button.disabled).toBe(false);
+    });
+
+    it("surfaces a rejected connection test instead of staying in progress", async () => {
+        const draft = settings();
+        const connect = vi.fn(async () => {
+            throw new Error("boom");
+        });
+        const container = buildCalendarSettings(draft, handlers({ connect }));
+        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
+        const name = container.querySelector('[data-testid="calendar-account-name"]') as HTMLInputElement;
+        name.value = "Work";
+        name.dispatchEvent(new Event("input"));
+        const server = container.querySelector('[data-testid="calendar-account-server"]') as HTMLInputElement;
+        server.value = "https://cal.example/dav";
+        server.dispatchEvent(new Event("input"));
+        const user = container.querySelector('[data-testid="calendar-account-username"]') as HTMLInputElement;
+        user.value = "u";
+        user.dispatchEvent(new Event("input"));
+        const button = container.querySelector(
+            '[data-testid="calendar-test-connection"]'
+        ) as HTMLButtonElement;
+        button.click();
+        await vi.waitFor(() => expect(button.disabled).toBe(false));
+        expect(container.querySelector('[data-testid="calendar-status"]')?.textContent).not.toBe(
+            ""
+        );
     });
 });

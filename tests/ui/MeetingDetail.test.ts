@@ -115,6 +115,8 @@ describe("MeetingDetail", () => {
         expect(getByTestId("meeting-not-started")).toBeTruthy();
         expect((getByTestId("meeting-conclusion-input") as HTMLTextAreaElement).disabled).toBe(true);
         expect((getByTestId("meeting-save-conclusion") as HTMLButtonElement).disabled).toBe(true);
+        expect((getByTestId("meeting-action-input") as HTMLInputElement).disabled).toBe(true);
+        expect((getByTestId("meeting-add-action") as HTMLButtonElement).disabled).toBe(true);
     });
 
     it("saves the edited conclusion", async () => {

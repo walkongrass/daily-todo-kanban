@@ -315,3 +315,15 @@ describe("checkEventExists", () => {
         );
     });
 });
+
+describe("cleartext guard", () => {
+    it("refuses to send Basic credentials over remote http", async () => {
+        await expect(
+            davRequest(
+                { ...account, serverUrl: "http://cal.example/dav" },
+                { method: "GET", url: "http://cal.example/dav/e.ics" }
+            )
+        ).rejects.toMatchObject({ kind: "redirect" });
+        expect(transport).not.toHaveBeenCalled();
+    });
+});

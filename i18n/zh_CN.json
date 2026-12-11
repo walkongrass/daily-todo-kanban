@@ -311,5 +311,6 @@
   "settingsCalendarServerRequired": "请填写服务器地址",
   "settingsCalendarServerInvalid": "服务器地址格式不正确",
   "settingsCalendarUsernameRequired": "请填写账号",
-  "settingsCalendarHttpsRequired": "服务器地址必须使用 HTTPS（本机 localhost 调试除外）"
+  "settingsCalendarHttpsRequired": "服务器地址必须使用 HTTPS（本机 localhost 调试除外）",
+  "settingsCalendarConnectFailedStatus": "连接失败（HTTP {status}）。请检查服务器地址是否完整（钉钉通常需要以 /dav 结尾）。"
 }

@@ -959,7 +959,7 @@ describe("KanbanBoard meeting column", () => {
         });
         expect(queryByTestId("meeting-column")).toBeNull();
         expect(queryByTestId("meeting-pending-banner")).toBeNull();
-        expect(queryByTestId("board-stats")!.textContent).toContain("会议 0");
+        expect(queryByTestId("board-stats")).toBeNull();
     });
 
     it("renders the meeting column leftmost, a pending banner and separate stats", () => {

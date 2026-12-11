@@ -1,6 +1,6 @@
 import { writable } from "svelte/store";
 import type { CalendarConfig } from "@/model/calendar/config";
-import { calendarVisible } from "@/model/calendar/config";
+import { calendarVisible, isMeetingConfigured } from "@/model/calendar/config";
 import { findDailyNote } from "@/model/dailyNote";
 import { localDateTime } from "@/model/calendar/ical";
 import { listMeetingBlocks, type StoredMeeting } from "@/model/calendar/meetings";
@@ -92,16 +92,37 @@ export function meetingStatusKey(meeting: StoredMeeting, now: Date): string {
     }
 }
 
-/** Today's meeting blocks for the column; an absent note is an empty day. */
+/**
+ * Visibility follows configuration immediately, not the last sync, so
+ * enabling/disabling accounts updates the board without waiting for a
+ * network round-trip.
+ */
+export function applyCalendarVisibility(config: CalendarConfig): void {
+    calendarStore.update((state) => ({
+        ...state,
+        visible: calendarVisible(config),
+        accountCount: config.accounts.length
+    }));
+}
+
+/**
+ * Today's meeting blocks for the column; an absent note is an empty day.
+ * With a config, meetings from disabled accounts or unselected calendars
+ * are dropped (spec: disabled/removed accounts disappear from the board).
+ */
 export async function loadTodayMeetings(
     notebook: string,
-    today: string
+    today: string,
+    config?: CalendarConfig
 ): Promise<StoredMeeting[]> {
     const docId = await findDailyNote(notebook, today);
     if (docId === null) {
         return [];
     }
-    return listMeetingBlocks(docId);
+    const meetings = await listMeetingBlocks(docId);
+    return config === undefined
+        ? meetings
+        : meetings.filter((meeting) => isMeetingConfigured(meeting.event, config));
 }
 
 /** Publishes one sync result to the board. */

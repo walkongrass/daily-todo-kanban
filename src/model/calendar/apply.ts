@@ -10,7 +10,7 @@ export interface ApplyDeps {
     insertMeeting(docId: string, event: MeetingEvent): Promise<string>;
     updateMeetingMeta(meeting: StoredMeeting, event: MeetingEvent): Promise<boolean>;
     setMeetingStatus(blockId: string, status: MeetingStatus): Promise<void>;
-    relocateMeeting(meeting: StoredMeeting, targetDocId: string): Promise<boolean>;
+    relocateMeeting(meeting: StoredMeeting, targetDocId: string, positionEvent?: MeetingEvent): Promise<boolean>;
     setReschedulePending(blockId: string, pending: boolean): Promise<void>;
 }
 
@@ -104,6 +104,15 @@ export async function applyMeetings(
             stored.push(meeting);
         }
     }
+    // Same UID + occurrence across accounts is one meeting. When the winner
+    // changes, adopt the existing block instead of inserting a second one.
+    const crossIndex = new Map<string, StoredMeeting>();
+    for (const meeting of stored) {
+        const key = `${meeting.event.uid}|${meeting.event.recurrenceId}`;
+        if (!crossIndex.has(key)) {
+            crossIndex.set(key, meeting);
+        }
+    }
 
     const cap = options.maxPerDay ?? 50;
     for (const date of dates) {
@@ -125,10 +134,11 @@ export async function applyMeetings(
         result.skipped += events.length - limited.length;
         for (const event of limited) {
             const key = meetingKey(event);
+            const crossKey = `${event.uid}|${event.recurrenceId}`;
             const existing = index.get(key);
             if (existing !== undefined) {
                 if (existing.docId !== docId) {
-                    const moved = await deps.relocateMeeting(existing, docId);
+                    const moved = await deps.relocateMeeting(existing, docId, event);
                     if (!moved) {
                         await deps.setReschedulePending(existing.blockId, true);
                         result.skipped += 1;
@@ -145,9 +155,32 @@ export async function applyMeetings(
                 result.updated += 1;
                 continue;
             }
+            const adopted = crossIndex.get(crossKey);
+            if (adopted !== undefined) {
+                if (adopted.docId !== docId) {
+                    const moved = await deps.relocateMeeting(adopted, docId, event);
+                    if (!moved) {
+                        await deps.setReschedulePending(adopted.blockId, true);
+                        result.skipped += 1;
+                        continue;
+                    }
+                    const relocated: StoredMeeting = { ...adopted, docId };
+                    await deps.updateMeetingMeta(relocated, event);
+                    await deps.setReschedulePending(adopted.blockId, false);
+                    index.set(key, relocated);
+                    crossIndex.set(crossKey, relocated);
+                    result.moved += 1;
+                    continue;
+                }
+                await deps.updateMeetingMeta(adopted, event);
+                index.set(key, adopted);
+                result.updated += 1;
+                continue;
+            }
             const blockId = await deps.insertMeeting(docId, event);
             const created = emptyStored(blockId, docId, event);
             index.set(key, created);
+            crossIndex.set(crossKey, created);
             stored.push(created);
             result.created += 1;
         }

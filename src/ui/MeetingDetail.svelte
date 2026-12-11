@@ -2,6 +2,7 @@
     import { t, tf } from "@/i18n";
     import type { StoredMeeting } from "@/model/calendar/meetings";
     import { meetingCardStatus, meetingStatusKey } from "@/stores/calendarStore";
+    import { nowStore } from "@/stores/nowStore";
 
     let {
         open,
@@ -47,7 +48,9 @@
         }
     });
 
-    const status = $derived(meeting === null ? "pending" : meetingCardStatus(meeting, now));
+    // Live clock unless a caller pins one (tests).
+    const current = $derived(now ?? $nowStore);
+    const status = $derived(meeting === null ? "pending" : meetingCardStatus(meeting, current));
     const readOnly = $derived(status === "upcoming");
     const title = $derived(
         meeting === null || meeting.event.title.trim() === ""
@@ -86,7 +89,7 @@
             <div>
                 <h2 class="meeting-detail-title">{title}</h2>
                 <div class="meeting-detail-sub">
-                    {timeText} · {t(meetingStatusKey(meeting, now))}
+                    {timeText} · {t(meetingStatusKey(meeting, current))}
                 </div>
             </div>
             <button
@@ -206,12 +209,14 @@
                     type="text"
                     data-testid="meeting-action-input"
                     placeholder={t("meetingActionPlaceholder", "输入行动项…")}
+                    disabled={readOnly}
                     bind:value={actionText}
                 />
                 <button
                     class="kanban-button"
                     type="button"
                     data-testid="meeting-add-action"
+                    disabled={readOnly}
                     onclick={submitAction}
                 >{t("meetingAddAction", "添加行动项")}</button>
             </div>

@@ -148,7 +148,8 @@ describe("applyMeetings", () => {
         );
         expect(deps.relocateMeeting).toHaveBeenCalledWith(
             expect.objectContaining({ blockId: "c1" }),
-            "doc-new"
+            "doc-new",
+            moved
         );
         expect(deps.updateMeetingMeta).toHaveBeenCalledWith(
             expect.objectContaining({ blockId: "c1", docId: "doc-new" }),
@@ -254,5 +255,27 @@ describe("markDisappeared", () => {
         expect(count).toBe(1);
         expect(deps.setMeetingStatus).toHaveBeenCalledWith("gone", "removed");
         expect(deps.setMeetingStatus).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("cross-account adoption", () => {
+    it("adopts an existing block from another account instead of inserting a duplicate", async () => {
+        const { deps, docs, meetings } = harness();
+        docs.set("2026-12-11", "doc-1");
+        const storedEvent = event({ accountId: "b", uid: "same" });
+        meetings.set("doc-1", [stored("block-b", "doc-1", storedEvent)]);
+        const winner = event({ accountId: "a", uid: "same" });
+        const result = await applyMeetings(
+            "nb",
+            new Map([["2026-12-11", [winner]]]),
+            options(),
+            deps
+        );
+        expect(deps.insertMeeting).not.toHaveBeenCalled();
+        expect(deps.updateMeetingMeta).toHaveBeenCalledWith(
+            expect.objectContaining({ blockId: "block-b" }),
+            winner
+        );
+        expect(result).toMatchObject({ created: 0, updated: 1 });
     });
 });

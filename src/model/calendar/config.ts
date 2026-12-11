@@ -127,6 +127,72 @@ export function calendarVisible(config: CalendarConfig): boolean {
     );
 }
 
+/** Requires https; plain http is allowed only for a local mock server. */
+export function validateServerUrl(url: string): string | null {
+    const trimmed = url.trim();
+    if (trimmed === "") {
+        return "settingsCalendarServerRequired";
+    }
+    const normalized = normalizeServerUrl(trimmed);
+    let parsed: URL;
+    try {
+        parsed = new URL(normalized);
+    } catch {
+        return "settingsCalendarServerInvalid";
+    }
+    if (parsed.protocol === "https:") {
+        return null;
+    }
+    if (
+        parsed.hostname === "localhost" ||
+        parsed.hostname === "127.0.0.1" ||
+        parsed.hostname === "[::1]"
+    ) {
+        return null;
+    }
+    return "settingsCalendarHttpsRequired";
+}
+
+/** Returns the first server-URL problem across all accounts, or null. */
+export function validateCalendarAccounts(config: CalendarConfig): string | null {
+    for (const account of config.accounts) {
+        const error = validateServerUrl(account.serverUrl);
+        if (error !== null) {
+            return error;
+        }
+    }
+    return null;
+}
+
+/** Deep copy for settings drafts; edits never leak into the live store. */
+export function cloneCalendarConfig(config: CalendarConfig): CalendarConfig {
+    return {
+        ...config,
+        accounts: config.accounts.map((account) => ({
+            ...account,
+            calendars: account.calendars.map((calendar) => ({ ...calendar }))
+        }))
+    };
+}
+
+/**
+ * Whether a stored meeting is allowed on the board: its account is enabled
+ * and its calendar is selected. Account removal/disablement hides its
+ * meetings from the board while leaving the diary records intact.
+ */
+export function isMeetingConfigured(
+    meeting: { accountId: string; calendarHref: string },
+    config: CalendarConfig
+): boolean {
+    const account = config.accounts.find((item) => item.id === meeting.accountId);
+    if (account === undefined || !account.enabled) {
+        return false;
+    }
+    return account.calendars.some(
+        (calendar) => calendar.selected && calendar.href === meeting.calendarHref
+    );
+}
+
 /** Account fields safe for UI, logs and messages — never the password. */
 export function accountSummary(account: CalendarAccount): {
     id: string;

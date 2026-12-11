@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
     accountSummary,
     calendarVisible,
+    cloneCalendarConfig,
     DEFAULT_CALENDAR_CONFIG,
+    isMeetingConfigured,
     newAccountId,
-    normalizeCalendarConfig
+    normalizeCalendarConfig,
+    validateCalendarAccounts
 } from "@/model/calendar/config";
 import { normalizeSettings } from "@/model/settings";
 
@@ -145,5 +148,48 @@ describe("normalizeSettings calendar wiring", () => {
     it("falls back to defaults for a corrupt calendar block", () => {
         const settings = normalizeSettings({ calendar: 42 });
         expect(settings.calendar).toEqual(DEFAULT_CALENDAR_CONFIG);
+    });
+});
+
+describe("calendar validation and cloning", () => {
+    it("validates every account server url before saving", () => {
+        expect(
+            validateCalendarAccounts(
+                normalizeCalendarConfig({ accounts: [account({ serverUrl: "https://cal.example/dav" })] })
+            )
+        ).toBeNull();
+        expect(
+            validateCalendarAccounts(
+                normalizeCalendarConfig({ accounts: [account({ serverUrl: "http://cal.example/dav" })] })
+            )
+        ).toBe("settingsCalendarHttpsRequired");
+    });
+
+    it("deep-clones accounts, calendars and passwords", () => {
+        const source = normalizeCalendarConfig({ accounts: [account()] });
+        const clone = cloneCalendarConfig(source);
+        clone.accounts[0].name = "changed";
+        clone.accounts[0].calendars[0].selected = false;
+        expect(source.accounts[0].name).toBe("Work");
+        expect(source.accounts[0].calendars[0].selected).toBe(true);
+        expect(clone.accounts[0].password).toBe(source.accounts[0].password);
+    });
+
+    it("tells whether a meeting belongs to an enabled account and selected calendar", () => {
+        const config = normalizeCalendarConfig({ accounts: [account()] });
+        const event = {
+            accountId: "a1",
+            calendarHref: "https://cal.example/dav/c1/"
+        };
+        expect(isMeetingConfigured(event, config)).toBe(true);
+        expect(
+            isMeetingConfigured(event, normalizeCalendarConfig({ accounts: [account({ enabled: false })] }))
+        ).toBe(false);
+        expect(
+            isMeetingConfigured(
+                { accountId: "a1", calendarHref: "https://cal.example/dav/other/" },
+                config
+            )
+        ).toBe(false);
     });
 });

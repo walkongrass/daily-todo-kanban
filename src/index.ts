@@ -20,8 +20,13 @@ import {
 } from "@/api";
 import type { Notebook } from "@/api";
 import { formatPriorityLabel, setMessages, t, tf } from "@/i18n";
-import { listCalendars, testConnection } from "@/model/calendar/caldav";
-import { newAccountId } from "@/model/calendar/config";
+import { CalDavError, listCalendars } from "@/model/calendar/caldav";
+import {
+    calendarVisible,
+    cloneCalendarConfig,
+    newAccountId,
+    validateCalendarAccounts
+} from "@/model/calendar/config";
 import { runCalendarSync, startCalendarRuntime } from "@/model/calendar/runtime";
 import { getDocBox, listNotebooksWithDailyNotes } from "@/model/dailyNote";
 import type { NotebookInfo } from "@/model/dailyNote";
@@ -644,7 +649,13 @@ export default class DailyTodoPlugin extends Plugin {
         )}</span>`;
 
         // Re-created on every panel open, so controls always show saved values.
-        let draft: Settings = { ...get(settingsStore) };
+        // The calendar config is deep-cloned: the settings form mutates its
+        // draft, and a cancelled dialog must not touch the live store.
+        const initial = get(settingsStore);
+        let draft: Settings = {
+            ...initial,
+            calendar: cloneCalendarConfig(initial.calendar)
+        };
 
         const buildNotebookSelect = (): HTMLSelectElement => {
             const current = get(settingsStore);
@@ -798,6 +809,12 @@ export default class DailyTodoPlugin extends Plugin {
         const setting = new Setting({
             confirmCallback: async () => {
                 const next: Settings = normalizeSettings(draft);
+                // Credentials must never leave the machine in cleartext.
+                const calendarError = validateCalendarAccounts(next.calendar);
+                if (calendarError !== null) {
+                    showMessage(t(calendarError), 6000, "error");
+                    return;
+                }
                 try {
                     await saveSettings(this, next);
                 } catch (error) {
@@ -806,6 +823,9 @@ export default class DailyTodoPlugin extends Plugin {
                 }
                 settingsStore.set(next);
                 void refreshTasks(next.dailyNoteNotebook);
+                if (calendarVisible(next.calendar)) {
+                    void runCalendarSync("manual");
+                }
                 // Refresh option labels and the path hint for the next open.
                 await this.setupSettingsPanel();
             }
@@ -880,12 +900,19 @@ export default class DailyTodoPlugin extends Plugin {
                             enabled: true,
                             calendars: []
                         };
-                        const result = await testConnection(temp);
-                        if (!result.ok) {
-                            return { ok: false as const, kind: result.kind, status: result.status };
+                        try {
+                            const calendars = await listCalendars(temp);
+                            return { ok: true as const, calendars };
+                        } catch (error) {
+                            if (error instanceof CalDavError) {
+                                return {
+                                    ok: false as const,
+                                    kind: error.kind,
+                                    status: error.status > 0 ? error.status : undefined
+                                };
+                            }
+                            return { ok: false as const, kind: "network" };
                         }
-                        const calendars = await listCalendars(temp);
-                        return { ok: true as const, calendars };
                     },
                     onSyncNow: () => {
                         void runCalendarSync("manual");

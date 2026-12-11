@@ -34,6 +34,7 @@ const STATUS_ATTR = "custom-calendar-status";
 const RRULE_ATTR = "custom-calendar-rrule";
 const ALL_DAY_ATTR = "custom-calendar-allday";
 const RESCHEDULE_ATTR = "custom-calendar-reschedule-pending";
+const TITLE_BLOCK_ATTR = "custom-calendar-title-block";
 const ACTION_ATTR = "custom-calendar-action";
 const TODO_ATTR = "custom-todo";
 const MEETING_LINK_ATTR = "custom-todo-meeting";
@@ -196,6 +197,12 @@ export async function insertMeeting(docId: string, event: MeetingEvent): Promise
         previousId
     );
     await setCalloutIcon(calloutId);
+    // Mark the generated title paragraph: sync may update only this block and
+    // must never mistake a user paragraph for the title.
+    const title = (await getChildBlocks(calloutId)).find((child) => child.type === "p");
+    if (title !== undefined) {
+        await setBlockAttrs(title.id, { [TITLE_BLOCK_ATTR]: "1" });
+    }
     await setBlockAttrs(calloutId, meetingAttrs(event));
     return calloutId;
 }
@@ -308,7 +315,17 @@ async function readCallout(
     event: MeetingEvent
 ): Promise<StoredMeeting> {
     const children = await getChildBlocks(blockId);
-    const titleBlock = children.find((child) => child.type === "p") ?? null;
+    let titleBlock: { id: string } | null = null;
+    for (const child of children) {
+        if (child.type !== "p") {
+            continue;
+        }
+        const childAttrs = await getBlockAttrs(child.id);
+        if (childAttrs[TITLE_BLOCK_ATTR] === "1") {
+            titleBlock = child;
+            break;
+        }
+    }
     return {
         blockId,
         docId,
@@ -378,10 +395,12 @@ export async function updateMeetingMeta(
     }
     const desiredTitle = calloutTitle(event);
     const children = await getChildBlocks(meeting.blockId);
+    // Only the marked title block may be rewritten; a user paragraph must
+    // never be mistaken for the title after the title was deleted/moved.
     const titleBlock =
-        children.find((child) => child.id === meeting.titleBlockId) ??
-        children.find((child) => child.type === "p") ??
-        null;
+        meeting.titleBlockId === null
+            ? null
+            : children.find((child) => child.id === meeting.titleBlockId) ?? null;
     if (titleBlock !== null && (titleBlock.markdown ?? "").trim() !== desiredTitle) {
         await updateBlockMarkdown(titleBlock.id, desiredTitle);
         wrote = true;
@@ -413,12 +432,13 @@ export async function setReschedulePending(
  */
 export async function relocateMeeting(
     meeting: StoredMeeting,
-    targetDocId: string
+    targetDocId: string,
+    positionEvent: MeetingEvent = meeting.event
 ): Promise<boolean> {
     try {
         const sectionId = await ensureMeetingSection(targetDocId);
         const existing = await listMeetingBlocks(targetDocId);
-        const previousId = insertionPreviousId(existing, meeting.event, sectionId);
+        const previousId = insertionPreviousId(existing, positionEvent, sectionId);
         await moveBlock(meeting.blockId, targetDocId, previousId);
         return true;
     } catch {

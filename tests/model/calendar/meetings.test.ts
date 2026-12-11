@@ -264,6 +264,9 @@ describe("listMeetingBlocks", () => {
                         "custom-calendar-reschedule-pending": "1"
                     };
                 }
+                if (id === "title") {
+                    return { "custom-calendar-title-block": "1" };
+                }
                 if (id === "action") {
                     return { "custom-calendar-action": "1" };
                 }
@@ -570,5 +573,99 @@ describe("getMeetingSummary", () => {
             title: "周会",
             date: "2026-12-11"
         });
+    });
+});
+
+describe("listMeetingBlocks dedupe", () => {
+    it("does not return the same callout twice when a heading also enumerates it", async () => {
+        getChildBlocks.mockImplementation(async (id: string) => {
+            if (id === "d1") {
+                return [
+                    { id: "h1", type: "h" },
+                    { id: "c1", type: "callout" }
+                ];
+            }
+            if (id === "h1") {
+                return [{ id: "c1", type: "callout" }];
+            }
+            return [];
+        });
+        getBlockAttrs.mockImplementation(
+            async (id: string): Promise<Record<string, string>> =>
+                id === "c1" ? attrsOf(event()) : {}
+        );
+        await expect(listMeetingBlocks("d1")).resolves.toHaveLength(1);
+    });
+});
+
+describe("title block safety", () => {
+    it("marks the generated title paragraph so sync can find it later", async () => {
+        getChildBlocks.mockResolvedValue([{ id: "title-1", type: "p", markdown: "10:00–11:00 周会" }]);
+        appendBlock.mockResolvedValueOnce("meeting-1");
+        await insertMeeting("d1", event());
+        expect(setBlockAttrs).toHaveBeenCalledWith("title-1", {
+            "custom-calendar-title-block": "1"
+        });
+    });
+
+    it("never rewrites a paragraph when the title block is unknown", async () => {
+        getBlockAttrs.mockResolvedValue(attrsOf(event()));
+        getChildBlocks.mockResolvedValue([
+            { id: "user-p", type: "p", markdown: "用户手写结论" }
+        ]);
+        const meeting = {
+            blockId: "c1",
+            docId: "d1",
+            titleBlockId: null,
+            event: event(),
+            hasConclusion: true,
+            reschedulePending: false,
+            actionItems: []
+        };
+        await expect(updateMeetingMeta(meeting, event({ title: "改名" }))).resolves.toBe(true);
+        expect(updateBlockMarkdown).not.toHaveBeenCalled();
+    });
+});
+
+describe("relocation ordering", () => {
+    it("positions the block by the new event time when provided", async () => {
+        getChildBlocks.mockImplementation(async (id: string) => {
+            if (id === "d2") {
+                return [
+                    { id: "h2", type: "h" },
+                    { id: "c2", type: "callout" }
+                ];
+            }
+            return [];
+        });
+        getBlockAttrs.mockImplementation(
+            async (id: string): Promise<Record<string, string>> => {
+                if (id === "h2") {
+                    return { "custom-calendar-section": "1" };
+                }
+                if (id === "c2") {
+                    return attrsOf(
+                        event({
+                            start: "2026-12-12 09:00",
+                            end: "2026-12-12 10:00",
+                            uid: "uid-2"
+                        })
+                    );
+                }
+                return {};
+            }
+        );
+        const meeting = {
+            blockId: "c1",
+            docId: "d1",
+            titleBlockId: null,
+            event: event({ start: "2026-12-11 10:00", end: "2026-12-11 11:00" }),
+            hasConclusion: false,
+            reschedulePending: false,
+            actionItems: []
+        };
+        const position = event({ date: "2026-12-12", start: "2026-12-12 08:00", end: "2026-12-12 09:00" });
+        await expect(relocateMeeting(meeting, "d2", position)).resolves.toBe(true);
+        expect(moveBlock).toHaveBeenCalledWith("c1", "d2", "h2");
     });
 });

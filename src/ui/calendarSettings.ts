@@ -1,8 +1,10 @@
-import { t } from "@/i18n";
-import { newAccountId } from "@/model/calendar/config";
+import { t, tf } from "@/i18n";
+import { newAccountId, validateServerUrl } from "@/model/calendar/config";
 import { normalizeServerUrl } from "@/model/calendar/caldav";
 import type { CalendarChoice } from "@/model/calendar/types";
 import type { Settings } from "@/model/settings";
+
+export { validateServerUrl } from "@/model/calendar/config";
 
 export interface CalendarSettingsHandlers {
     connect(input: {
@@ -14,32 +16,6 @@ export interface CalendarSettingsHandlers {
         | { ok: false; kind: string; status?: number }
     >;
     onSyncNow(accountId: string): void;
-}
-
-/** Requires https; plain http is allowed only for a local mock server. */
-export function validateServerUrl(url: string): string | null {
-    const trimmed = url.trim();
-    if (trimmed === "") {
-        return "settingsCalendarServerRequired";
-    }
-    const normalized = normalizeServerUrl(trimmed);
-    let parsed: URL;
-    try {
-        parsed = new URL(normalized);
-    } catch {
-        return "settingsCalendarServerInvalid";
-    }
-    if (parsed.protocol === "https:") {
-        return null;
-    }
-    if (
-        parsed.hostname === "localhost" ||
-        parsed.hostname === "127.0.0.1" ||
-        parsed.hostname === "[::1]"
-    ) {
-        return null;
-    }
-    return "settingsCalendarHttpsRequired";
 }
 
 export function validateAccountInput(input: {
@@ -115,7 +91,18 @@ export function buildCalendarSettings(
                 "https://calendar.dingtalk.com/dav"
             );
             server.value = account.serverUrl;
-            server.addEventListener("input", () => (account.serverUrl = server.value));
+            server.addEventListener("input", () => {
+                const next = server.value;
+                // Calendar hrefs are absolute and host-specific; changing the
+                // server must not send credentials to the previous host.
+                const changed =
+                    normalizeServerUrl(next) !== normalizeServerUrl(account.serverUrl);
+                account.serverUrl = next;
+                if (changed && account.calendars.length > 0) {
+                    account.calendars = [];
+                    renderAccounts();
+                }
+            });
 
             const username = element("input", "b3-text-field", "calendar-account-username");
             username.type = "text";
@@ -163,12 +150,14 @@ export function buildCalendarSettings(
                     })
                     .then((result) => {
                         if (!result.ok) {
-                            status.textContent = t(
+                            status.textContent =
                                 result.kind === "unauthorized"
-                                    ? "settingsCalendarUnauthorized"
-                                    : "settingsCalendarConnectFailed",
-                                result.kind === "unauthorized" ? "凭据无效" : "连接失败"
-                            );
+                                    ? t("settingsCalendarUnauthorized", "凭据无效")
+                                    : result.status !== undefined
+                                      ? tf("settingsCalendarConnectFailedStatus", {
+                                            status: result.status
+                                        })
+                                      : t("settingsCalendarConnectFailed", "连接失败");
                             return;
                         }
                         const selected = new Map(
@@ -180,6 +169,9 @@ export function buildCalendarSettings(
                         }));
                         status.textContent = t("settingsCalendarConnected", "连接成功");
                         renderAccounts();
+                    })
+                    .catch(() => {
+                        status.textContent = t("settingsCalendarConnectFailed", "连接失败");
                     })
                     .finally(() => {
                         test.disabled = false;
