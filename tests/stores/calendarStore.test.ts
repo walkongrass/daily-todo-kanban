@@ -156,6 +156,27 @@ describe("applySyncToStore", () => {
         expect(state.lastSyncAt).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
     });
 
+    it("records each account's sync status for the settings cards", () => {
+        const summary: SyncSummary = {
+            perAccount: [
+                { accountId: "a1", status: "ok", events: [] },
+                { accountId: "a2", status: "unauthorized", events: [] }
+            ],
+            created: 0,
+            updated: 0,
+            moved: 0,
+            removed: 0,
+            skipped: 0,
+            pending: []
+        };
+        applySyncToStore(summary, [], config([account("a1"), account("a2")]));
+        expect(get(calendarStore).accountStatuses).toEqual({
+            a1: "ok",
+            a2: "unauthorized"
+        });
+        expect(get(calendarStore).failedAccountIds).toEqual(["a2"]);
+    });
+
     it("hides the calendar when no account has a selected calendar", () => {
         applySyncToStore(
             {

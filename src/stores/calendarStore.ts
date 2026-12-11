@@ -5,18 +5,26 @@ import { findDailyNote } from "@/model/dailyNote";
 import { localDateTime } from "@/model/calendar/ical";
 import { listMeetingBlocks, type StoredMeeting } from "@/model/calendar/meetings";
 import type { PendingMeeting } from "@/model/calendar/apply";
-import type { SyncSummary } from "@/model/calendar/sync";
+import type { AccountSyncResult, SyncSummary } from "@/model/calendar/sync";
 
 export type MeetingCardStatus = "upcoming" | "ongoing" | "pending" | "recorded" | "cancelled";
 
-export interface CalendarViewState {
+/** Per-account result of the last sync run, for settings-card status text. */
+export type AccountSyncStatus = AccountSyncResult["status"];
+
+/** The subset of the view state the settings UI reads. */
+export interface CalendarSyncStatus {
+    syncing: boolean;
+    failedAccountIds: string[];
+    lastSyncAt: string;
+    accountStatuses: Record<string, AccountSyncStatus>;
+}
+
+export interface CalendarViewState extends CalendarSyncStatus {
     visible: boolean;
     meetings: StoredMeeting[];
     pending: PendingMeeting[];
     pendingCount: number;
-    syncing: boolean;
-    failedAccountIds: string[];
-    lastSyncAt: string;
     accountCount: number;
 }
 
@@ -28,7 +36,8 @@ export const EMPTY_CALENDAR_VIEW: CalendarViewState = {
     syncing: false,
     failedAccountIds: [],
     lastSyncAt: "",
-    accountCount: 0
+    accountCount: 0,
+    accountStatuses: {}
 };
 
 export const calendarStore = writable<CalendarViewState>({
@@ -142,7 +151,10 @@ export function applySyncToStore(
             .filter((account) => account.status !== "ok")
             .map((account) => account.accountId),
         lastSyncAt: localDateTime(now).stamp,
-        accountCount: config.accounts.length
+        accountCount: config.accounts.length,
+        accountStatuses: Object.fromEntries(
+            summary.perAccount.map((account) => [account.accountId, account.status])
+        )
     });
 }
 
