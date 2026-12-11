@@ -327,6 +327,7 @@ async function readCallout(
 export async function listMeetingBlocks(docId: string): Promise<StoredMeeting[]> {
     const meetings: StoredMeeting[] = [];
     const visited = new Set<string>();
+    const seenCallouts = new Set<string>();
     const walk = async (parentId: string): Promise<void> => {
         if (visited.has(parentId)) {
             return;
@@ -334,9 +335,13 @@ export async function listMeetingBlocks(docId: string): Promise<StoredMeeting[]>
         visited.add(parentId);
         for (const child of await getChildBlocks(parentId)) {
             if (child.type === "callout") {
+                if (seenCallouts.has(child.id)) {
+                    continue;
+                }
                 const attrs = await getBlockAttrs(child.id);
                 const event = parseMeetingAttrs(child.id, docId, attrs);
                 if (event !== null) {
+                    seenCallouts.add(child.id);
                     meetings.push(await readCallout(child.id, docId, attrs, event));
                     continue;
                 }

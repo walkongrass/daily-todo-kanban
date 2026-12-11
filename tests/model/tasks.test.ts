@@ -439,3 +439,19 @@ describe("meeting backlink", () => {
         expect(r.task.meetingId).toBe("callout-1");
     });
 });
+
+describe("meeting isolation", () => {
+    it("ignores a meeting callout even if it reaches the task loader", () => {
+        expect(
+            normalizeTask({
+                block: {
+                    ...block,
+                    type: "callout",
+                    markdown: "> [!NOTE]\n> 10:00–11:00 周会"
+                },
+                attrs: { "custom-calendar-account": "a1", "custom-calendar-uid": "u1" },
+                docDate: "2026-12-11"
+            })
+        ).toBeNull();
+    });
+});
