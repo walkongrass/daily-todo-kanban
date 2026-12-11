@@ -3,6 +3,8 @@ import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import KanbanBoard from "@/ui/KanbanBoard.svelte";
 import { setMessages } from "@/i18n";
+import type { StoredMeeting } from "@/model/calendar/meetings";
+import type { MeetingEvent } from "@/model/calendar/types";
 import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
 import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
 
@@ -49,7 +51,17 @@ setMessages({
     timelineCloseDay: "关闭任务展开层",
     timelineOpenDay: "展开 {date} 的 {count} 项任务",
     moveNotice: "已把「{title}」移入「{column} · {month}」",
-    undo: "撤销"
+    undo: "撤销",
+    meetingColumnTitle: "会议",
+    meetingColumnSubtitle: "今日 · 按时间 · 不计入任务统计",
+    meetingEmpty: "今天没有会议",
+    meetingSyncNormal: "日历同步正常",
+    meetingSyncNow: "立即同步",
+    meetingPendingBanner: "过去 7 天有 {count} 场会议待补结论：{title}",
+    meetingStatsMeetings: "会议",
+    meetingStatsPending: "待补结论",
+    meetingUntitled: "（无标题会议）",
+    meetingAllDay: "全天"
 }, "zh-CN");
 
 interface BoardProps {
@@ -909,5 +921,83 @@ describe("KanbanBoard", () => {
         expect(
             (loading.getByTestId("export-button") as HTMLButtonElement).disabled
         ).toBe(true);
+    });
+});
+
+function meeting(overrides: Partial<MeetingEvent> = {}): StoredMeeting {
+    return {
+        blockId: "c1",
+        docId: "doc-1",
+        titleBlockId: null,
+        event: {
+            accountId: "a1",
+            calendarHref: "https://cal.example/dav/c1/",
+            uid: "uid-1",
+            recurrenceId: "",
+            href: "https://cal.example/dav/c1/e1.ics",
+            date: "2026-12-11",
+            start: "2026-12-11 10:00",
+            end: "2026-12-11 11:00",
+            allDay: false,
+            title: "周会",
+            location: "",
+            attendees: [],
+            status: "confirmed",
+            rrule: "",
+            ...overrides
+        },
+        hasConclusion: false,
+        reschedulePending: false,
+        actionItems: []
+    };
+}
+
+describe("KanbanBoard meeting column", () => {
+    it("keeps the board unchanged when no calendar is configured", () => {
+        const { queryByTestId } = render(KanbanBoard, {
+            props: baseProps([task("t1", "todo", "写周报")])
+        });
+        expect(queryByTestId("meeting-column")).toBeNull();
+        expect(queryByTestId("meeting-pending-banner")).toBeNull();
+        expect(queryByTestId("board-stats")!.textContent).toContain("会议 0");
+    });
+
+    it("renders the meeting column leftmost, a pending banner and separate stats", () => {
+        const onOpenMeeting = vi.fn();
+        const { getByTestId, container } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "todo", "写周报")]),
+                calendarVisible: true,
+                meetings: [meeting()],
+                calendarPending: [
+                    { blockId: "c1", date: "2026-12-10", title: "评审" }
+                ],
+                onOpenMeeting
+            }
+        });
+        const columns = container.querySelector(".kanban-columns");
+        expect(columns?.children[0].getAttribute("data-testid")).toBe("meeting-column");
+        expect(getByTestId("meeting-column")).toBeTruthy();
+        expect(getByTestId("column-todo")).toBeTruthy();
+        expect(getByTestId("meeting-pending-banner").textContent).toContain(
+            "过去 7 天有 1 场会议待补结论"
+        );
+        fireEvent.click(getByTestId("meeting-pending-banner").querySelector("button")!);
+        expect(onOpenMeeting).toHaveBeenCalledWith("c1");
+        expect(getByTestId("board-stats").textContent).toContain("会议 1");
+        expect(getByTestId("board-stats").textContent).toContain("待补结论 1");
+    });
+
+    it("passes the board search into the meeting column", () => {
+        const { queryByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([]),
+                filter: { scope: "all", priority: "all", search: "不存在的会议", today: "2026-12-11" },
+                calendarVisible: true,
+                meetings: [meeting()]
+            }
+        });
+        expect(queryByTestId("meeting-card-c1")).toBeNull();
+        expect(queryByTestId("meeting-empty")).not.toBeNull();
     });
 });

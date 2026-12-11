@@ -142,6 +142,32 @@
     overflow: auto;
 }
 
+.kanban-columns.with-meetings {
+    grid-template-columns: repeat(5, minmax(200px, 1fr));
+}
+
+.meeting-pending-banner {
+    margin: 4px 0 8px;
+}
+
+.meeting-pending-banner-button {
+    width: 100%;
+    text-align: left;
+    border: 1px solid var(--b3-theme-warning, #d97706);
+    border-radius: 6px;
+    background: var(--b3-theme-warning-light, #fffbeb);
+    color: var(--b3-theme-on-surface, #111827);
+    padding: 6px 10px;
+    cursor: pointer;
+    font-size: 0.82rem;
+}
+
+.board-stats {
+    padding: 4px 2px 0;
+    font-size: 0.75rem;
+    color: var(--b3-theme-on-surface-light, #6b7280);
+}
+
 .kanban-column {
     display: flex;
     flex-direction: column;

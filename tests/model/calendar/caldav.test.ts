@@ -4,9 +4,11 @@ import {
     basicAuthHeader,
     CalDavError,
     davRequest,
+    checkEventExists,
     listCalendars,
     normalizeServerUrl,
     parseCalendarList,
+    queryEvents,
     testConnection
 } from "@/model/calendar/caldav";
 import type { CalendarAccount } from "@/model/calendar/types";
@@ -230,5 +232,86 @@ describe("testConnection", () => {
             kind: "server",
             status: 500
         });
+    });
+});
+
+describe("queryEvents", () => {
+    it("REPORTs a time range and expands the returned calendar-data", async () => {
+        const ics = `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VTIMEZONE
+TZID:Asia/Shanghai
+BEGIN:STANDARD
+DTSTART:19700101T000000
+TZOFFSETFROM:+0800
+TZOFFSETTO:+0800
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:e1@test
+DTSTAMP:20261201T000000Z
+DTSTART;TZID=Asia/Shanghai:20261211T100000
+DTEND;TZID=Asia/Shanghai:20261211T110000
+SUMMARY:周会
+END:VEVENT
+END:VCALENDAR`;
+        const reportXml = `<?xml version="1.0" encoding="utf-8"?>
+<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+  <d:response>
+    <d:href>/dav/cal1/e1.ics</d:href>
+    <d:propstat><d:prop><c:calendar-data>${ics}</c:calendar-data></d:prop></d:propstat>
+  </d:response>
+</d:multistatus>`;
+        transport.mockResolvedValueOnce(response(207, {}, reportXml));
+        const events = await queryEvents(
+            account,
+            "https://cal.example/dav/cal1/",
+            new Date(2026, 11, 11, 0, 0, 0),
+            new Date(2026, 11, 12, 0, 0, 0)
+        );
+        const body = transport.mock.calls[0][1];
+        expect(body.method).toBe("REPORT");
+        expect(body.url).toBe("https://cal.example/dav/cal1/");
+        expect(body.headers).toContainEqual({ Depth: "1" });
+        const xml = Buffer.from(body.payload, "base64").toString("utf8");
+        const range = (date: Date): string =>
+            date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+        expect(xml).toContain("calendar-query");
+        expect(xml).toContain(range(new Date(2026, 11, 11, 0, 0, 0)));
+        expect(xml).toContain(range(new Date(2026, 11, 12, 0, 0, 0)));
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            uid: "e1@test",
+            href: "https://cal.example/dav/cal1/e1.ics",
+            title: "周会"
+        });
+    });
+});
+
+describe("checkEventExists", () => {
+    it("maps 200 to exists and 404 to missing", async () => {
+        transport.mockResolvedValueOnce(response(200, {}, "BEGIN:VCALENDAR"));
+        await expect(
+            checkEventExists(account, "https://cal.example/dav/cal1/e1.ics")
+        ).resolves.toBe("exists");
+        transport.mockResolvedValueOnce(response(404));
+        await expect(
+            checkEventExists(account, "https://cal.example/dav/cal1/e1.ics")
+        ).resolves.toBe("missing");
+    });
+
+    it("returns unknown for auth, server and network failures", async () => {
+        transport.mockResolvedValueOnce(response(401));
+        await expect(checkEventExists(account, "https://cal.example/dav/e.ics")).resolves.toBe(
+            "unknown"
+        );
+        transport.mockResolvedValueOnce(response(500));
+        await expect(checkEventExists(account, "https://cal.example/dav/e.ics")).resolves.toBe(
+            "unknown"
+        );
+        transport.mockResolvedValueOnce({ code: 8, msg: "timeout", data: null });
+        await expect(checkEventExists(account, "https://cal.example/dav/e.ics")).resolves.toBe(
+            "unknown"
+        );
     });
 });

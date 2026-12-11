@@ -1,10 +1,13 @@
 <script lang="ts">
     import { onDestroy } from "svelte";
     import { formatMonthLabel, formatPriorityLabel, t, tf } from "@/i18n";
+    import type { PendingMeeting } from "@/model/calendar/apply";
+    import type { StoredMeeting } from "@/model/calendar/meetings";
     import { compareDates } from "@/model/dates";
     import { settingsStore } from "@/model/settings";
     import { filterTasks, groupTasksByMonth, sortTasks } from "@/model/tasks";
     import type { Priority, Task, TaskFilter, TaskStatus } from "@/model/tasks";
+    import MeetingColumn from "@/ui/MeetingColumn.svelte";
     import TaskCard from "@/ui/TaskCard.svelte";
     import TimelineView from "@/ui/TimelineView.svelte";
 
@@ -23,7 +26,19 @@
         onUndoStatusChange,
         onRefresh,
         onExport,
-        onOpenSettings
+        onOpenSettings,
+        meetings = [],
+        calendarVisible = false,
+        calendarPending = [],
+        calendarSyncing = false,
+        calendarFailedAccountIds = [],
+        calendarAccountCount = 0,
+        calendarLastSyncAt = "",
+        calendarAccountNames = {},
+        calendarCalendarNames = {},
+        onOpenMeeting = () => undefined,
+        onSyncNow = () => undefined,
+        onFixAccounts = () => undefined
     }: {
         tasks: Task[];
         filter: TaskFilter;
@@ -47,6 +62,18 @@
         onRefresh(): void;
         onExport(): void;
         onOpenSettings(): void;
+        meetings?: StoredMeeting[];
+        calendarVisible?: boolean;
+        calendarPending?: PendingMeeting[];
+        calendarSyncing?: boolean;
+        calendarFailedAccountIds?: string[];
+        calendarAccountCount?: number;
+        calendarLastSyncAt?: string;
+        calendarAccountNames?: Record<string, string>;
+        calendarCalendarNames?: Record<string, string>;
+        onOpenMeeting?(blockId: string): void;
+        onSyncNow?(): void;
+        onFixAccounts?(): void;
     } = $props();
 
     let view = $state<"board" | "timeline">("board");
@@ -483,7 +510,42 @@
     {/if}
 
     {#if view === "board"}
-        <div class="kanban-columns" onclick={handleBoardClick}>
+        {#if calendarVisible && calendarPending.length > 0}
+            <div class="meeting-pending-banner" data-testid="meeting-pending-banner">
+                <button
+                    class="meeting-pending-banner-button"
+                    type="button"
+                    onclick={() => onOpenMeeting(calendarPending[0].blockId)}
+                >
+                    {tf("meetingPendingBanner", {
+                        count: calendarPending.length,
+                        title: calendarPending[0].title
+                    })}
+                </button>
+            </div>
+        {/if}
+        <div
+            class="kanban-columns"
+            class:with-meetings={calendarVisible}
+            onclick={handleBoardClick}
+        >
+        {#if calendarVisible}
+            <MeetingColumn
+                visible={calendarVisible}
+                {meetings}
+                pendingCount={calendarPending.length}
+                syncing={calendarSyncing}
+                failedAccountIds={calendarFailedAccountIds}
+                accountCount={calendarAccountCount}
+                lastSyncAt={calendarLastSyncAt}
+                accountNames={calendarAccountNames}
+                calendarNames={calendarCalendarNames}
+                search={filter.search}
+                {onOpenMeeting}
+                {onSyncNow}
+                {onFixAccounts}
+            />
+        {/if}
         {#each columns as column (column.status)}
             <!-- Card interactions are delegated per column: clicks open the
                  detail, drags start on a card and drops know their target. -->
@@ -591,6 +653,12 @@
                 {/if}
             </section>
         {/each}
+        </div>
+        <div class="board-stats" data-testid="board-stats">
+            {t("meetingStatsMeetings", "会议")} {meetings.length} · {t(
+                "meetingStatsPending",
+                "待补结论"
+            )} {calendarPending.length}
         </div>
     {:else}
         <TimelineView tasks={visibleTasks} {filter} onOpenDetail={onOpenDetail} />

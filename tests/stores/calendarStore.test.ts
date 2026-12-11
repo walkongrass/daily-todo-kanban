@@ -1,0 +1,175 @@
+import { get } from "svelte/store";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { findDailyNote } from "@/model/dailyNote";
+import { listMeetingBlocks } from "@/model/calendar/meetings";
+import { normalizeCalendarConfig } from "@/model/calendar/config";
+import type { StoredMeeting } from "@/model/calendar/meetings";
+import type { MeetingEvent } from "@/model/calendar/types";
+import type { SyncSummary } from "@/model/calendar/sync";
+import {
+    applySyncToStore,
+    calendarStore,
+    EMPTY_CALENDAR_VIEW,
+    loadTodayMeetings,
+    meetingCardStatus,
+    meetingStatusKey
+} from "@/stores/calendarStore";
+
+vi.mock("@/model/dailyNote", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@/model/dailyNote")>();
+    return { ...actual, findDailyNote: vi.fn() };
+});
+
+vi.mock("@/model/calendar/meetings", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@/model/calendar/meetings")>();
+    return { ...actual, listMeetingBlocks: vi.fn() };
+});
+
+const mockedFind = vi.mocked(findDailyNote);
+const mockedList = vi.mocked(listMeetingBlocks);
+
+function event(overrides: Partial<MeetingEvent> = {}): MeetingEvent {
+    return {
+        accountId: "a1",
+        calendarHref: "https://cal.example/dav/c1/",
+        uid: "uid-1@example",
+        recurrenceId: "",
+        href: "https://cal.example/dav/c1/e1.ics",
+        date: "2026-12-11",
+        start: "2026-12-11 10:00",
+        end: "2026-12-11 11:00",
+        allDay: false,
+        title: "周会",
+        location: "",
+        attendees: [],
+        status: "confirmed",
+        rrule: "",
+        ...overrides
+    };
+}
+
+function stored(overrides: Partial<StoredMeeting> = {}): StoredMeeting {
+    return {
+        blockId: "c1",
+        docId: "doc-1",
+        titleBlockId: null,
+        event: event(),
+        hasConclusion: false,
+        reschedulePending: false,
+        actionItems: [],
+        ...overrides
+    };
+}
+
+function config(accounts: unknown[] = []) {
+    return normalizeCalendarConfig({ accounts });
+}
+
+function account(id: string, selected = true) {
+    return {
+        id,
+        name: id,
+        serverUrl: "https://cal.example/dav",
+        username: "u",
+        password: "p",
+        enabled: true,
+        calendars: [{ href: `https://cal.example/dav/${id}/`, displayName: id, selected }]
+    };
+}
+
+beforeEach(() => {
+    calendarStore.set({ ...EMPTY_CALENDAR_VIEW, meetings: [] });
+    vi.clearAllMocks();
+});
+
+describe("meetingCardStatus", () => {
+    const now = new Date(2026, 11, 11, 12, 0, 0);
+
+    it("derives upcoming, ongoing, pending and recorded from time and content", () => {
+        expect(meetingCardStatus(stored(), new Date(2026, 11, 11, 9, 0, 0))).toBe("upcoming");
+        expect(meetingCardStatus(stored(), new Date(2026, 11, 11, 10, 30, 0))).toBe("ongoing");
+        expect(meetingCardStatus(stored(), now)).toBe("pending");
+        expect(meetingCardStatus(stored({ hasConclusion: true }), now)).toBe("recorded");
+    });
+
+    it("treats cancelled and removed as cancelled", () => {
+        expect(meetingCardStatus(stored({ event: event({ status: "cancelled" }) }), now)).toBe(
+            "cancelled"
+        );
+        expect(meetingCardStatus(stored({ event: event({ status: "removed" }) }), now)).toBe(
+            "cancelled"
+        );
+    });
+});
+
+describe("meetingStatusKey", () => {
+    const now = new Date(2026, 11, 11, 12, 0, 0);
+
+    it("maps every state to its i18n key, including removed", () => {
+        expect(meetingStatusKey(stored(), new Date(2026, 11, 11, 9, 0, 0))).toBe("meetingUpcoming");
+        expect(meetingStatusKey(stored(), new Date(2026, 11, 11, 10, 30, 0))).toBe("meetingOngoing");
+        expect(meetingStatusKey(stored(), now)).toBe("meetingPending");
+        expect(meetingStatusKey(stored({ hasConclusion: true }), now)).toBe("meetingRecorded");
+        expect(meetingStatusKey(stored({ event: event({ status: "cancelled" }) }), now)).toBe(
+            "meetingCancelled"
+        );
+        expect(meetingStatusKey(stored({ event: event({ status: "removed" }) }), now)).toBe(
+            "meetingRemoved"
+        );
+    });
+});
+
+describe("loadTodayMeetings", () => {
+    it("returns the day's meeting blocks, or nothing without a note", async () => {
+        mockedFind.mockResolvedValueOnce("doc-1");
+        mockedList.mockResolvedValueOnce([stored()]);
+        await expect(loadTodayMeetings("nb", "2026-12-11")).resolves.toEqual([stored()]);
+        expect(mockedList).toHaveBeenCalledWith("doc-1");
+
+        mockedFind.mockResolvedValueOnce(null);
+        await expect(loadTodayMeetings("nb", "2026-12-11")).resolves.toEqual([]);
+    });
+});
+
+describe("applySyncToStore", () => {
+    it("publishes visibility, today's meetings, pending, failures and account count", () => {
+        const summary: SyncSummary = {
+            perAccount: [
+                { accountId: "a1", status: "ok", events: [] },
+                { accountId: "a2", status: "unauthorized", events: [] }
+            ],
+            created: 0,
+            updated: 0,
+            moved: 0,
+            removed: 0,
+            skipped: 0,
+            pending: [{ blockId: "p1", date: "2026-12-10", title: "待补会议" }]
+        };
+        applySyncToStore(summary, [stored()], config([account("a1"), account("a2")]));
+        const state = get(calendarStore);
+        expect(state.visible).toBe(true);
+        expect(state.meetings).toEqual([stored()]);
+        expect(state.pendingCount).toBe(1);
+        expect(state.failedAccountIds).toEqual(["a2"]);
+        expect(state.accountCount).toBe(2);
+        expect(state.lastSyncAt).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    });
+
+    it("hides the calendar when no account has a selected calendar", () => {
+        applySyncToStore(
+            {
+                perAccount: [],
+                created: 0,
+                updated: 0,
+                moved: 0,
+                removed: 0,
+                skipped: 0,
+                pending: []
+            },
+            [],
+            config([account("a1", false)])
+        );
+        expect(get(calendarStore).visible).toBe(false);
+        expect(get(calendarStore).meetings).toEqual([]);
+    });
+});

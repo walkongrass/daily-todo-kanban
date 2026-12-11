@@ -1,5 +1,6 @@
 import { ApiError, forwardProxy, type ForwardProxyResult } from "@/api";
 import { toBase64Utf8 } from "@/model/calendar/base64";
+import { expandIcs, type RawOccurrence } from "@/model/calendar/ical";
 import type { CalendarAccount, CalendarChoice } from "@/model/calendar/types";
 
 export type CalDavErrorKind = "unauthorized" | "network" | "server" | "parse" | "redirect";
@@ -147,6 +148,99 @@ export async function listCalendars(account: CalendarAccount): Promise<CalendarC
         ...calendar,
         selected: selected.get(calendar.href) ?? false
     }));
+}
+
+function utcStamp(date: Date): string {
+    return date
+        .toISOString()
+        .replace(/[-:]/g, "")
+        .replace(/\.\d{3}Z$/, "Z");
+}
+
+function calendarQueryBody(start: Date, end: Date): string {
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>' +
+        '<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' +
+        "<d:prop><d:getetag/><c:calendar-data/></d:prop>" +
+        '<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">' +
+        `<c:time-range start="${utcStamp(start)}" end="${utcStamp(end)}"/>` +
+        "</c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"
+    );
+}
+
+/**
+ * REPORTs a calendar-query for the range and expands every returned
+ * calendar-data payload. Cross-origin hrefs are ignored so a malicious
+ * server cannot point later requests (with credentials) elsewhere.
+ */
+export async function queryEvents(
+    account: CalendarAccount,
+    calendarHref: string,
+    start: Date,
+    end: Date,
+    options: { includeAllDay: boolean } = { includeAllDay: false }
+): Promise<RawOccurrence[]> {
+    const result = await davRequest(account, {
+        method: "REPORT",
+        url: calendarHref,
+        body: calendarQueryBody(start, end),
+        contentType: 'application/xml; charset="utf-8"',
+        headers: { Depth: "1" },
+        timeoutMs: 30000
+    });
+    if (result.status !== 207 && result.status !== 200) {
+        throw new CalDavError(
+            "server",
+            `calendar query failed with status ${result.status}`,
+            result.status
+        );
+    }
+    const doc = new DOMParser().parseFromString(result.body, "application/xml");
+    if (doc.getElementsByTagName("parsererror").length > 0) {
+        throw new CalDavError("parse", "invalid calendar-query response");
+    }
+    const base = new URL(calendarHref);
+    const occurrences: RawOccurrence[] = [];
+    for (const response of Array.from(doc.getElementsByTagNameNS(DAV_NS, "response"))) {
+        const hrefText =
+            response.getElementsByTagNameNS(DAV_NS, "href")[0]?.textContent?.trim() ?? "";
+        const data =
+            response.getElementsByTagNameNS(CALDAV_NS, "calendar-data")[0]?.textContent ?? "";
+        if (hrefText === "" || data.trim() === "") {
+            continue;
+        }
+        let href: URL;
+        try {
+            href = new URL(hrefText, base);
+        } catch {
+            continue;
+        }
+        if (!sameOrigin(href, base)) {
+            continue;
+        }
+        occurrences.push(
+            ...expandIcs(data, href.toString(), start, end, {
+                includeAllDay: options.includeAllDay
+            })
+        );
+    }
+    return occurrences;
+}
+
+/** Targeted href check: only a 404 confirms deletion; every other error is unknown. */
+export async function checkEventExists(
+    account: CalendarAccount,
+    href: string
+): Promise<"exists" | "missing" | "unknown"> {
+    try {
+        const result = await davRequest(account, { method: "GET", url: href, timeoutMs: 10000 });
+        return result.status >= 200 && result.status < 300 ? "exists" : "unknown";
+    } catch (error) {
+        if (error instanceof CalDavError && error.status === 404) {
+            return "missing";
+        }
+        return "unknown";
+    }
 }
 
 /** Probes discovery and maps failures to a settings-friendly status. */
