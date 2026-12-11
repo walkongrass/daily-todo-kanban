@@ -74,6 +74,7 @@ interface BoardProps {
     onCreate: () => void;
     onOpenDetail: (taskId: string) => void;
     onCloseDetail: () => void;
+    onCloseMeeting: () => void;
     onOpenSource: (taskId: string) => void;
     onStatusChange: (taskId: string, status: TaskStatus) => void;
     onRefresh: () => void;
@@ -116,6 +117,7 @@ function baseProps(tasks: Task[]): BoardProps {
         onCreate: vi.fn(),
         onOpenDetail: vi.fn(),
         onCloseDetail: vi.fn(),
+        onCloseMeeting: vi.fn(),
         onOpenSource: vi.fn(),
         onStatusChange: vi.fn(),
         onRefresh: vi.fn(),
@@ -999,5 +1001,60 @@ describe("KanbanBoard meeting column", () => {
         });
         expect(queryByTestId("meeting-card-c1")).toBeNull();
         expect(queryByTestId("meeting-empty")).not.toBeNull();
+    });
+
+    it("closes both drawers on a blank board click", async () => {
+        const onCloseDetail = vi.fn();
+        const onCloseMeeting = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([]),
+                calendarVisible: true,
+                meetings: [meeting()],
+                onCloseDetail,
+                onCloseMeeting
+            }
+        });
+        const body = getByTestId("column-todo").querySelector(
+            ".kanban-column-body"
+        ) as HTMLElement;
+        await fireEvent.click(body);
+        expect(onCloseDetail).toHaveBeenCalledTimes(1);
+        expect(onCloseMeeting).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not treat meeting cards, the pending entry or the banner as blank", async () => {
+        const onCloseMeeting = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([]),
+                calendarVisible: true,
+                meetings: [
+                    meeting({ date: "2026-12-09", start: "2026-12-09 10:00", end: "2026-12-09 11:00" })
+                ],
+                calendarPending: [{ blockId: "c1", date: "2026-12-10", title: "评审" }],
+                onCloseMeeting
+            }
+        });
+
+        await fireEvent.click(getByTestId("meeting-card-c1"));
+        await fireEvent.click(getByTestId("meeting-pending-entry"));
+        await fireEvent.click(getByTestId("meeting-pending-banner").querySelector("button")!);
+        expect(onCloseMeeting).not.toHaveBeenCalled();
+    });
+
+    it("keeps the meeting panel open on a blank timeline click", async () => {
+        const onCloseMeeting = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "todo", "写周报")]),
+                calendarVisible: true,
+                meetings: [meeting()],
+                onCloseMeeting
+            }
+        });
+        await fireEvent.click(getByTestId("view-timeline"));
+        await fireEvent.click(getByTestId("timeline-view"));
+        expect(onCloseMeeting).not.toHaveBeenCalled();
     });
 });

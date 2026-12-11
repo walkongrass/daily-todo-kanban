@@ -63,8 +63,35 @@ vi.mock("@/model/taskActions", () => ({
     updateTaskTitle: vi.fn()
 }));
 
+// The calendar surface is mocked at the kernel boundary: these tests cover the
+// container's panel coordination, not CalDAV I/O.
+vi.mock("@/model/calendar/meetings", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@/model/calendar/meetings")>();
+    return {
+        ...actual,
+        readMeetingDetail: vi.fn(),
+        readConclusionArea: vi.fn(),
+        saveConclusion: vi.fn(),
+        addActionItem: vi.fn(),
+        convertActionItem: vi.fn(),
+        getMeetingSummary: vi.fn()
+    };
+});
+
+vi.mock("@/model/calendar/runtime", () => ({
+    calendarScheduler: { boardOpened: vi.fn() },
+    runCalendarSync: vi.fn()
+}));
+
 import { configureAssetUpload } from "@/api";
 import { setMessages } from "@/i18n";
+import {
+    getMeetingSummary,
+    readConclusionArea,
+    readMeetingDetail,
+    type StoredMeeting
+} from "@/model/calendar/meetings";
+import type { MeetingEvent } from "@/model/calendar/types";
 import {
     addAutoLog,
     addLog,
@@ -81,6 +108,7 @@ import {
     setTaskStatus
 } from "@/model/taskActions";
 import { loadTasks } from "@/model/tasks";
+import { calendarStore, EMPTY_CALENDAR_VIEW } from "@/stores/calendarStore";
 import { scheduleRefresh, taskState } from "@/stores/taskStore";
 import KanbanTab from "@/ui/KanbanTab.svelte";
 import { fetchAssetBytes, probeAsset } from "@/ui/assetTransport";
@@ -202,6 +230,73 @@ function log(id: string, content: string, auto = false): LogEntry {
     return { id, content, created: "2026-12-07 10:00", auto };
 }
 
+function meeting(overrides: Partial<MeetingEvent> = {}): StoredMeeting {
+    return {
+        blockId: "c1",
+        docId: "doc-1",
+        titleBlockId: null,
+        event: {
+            accountId: "a1",
+            calendarHref: "https://cal.example/dav/c1/",
+            uid: "uid-1",
+            recurrenceId: "",
+            href: "https://cal.example/dav/c1/e1.ics",
+            date: "2026-12-09",
+            start: "2026-12-09 10:00",
+            end: "2026-12-09 11:00",
+            allDay: false,
+            title: "周会",
+            location: "",
+            attendees: [],
+            status: "confirmed",
+            rrule: "",
+            ...overrides
+        },
+        hasConclusion: false,
+        reschedulePending: false,
+        actionItems: []
+    };
+}
+
+/** Makes the meeting column visible and seeds the calendar view store. */
+function arrangeCalendar(meetings: StoredMeeting[]): void {
+    settingsStore.set({
+        ...DEFAULT_SETTINGS,
+        dailyNoteNotebook: "nb",
+        calendar: {
+            accounts: [
+                {
+                    id: "a1",
+                    name: "工作",
+                    serverUrl: "https://cal.example/dav/",
+                    username: "u",
+                    password: "p",
+                    enabled: true,
+                    calendars: [
+                        {
+                            href: "https://cal.example/dav/c1/",
+                            displayName: "工作日历",
+                            selected: true
+                        }
+                    ]
+                }
+            ],
+            autoSyncOnOpen: false,
+            syncInterval: "30min",
+            backfillDays: 7,
+            includeAllDay: false,
+            autoCreateDailyNote: true
+        }
+    });
+    calendarStore.set({
+        ...EMPTY_CALENDAR_VIEW,
+        visible: true,
+        meetings,
+        pending: [],
+        accountCount: 1
+    });
+}
+
 function renderTab() {
     return render(KanbanTab, {
         props: { app: APP, onOpenSettings: vi.fn() }
@@ -223,6 +318,10 @@ beforeEach(() => {
     autoSeq = 0;
     settingsStore.set({ ...DEFAULT_SETTINGS, dailyNoteNotebook: "nb" });
     taskState.set({ tasks: [], loading: false, error: "" });
+    calendarStore.set({ ...EMPTY_CALENDAR_VIEW });
+    vi.mocked(readMeetingDetail).mockResolvedValue(null);
+    vi.mocked(readConclusionArea).mockResolvedValue("");
+    vi.mocked(getMeetingSummary).mockResolvedValue(null);
     vi.mocked(loadTasks).mockResolvedValue([]);
     vi.mocked(loadLogs).mockResolvedValue([]);
     vi.mocked(loadLogsForTasks).mockResolvedValue(new Map());
@@ -1060,5 +1159,126 @@ describe("KanbanTab", () => {
             4000,
             "error"
         );
+    });
+});
+
+describe("meeting detail and task detail exclusivity", () => {
+    it("closes the meeting panel when a task detail opens", async () => {
+        const m = meeting();
+        arrangeCalendar([m]);
+        vi.mocked(readMeetingDetail).mockResolvedValue(m);
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("meeting-card-c1")).toBeTruthy());
+        await fireEvent.click(getByTestId("meeting-card-c1"));
+        await waitFor(() => expect(getByTestId("meeting-detail")).toBeTruthy());
+
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-description-input")).toBeTruthy());
+        expect(queryByTestId("meeting-detail")).toBeNull();
+    });
+
+    it("closes the task detail when a meeting opens", async () => {
+        const m = meeting();
+        arrangeCalendar([m]);
+        vi.mocked(readMeetingDetail).mockResolvedValue(m);
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-description-input")).toBeTruthy());
+
+        await fireEvent.click(getByTestId("meeting-card-c1"));
+        await waitFor(() => expect(getByTestId("meeting-detail")).toBeTruthy());
+        expect(queryByTestId("detail-description-input")).toBeNull();
+    });
+
+    it("switches from the task detail's meeting link to the meeting panel", async () => {
+        const m = meeting();
+        arrangeCalendar([m]);
+        vi.mocked(readMeetingDetail).mockResolvedValue(m);
+        vi.mocked(getMeetingSummary).mockResolvedValue({
+            title: "周会",
+            date: "2026-12-09"
+        });
+        vi.mocked(loadTasks).mockResolvedValue([task({ meetingId: "c1" })]);
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-description-input")).toBeTruthy());
+        await waitFor(() => expect(getByTestId("task-open-meeting")).toBeTruthy());
+
+        await fireEvent.click(getByTestId("task-open-meeting"));
+        await waitFor(() => expect(getByTestId("meeting-detail")).toBeTruthy());
+        expect(queryByTestId("detail-description-input")).toBeNull();
+    });
+
+    it("closes the meeting panel when blank board space is clicked", async () => {
+        const m = meeting();
+        arrangeCalendar([m]);
+        vi.mocked(readMeetingDetail).mockResolvedValue(m);
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("meeting-card-c1")).toBeTruthy());
+        await fireEvent.click(getByTestId("meeting-card-c1"));
+        await waitFor(() => expect(getByTestId("meeting-detail")).toBeTruthy());
+
+        await fireEvent.click(getByTestId("column-todo"));
+        await waitFor(() => expect(queryByTestId("meeting-detail")).toBeNull());
+    });
+
+    it("switches meetings inside the open panel", async () => {
+        const first = meeting();
+        const second: StoredMeeting = {
+            ...meeting(),
+            blockId: "c2",
+            event: {
+                ...meeting().event,
+                uid: "uid-2",
+                href: "https://cal.example/dav/c1/e2.ics",
+                start: "2026-12-09 14:00",
+                end: "2026-12-09 15:00",
+                title: "评审"
+            }
+        };
+        arrangeCalendar([first, second]);
+        vi.mocked(readMeetingDetail).mockImplementation(async (blockId) =>
+            blockId === "c2" ? second : first
+        );
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("meeting-card-c1")).toBeTruthy());
+        await fireEvent.click(getByTestId("meeting-card-c1"));
+        await waitFor(() =>
+            expect(getByTestId("meeting-detail").textContent).toContain("周会")
+        );
+
+        await fireEvent.click(getByTestId("meeting-card-c2"));
+        await waitFor(() =>
+            expect(getByTestId("meeting-detail").textContent).toContain("评审")
+        );
+    });
+
+    it("closes the meeting panel when a task opens from the timeline", async () => {
+        const m = meeting();
+        arrangeCalendar([m]);
+        vi.mocked(readMeetingDetail).mockResolvedValue(m);
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("meeting-card-c1")).toBeTruthy());
+        await fireEvent.click(getByTestId("meeting-card-c1"));
+        await waitFor(() => expect(getByTestId("meeting-detail")).toBeTruthy());
+
+        await fireEvent.click(getByTestId("view-timeline"));
+        await waitFor(() => expect(getByTestId("timeline-task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("timeline-task-t1"));
+        await waitFor(() => expect(getByTestId("detail-description-input")).toBeTruthy());
+        expect(queryByTestId("meeting-detail")).toBeNull();
     });
 });

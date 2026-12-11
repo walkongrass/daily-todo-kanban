@@ -180,6 +180,10 @@
     });
 
     async function openMeeting(blockId: string): Promise<void> {
+        // One drawer at a time: opening a meeting discards the task drawer
+        // (unsaved edits follow the close semantics), including when the
+        // request starts from the drawer's own meeting backlink.
+        closeDetail();
         const detail = await readMeetingDetail(blockId);
         if (detail === null) {
             return;
@@ -718,6 +722,8 @@
         if (!task) {
             return;
         }
+        // One drawer at a time: opening a task closes the meeting drawer.
+        closeMeeting();
         selectedTaskId = taskId;
         logs = [];
         logsLoading = true;
@@ -1116,6 +1122,7 @@
     onCreate={handleCreate}
     onOpenDetail={handleOpenDetail}
     onCloseDetail={closeDetail}
+    onCloseMeeting={closeMeeting}
     onOpenSource={openSource}
     onStatusChange={handleStatusChange}
     onUndoStatusChange={(taskId, status, start, end, progress) =>

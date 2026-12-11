@@ -21,6 +21,7 @@
         onCreate,
         onOpenDetail,
         onCloseDetail,
+        onCloseMeeting = () => undefined,
         onOpenSource,
         onStatusChange,
         onUndoStatusChange,
@@ -49,6 +50,8 @@
         onCreate(): void;
         onOpenDetail(taskId: string): void;
         onCloseDetail(): void;
+        /** Closes the meeting drawer; the board blank-click rule closes both. */
+        onCloseMeeting?: () => void;
         onOpenSource(taskId: string): void;
         onStatusChange(taskId: string, status: TaskStatus): void;
         /** Restores the previous status and dates after an archive drag. */
@@ -258,11 +261,22 @@
         if (!(event.target instanceof Element)) {
             return;
         }
+        // Meeting cards and their pending entry have their own open handlers;
+        // treating them as blank would close the panel the click is opening.
+        if (
+            event.target.closest(
+                ".meeting-card, .meeting-pending-entry, .meeting-pending-banner"
+            )
+        ) {
+            clearClickTimer();
+            return;
+        }
         if (event.target.closest(".task-card, .kanban-topbar, .task-month-header")) {
             return;
         }
         clearClickTimer();
         onCloseDetail();
+        onCloseMeeting();
     }
 
     function handleColumnDblClick(event: MouseEvent, status: TaskStatus): void {
