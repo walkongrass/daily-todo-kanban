@@ -32,6 +32,18 @@ describe("locale files", () => {
         }
     });
 
+    it("defines the settings-redesign messages in every locale", () => {
+        const zh = loadLocale("zh_CN.json");
+        const en = loadLocale("en_US.json");
+        expect(zh.settingsCalendarManage).toBe("管理账号");
+        expect(en.settingsCalendarManage).toBe("Manage accounts");
+        expect(zh.settingsCalendarGroup).toBe("会议日历（CalDAV）");
+        expect(en.settingsCalendarGroup).toBe("Meeting calendars (CalDAV)");
+        expect(zh.settingsCalendarDingTalkUrlTemplate).toBe(
+            "https://calendar.dingtalk.com/dav/<CalDAV用户名>/primary/"
+        );
+    });
+
     it("defines the already-adopted message in every locale", () => {
         // Minor 9: a no-op adoption must not claim success; the message key
         // exists in both locales with the same semantics.
