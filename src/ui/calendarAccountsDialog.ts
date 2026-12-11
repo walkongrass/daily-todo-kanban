@@ -791,7 +791,7 @@ export function buildCalendarAccountsPanel(
 
         const main = el("div", "calendar-account-main");
         const title = el("div", "calendar-account-title");
-        const name = el("span", "calendar-account-name");
+        const name = el("span", "calendar-account-name", "calendar-account-name");
         name.textContent = account.name;
         const status = statusOf(account);
         const statusEl = el(

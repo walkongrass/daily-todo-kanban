@@ -92,6 +92,7 @@ setMessages(
         settingsCalendarEventsOnly: "仅同步事件",
         settingsCalendarSelectAtLeastOne: "请至少选择一个日历",
         settingsCalendarAccountAdded: "账号已添加，会议将同步到日记",
+        settingsCalendarAccountUpdated: "账号已更新",
         settingsCalendarDefaultDingTalkName: "我的钉钉日历",
         settingsCalendarFocusServer: "请填写服务器地址",
         settingsCalendarFocusUsername: "请填写账号",
@@ -551,5 +552,188 @@ describe("calendar accounts dialog — add wizard", () => {
         primary.click();
         expect(q<HTMLInputElement>(m.panel.element, "calendar-choice")).toBeTruthy();
         expect(connect).toHaveBeenCalledTimes(1);
+    });
+});
+
+function openEdit(mounted: Mounted): void {
+    q<HTMLButtonElement>(mounted.panel.element, "calendar-edit").click();
+}
+
+function editAccount(overrides: Partial<CalendarAccount> = {}): CalendarAccount {
+    return account({
+        serverUrl: "https://calendar.dingtalk.com/dav/u_1/primary/",
+        username: "u_1",
+        calendars: [{ href: "c1", displayName: "C1", selected: true }],
+        ...overrides
+    });
+}
+
+describe("calendar accounts dialog — edit flow", () => {
+    it("opens the editor for a saved DingTalk /primary/ account", () => {
+        const m = mount(draftOf([editAccount()]));
+        openEdit(m);
+        expect(m.handlers.onTitle).toHaveBeenLastCalledWith("编辑账号");
+        expect(
+            m.panel.element.querySelector('[data-testid="calendar-form-server"]')
+        ).toBeNull();
+        expect(q<HTMLInputElement>(m.panel.element, "calendar-form-user").value).toBe("u_1");
+        const pass = q<HTMLInputElement>(m.panel.element, "calendar-form-password");
+        expect(pass.value).toBe("");
+        expect(pass.placeholder).toBe("留空保持不变");
+    });
+
+    it("skips the test only when fields are unchanged and calendars exist", () => {
+        const m = mount(draftOf([editAccount()]));
+        openEdit(m);
+        const primary = q<HTMLButtonElement>(m.panel.element, "calendar-test");
+        expect(primary.textContent).toBe("下一步");
+        primary.click();
+        const box = q<HTMLInputElement>(m.panel.element, "calendar-choice");
+        expect(box.checked).toBe(true);
+        expect(m.handlers.connect).not.toHaveBeenCalled();
+    });
+
+    it("forces a test for an old account without selected calendars", async () => {
+        const connect = vi.fn(async () => ({
+            ok: true as const,
+            calendars: [{ href: "c1", displayName: "C1", selected: false }]
+        }));
+        const m = mount(draftOf([editAccount({ calendars: [] })]), { connect });
+        openEdit(m);
+        const primary = q<HTMLButtonElement>(m.panel.element, "calendar-test");
+        expect(primary.textContent).toBe("测试连接");
+        primary.click();
+        await vi.waitFor(() => expect(connect).toHaveBeenCalled());
+        expect(connect).toHaveBeenCalledWith({
+            serverUrl: "https://calendar.dingtalk.com/dav/u_1/primary/",
+            username: "u_1",
+            password: "secret"
+        });
+        await vi.waitFor(() =>
+            expect(q<HTMLInputElement>(m.panel.element, "calendar-choice")).toBeTruthy()
+        );
+    });
+
+    it("forces a test after a connection field changes and saves the new username", async () => {
+        const connect = vi.fn(async () => ({
+            ok: true as const,
+            calendars: [{ href: "c1", displayName: "C1", selected: false }]
+        }));
+        const m = mount(draftOf([editAccount()]), { connect });
+        openEdit(m);
+        fill(m, "calendar-form-user", "u_2");
+        const primary = q<HTMLButtonElement>(m.panel.element, "calendar-test");
+        expect(primary.textContent).toBe("测试连接");
+        primary.click();
+        await vi.waitFor(() => expect(connect).toHaveBeenCalled());
+        expect(connect).toHaveBeenCalledWith({
+            serverUrl: "https://calendar.dingtalk.com/dav/u_2/primary/",
+            username: "u_2",
+            password: "secret"
+        });
+        await vi.waitFor(() =>
+            expect(q<HTMLInputElement>(m.panel.element, "calendar-choice")).toBeTruthy()
+        );
+        const box = q<HTMLInputElement>(m.panel.element, "calendar-choice");
+        expect(box.checked).toBe(true);
+        q<HTMLButtonElement>(m.panel.element, "calendar-finish").click();
+        const edited = m.draft.accounts[0];
+        expect(edited.username).toBe("u_2");
+        expect(edited.serverUrl).toBe("https://calendar.dingtalk.com/dav/u_2/primary/");
+        expect(edited.password).toBe("secret");
+        expect(m.handlers.notify).toHaveBeenCalledWith("账号已更新");
+    });
+
+    it("saves a typed password and the merged calendar selection", async () => {
+        const connect = vi.fn(async () => ({
+            ok: true as const,
+            calendars: [
+                { href: "c1", displayName: "C1", selected: false },
+                { href: "c2", displayName: "C2", selected: false }
+            ]
+        }));
+        const m = mount(draftOf([editAccount()]), { connect });
+        openEdit(m);
+        fill(m, "calendar-form-password", "newpass");
+        q<HTMLButtonElement>(m.panel.element, "calendar-test").click();
+        await vi.waitFor(() => expect(connect).toHaveBeenCalled());
+        expect(connect).toHaveBeenCalledWith({
+            serverUrl: "https://calendar.dingtalk.com/dav/u_1/primary/",
+            username: "u_1",
+            password: "newpass"
+        });
+        await vi.waitFor(() =>
+            expect(m.panel.element.querySelectorAll('[data-testid="calendar-choice"]')).toHaveLength(2)
+        );
+        const boxes = m.panel.element.querySelectorAll<HTMLInputElement>(
+            '[data-testid="calendar-choice"]'
+        );
+        expect(boxes[0].checked).toBe(true);
+        boxes[1].checked = true;
+        boxes[1].dispatchEvent(new Event("change"));
+        q<HTMLButtonElement>(m.panel.element, "calendar-finish").click();
+        const edited = m.draft.accounts[0];
+        expect(edited.password).toBe("newpass");
+        expect(edited.calendars).toEqual([
+            { href: "c1", displayName: "C1", selected: true },
+            { href: "c2", displayName: "C2", selected: true }
+        ]);
+    });
+
+    it("accepts /primary without the trailing slash when editing", () => {
+        const m = mount(
+            draftOf([editAccount({ serverUrl: "https://calendar.dingtalk.com/dav/u_1/primary" })])
+        );
+        openEdit(m);
+        expect(
+            m.panel.element.querySelector('[data-testid="calendar-form-server"]')
+        ).toBeNull();
+        expect(q<HTMLButtonElement>(m.panel.element, "calendar-test").textContent).toBe(
+            "下一步"
+        );
+    });
+
+    it("prefills a generic account and requires a test after the address changes", () => {
+        const m = mount(
+            draftOf([
+                account({
+                    serverUrl: "https://nextcloud.example.com/dav",
+                    username: "me",
+                    calendars: [{ href: "c1", displayName: "C1", selected: true }]
+                })
+            ])
+        );
+        openEdit(m);
+        expect(q<HTMLInputElement>(m.panel.element, "calendar-form-server").value).toBe(
+            "https://nextcloud.example.com/dav"
+        );
+        expect(q<HTMLInputElement>(m.panel.element, "calendar-form-user").value).toBe("me");
+        expect(q<HTMLButtonElement>(m.panel.element, "calendar-test").textContent).toBe(
+            "下一步"
+        );
+        fill(m, "calendar-form-server", "https://nextcloud.example.com/other");
+        expect(q<HTMLButtonElement>(m.panel.element, "calendar-test").textContent).toBe(
+            "测试连接"
+        );
+    });
+
+    it("keeps the account id and enabled state on save", () => {
+        const m = mount(draftOf([editAccount({ id: "stable-id", enabled: false })]));
+        openEdit(m);
+        q<HTMLButtonElement>(m.panel.element, "calendar-test").click();
+        q<HTMLButtonElement>(m.panel.element, "calendar-finish").click();
+        expect(m.draft.accounts[0].id).toBe("stable-id");
+        expect(m.draft.accounts[0].enabled).toBe(false);
+    });
+
+    it("returns to the list without touching the draft when backing out", () => {
+        const m = mount(draftOf([editAccount()]));
+        openEdit(m);
+        fill(m, "calendar-form-name", "Changed");
+        q<HTMLButtonElement>(m.panel.element, "calendar-back").click();
+        expect(q<HTMLElement>(m.panel.element, "calendar-account-name").textContent).toBe(
+            "Work"
+        );
+        expect(m.draft.accounts[0].name).toBe("Work");
     });
 });
