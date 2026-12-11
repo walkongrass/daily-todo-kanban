@@ -22,6 +22,7 @@ without the plugin.
 - **Update ordering**: newest-first / oldest-first in the detail drawer, newest first by default.
 - **Quick create**: the new-task dialog focuses the title; the task is written to the daily note of its start date.
 - **One-click export**: all tasks or a year-month range as a self-contained zip — the Markdown, a static HTML share page you can double-click, and every referenced image or file under `assets/`. Choose the update order and whether automatic updates are included; missing files are listed inside the zip instead of stopping the export. With no referenced files it stays a single Markdown file.
+- **Meeting calendar (CalDAV)**: read-only sync of meetings into a dedicated board column and the daily note for their date. DingTalk: enter `https://calendar.dingtalk.com/dav/<CalDAV username>/primary/` — a bare domain or `/dav` is completed automatically and the trailing `/primary/` is required; other services: their CalDAV URL. Account credentials stay on this machine.
 - **Cross-day strip**: tasks covering the day appear above the editor; toggling a checkbox writes back to the source note.
 - **Monthly aggregation**: **Open this month's note** embeds every daily note of the month into the parent document.
 - **Filters and search**: today / this week / overdue, priority, title search; Chinese and English UI.

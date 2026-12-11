@@ -31,6 +31,54 @@ export function normalizeServerUrl(url: string): string {
     return value.replace(/\/+$/, "");
 }
 
+/** Ends a URL with exactly one slash, trimming any extra ones first. */
+export function withTrailingSlash(url: string): string {
+    return `${url.replace(/\/+$/, "")}/`;
+}
+
+const DINGTALK_CALDAV_HOST = "calendar.dingtalk.com";
+
+/**
+ * DingTalk only hands out its domain (or a `/dav` entry) in the CalDAV
+ * account page, while its collections live under
+ * `/dav/<CalDAV username>/primary/`. Those two bare forms are completed with
+ * the account username; every other URL — including a user-level DingTalk
+ * path and other hosts — is used as typed.
+ *
+ * The result always ends with exactly one slash: servers may distinguish
+ * `/primary` from `/primary/`, and the request URL must match the latter.
+ */
+export function resolveCalendarBaseUrl(serverUrl: string, username: string): string {
+    const normalized = normalizeServerUrl(serverUrl);
+    let resolved = normalized;
+    try {
+        const parsed = new URL(normalized);
+        const path = parsed.pathname.replace(/\/+$/, "");
+        if (
+            parsed.hostname === DINGTALK_CALDAV_HOST &&
+            (path === "" || path === "/dav") &&
+            username.trim() !== ""
+        ) {
+            resolved = `${parsed.origin}/dav/${encodeURIComponent(username.trim())}/primary/`;
+        }
+    } catch {
+        // An unparsable value falls through; the request reports the real error.
+    }
+    return withTrailingSlash(resolved);
+}
+
+/** Whether the URL is DingTalk's without a user-level `/primary` path. */
+export function needsDingTalkUserPath(url: string): boolean {
+    try {
+        const parsed = new URL(normalizeServerUrl(url));
+        return (
+            parsed.hostname === DINGTALK_CALDAV_HOST && !/\/primary\/?$/.test(parsed.pathname)
+        );
+    } catch {
+        return false;
+    }
+}
+
 /** Case-insensitive response header lookup; first value wins. */
 export function getHeader(headers: Record<string, string[]>, name: string): string | null {
     const wanted = name.toLowerCase();
@@ -127,7 +175,7 @@ export function parseCalendarList(xml: string, baseUrl: string): CalendarChoice[
 
 /** Lists calendars under the account's server URL, keeping saved selections. */
 export async function listCalendars(account: CalendarAccount): Promise<CalendarChoice[]> {
-    const base = `${normalizeServerUrl(account.serverUrl)}/`;
+    const base = resolveCalendarBaseUrl(account.serverUrl, account.username);
     const result = await davRequest(account, {
         method: "PROPFIND",
         url: base,

@@ -9,6 +9,7 @@ import {
     normalizeServerUrl,
     parseCalendarList,
     queryEvents,
+    resolveCalendarBaseUrl,
     testConnection
 } from "@/model/calendar/caldav";
 import type { CalendarAccount } from "@/model/calendar/types";
@@ -54,6 +55,63 @@ describe("normalizeServerUrl", () => {
         );
         expect(normalizeServerUrl("https://cal.example/dav///")).toBe(
             "https://cal.example/dav"
+        );
+    });
+});
+
+describe("resolveCalendarBaseUrl", () => {
+    it("ends ordinary server URLs with exactly one slash", () => {
+        expect(resolveCalendarBaseUrl("https://cal.example/dav", "u")).toBe(
+            "https://cal.example/dav/"
+        );
+        expect(resolveCalendarBaseUrl("https://cal.example/dav/", "u")).toBe(
+            "https://cal.example/dav/"
+        );
+        expect(resolveCalendarBaseUrl("https://cal.example/dav///", "u")).toBe(
+            "https://cal.example/dav/"
+        );
+    });
+
+    it("completes DingTalk's domain and /dav entry to the user-level path", () => {
+        for (const input of [
+            "https://calendar.dingtalk.com",
+            "https://calendar.dingtalk.com/",
+            "https://calendar.dingtalk.com/dav",
+            "https://calendar.dingtalk.com/dav/"
+        ]) {
+            expect(resolveCalendarBaseUrl(input, "u_b6eqqhyp")).toBe(
+                "https://calendar.dingtalk.com/dav/u_b6eqqhyp/primary/"
+            );
+        }
+    });
+
+    it("leaves DingTalk user-level addresses intact with one trailing slash", () => {
+        expect(
+            resolveCalendarBaseUrl(
+                "https://calendar.dingtalk.com/dav/u_b6eqqhyp/primary/",
+                "u_b6eqqhyp"
+            )
+        ).toBe("https://calendar.dingtalk.com/dav/u_b6eqqhyp/primary/");
+        expect(
+            resolveCalendarBaseUrl(
+                "https://calendar.dingtalk.com/dav/u_b6eqqhyp/primary",
+                "u_b6eqqhyp"
+            )
+        ).toBe("https://calendar.dingtalk.com/dav/u_b6eqqhyp/primary/");
+    });
+
+    it("encodes the username and leaves other hosts untouched", () => {
+        expect(resolveCalendarBaseUrl("https://calendar.dingtalk.com/dav", "u name@x")).toBe(
+            "https://calendar.dingtalk.com/dav/u%20name%40x/primary/"
+        );
+        expect(resolveCalendarBaseUrl("https://cal.example/dav", "u name@x")).toBe(
+            "https://cal.example/dav/"
+        );
+    });
+
+    it("does not invent a user path without a username", () => {
+        expect(resolveCalendarBaseUrl("https://calendar.dingtalk.com", "")).toBe(
+            "https://calendar.dingtalk.com/"
         );
     });
 });
@@ -207,6 +265,32 @@ describe("listCalendars", () => {
             selected: true
         });
         expect(calendars[1].selected).toBe(false);
+    });
+});
+
+describe("listCalendars on DingTalk", () => {
+    it("requests the completed user-level path for a bare domain", async () => {
+        transport.mockResolvedValueOnce(response(207, {}, MULTISTATUS));
+        await listCalendars({
+            ...account,
+            serverUrl: "https://calendar.dingtalk.com",
+            username: "u_b6eqqhyp"
+        });
+        expect(transport.mock.calls[0][1].url).toBe(
+            "https://calendar.dingtalk.com/dav/u_b6eqqhyp/primary/"
+        );
+    });
+
+    it("keeps exactly one trailing slash on a user-level path", async () => {
+        transport.mockResolvedValueOnce(response(207, {}, MULTISTATUS));
+        await listCalendars({
+            ...account,
+            serverUrl: "https://calendar.dingtalk.com/dav/u_b6eqqhyp/primary/",
+            username: "u_b6eqqhyp"
+        });
+        expect(transport.mock.calls[0][1].url).toBe(
+            "https://calendar.dingtalk.com/dav/u_b6eqqhyp/primary/"
+        );
     });
 });
 

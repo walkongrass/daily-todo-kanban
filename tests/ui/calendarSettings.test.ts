@@ -12,7 +12,9 @@ setMessages(
         settingsCalendarTesting: "连接中…",
         settingsCalendarUnauthorizedStatus: "凭据无效（HTTP {status}）",
         settingsCalendarPasswordRequired: "请输入密码",
-        settingsCalendarServerHint: "钉钉填 https://calendar.dingtalk.com/dav；其他服务填其 CalDAV 地址"
+        settingsCalendarServerHint: "钉钉填 https://calendar.dingtalk.com/dav；其他服务填其 CalDAV 地址",
+        settingsCalendarDingTalkPathHint:
+            "连接失败（HTTP {status}）。钉钉需要用户级地址：https://calendar.dingtalk.com/dav/<CalDAV用户名>/primary/（结尾 /primary/ 必须带）"
     },
     "zh-CN"
 );
@@ -339,6 +341,75 @@ describe("spec v5 connection UX", () => {
 });
 
 
+describe("DingTalk failure hint", () => {
+    function statusText(container: HTMLElement): string {
+        return container.querySelector('[data-testid="calendar-status"]')?.textContent ?? "";
+    }
+
+    async function runTest(container: HTMLElement, serverUrl: string): Promise<void> {
+        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
+        const name = container.querySelector(
+            '[data-testid="calendar-account-name"]'
+        ) as HTMLInputElement;
+        name.value = "Work";
+        name.dispatchEvent(new Event("input"));
+        const server = container.querySelector(
+            '[data-testid="calendar-account-server"]'
+        ) as HTMLInputElement;
+        server.value = serverUrl;
+        server.dispatchEvent(new Event("input"));
+        const user = container.querySelector(
+            '[data-testid="calendar-account-username"]'
+        ) as HTMLInputElement;
+        user.value = "u";
+        user.dispatchEvent(new Event("input"));
+        const password = container.querySelector(
+            '[data-testid="calendar-account-password"]'
+        ) as HTMLInputElement;
+        password.value = "secret";
+        password.dispatchEvent(new Event("input"));
+        (container.querySelector(
+            '[data-testid="calendar-test-connection"]'
+        ) as HTMLButtonElement).click();
+    }
+
+    it("points a bare DingTalk domain 4xx to the user-level template", async () => {
+        const connect = vi.fn(async () => ({
+            ok: false as const,
+            kind: "server",
+            status: 400
+        }));
+        const container = buildCalendarSettings(settings(), handlers({ connect }));
+        await runTest(container, "https://calendar.dingtalk.com");
+        await vi.waitFor(() => expect(statusText(container)).toContain("HTTP 400"));
+        expect(statusText(container)).toContain("/primary/");
+    });
+
+    it("does not repeat the template when the address already has /primary/", async () => {
+        const connect = vi.fn(async () => ({
+            ok: false as const,
+            kind: "server",
+            status: 400
+        }));
+        const container = buildCalendarSettings(settings(), handlers({ connect }));
+        await runTest(container, "https://calendar.dingtalk.com/dav/u/primary/");
+        await vi.waitFor(() => expect(statusText(container)).toContain("HTTP 400"));
+        expect(statusText(container)).not.toContain("用户级地址");
+    });
+
+    it("keeps the generic hint for other hosts", async () => {
+        const connect = vi.fn(async () => ({
+            ok: false as const,
+            kind: "server",
+            status: 400
+        }));
+        const container = buildCalendarSettings(settings(), handlers({ connect }));
+        await runTest(container, "https://cal.example/dav");
+        await vi.waitFor(() => expect(statusText(container)).toContain("HTTP 400"));
+        expect(statusText(container)).not.toContain("/primary/");
+    });
+});
+
 describe("real zh_CN messages", () => {
     it("uses the dedicated required key for the new-account password placeholder", () => {
         const zh = JSON.parse(
@@ -352,5 +423,18 @@ describe("real zh_CN messages", () => {
             '[data-testid="calendar-account-password"]'
         ) as HTMLInputElement;
         expect(password.placeholder).toBe("请输入密码");
+    });
+
+    it("shows DingTalk's user-level address template in the server placeholder", () => {
+        const zh = JSON.parse(
+            readFileSync(resolve(process.cwd(), "i18n", "zh_CN.json"), "utf8")
+        ) as Record<string, string>;
+        setMessages(zh, "zh-CN");
+        const container = buildCalendarSettings(settings(), handlers());
+        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
+        const server = container.querySelector(
+            '[data-testid="calendar-account-server"]'
+        ) as HTMLInputElement;
+        expect(server.placeholder).toContain("/dav/<CalDAV用户名>/primary/");
     });
 });

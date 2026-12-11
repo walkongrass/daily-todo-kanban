@@ -1,6 +1,6 @@
 import { t, tf } from "@/i18n";
 import { newAccountId, validateServerUrl } from "@/model/calendar/config";
-import { normalizeServerUrl } from "@/model/calendar/caldav";
+import { needsDingTalkUserPath, normalizeServerUrl } from "@/model/calendar/caldav";
 import type { CalendarChoice } from "@/model/calendar/types";
 import type { Settings } from "@/model/settings";
 
@@ -174,6 +174,18 @@ export function buildCalendarSettings(
                                     "settingsCalendarConnectFailedNetwork",
                                     "连接失败（网络超时）"
                                 );
+                                return;
+                            }
+                            if (
+                                result.kind === "server" &&
+                                result.status !== undefined &&
+                                result.status >= 400 &&
+                                result.status < 500 &&
+                                needsDingTalkUserPath(account.serverUrl)
+                            ) {
+                                status.textContent = tf("settingsCalendarDingTalkPathHint", {
+                                    status: result.status
+                                });
                                 return;
                             }
                             status.textContent =
