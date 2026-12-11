@@ -380,6 +380,7 @@
   "settingsCalendarDingTalkHelpStep3": "You can reset this password in DingTalk at any time; the plugin stores it only locally.",
   "settingsCalendarDingTalkHelpNote": "The server address is generated from the username; no manual assembly needed.",
   "settingsCalendarGenericServerHint": "Enter the CalDAV address your provider gave you; HTTPS is required (except local debugging).",
+  "settingsCalendarGenericServerPlaceholder": "https://caldav.example.com/dav/",
   "settingsCalendarNext": "Next",
   "settingsCalendarBack": "Previous",
   "settingsCalendarConnectedCalendars": "✓ Connection successful, found {count} calendar(s)",

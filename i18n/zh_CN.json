@@ -380,6 +380,7 @@
   "settingsCalendarDingTalkHelpStep3": "建议在钉钉里随时重置这组密码，插件只保存在本机。",
   "settingsCalendarDingTalkHelpNote": "服务器地址会按用户名自动生成，不需要手动拼。",
   "settingsCalendarGenericServerHint": "填服务商提供的 CalDAV 访问地址；必须使用 HTTPS（本机调试除外）。",
+  "settingsCalendarGenericServerPlaceholder": "https://caldav.example.com/dav/",
   "settingsCalendarNext": "下一步",
   "settingsCalendarBack": "上一步",
   "settingsCalendarConnectedCalendars": "✓ 连接成功，发现 {count} 个日历",
