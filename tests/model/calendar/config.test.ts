@@ -195,11 +195,21 @@ describe("calendar validation and cloning", () => {
 });
 
 describe("password requirement", () => {
-    it("rejects an account with an empty password", () => {
+    it("rejects an enabled account with an empty password", () => {
         expect(
             validateCalendarAccounts(
                 normalizeCalendarConfig({ accounts: [account({ password: "" })] })
             )
         ).toBe("settingsCalendarPasswordRequired");
+    });
+
+    it("does not let a disabled account with an empty password block saving", () => {
+        expect(
+            validateCalendarAccounts(
+                normalizeCalendarConfig({
+                    accounts: [account({ password: "", enabled: false })]
+                })
+            )
+        ).toBeNull();
     });
 });

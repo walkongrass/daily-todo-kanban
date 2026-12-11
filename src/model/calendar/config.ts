@@ -160,7 +160,9 @@ export function validateCalendarAccounts(config: CalendarConfig): string | null 
         if (error !== null) {
             return error;
         }
-        if (account.password.trim() === "") {
+        // Only enabled accounts sync; a disabled placeholder must not block
+        // saving unrelated settings (Cindy's review observation).
+        if (account.enabled && account.password.trim() === "") {
             return "settingsCalendarPasswordRequired";
         }
     }
