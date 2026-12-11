@@ -215,6 +215,20 @@ export async function updateBlockMarkdown(id: string, markdown: string): Promise
     await post("/api/block/updateBlock", { id, dataType: "markdown", data: markdown });
 }
 
+export async function getBlockDOM(id: string): Promise<string> {
+    const data = await post<{ dom: string }>("/api/block/getBlockDOM", { id });
+    return data?.dom ?? "";
+}
+
+/**
+ * Replaces a block's DOM (used to set the callout icon). The kernel pins
+ * descendant block ids while updating, so children survive (verified on
+ * SiYuan 3.9.0).
+ */
+export async function updateBlockDom(id: string, dom: string): Promise<void> {
+    await post("/api/block/updateBlock", { id, dataType: "dom", data: dom });
+}
+
 export async function setTaskMarker(id: string, marker: " " | "x"): Promise<void> {
     await post("/api/block/updateTaskListItemMarker", { id, marker });
 }

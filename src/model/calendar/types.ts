@@ -23,3 +23,28 @@ export interface ActionItem {
     taskId: string | null;
     done: boolean;
 }
+
+export type MeetingStatus = "confirmed" | "tentative" | "cancelled" | "removed";
+
+/** One meeting instance in local time, as written to the daily note. */
+export interface MeetingEvent {
+    accountId: string;
+    calendarHref: string;
+    uid: string;
+    /** Empty for a single (non-recurring) event. */
+    recurrenceId: string;
+    href: string;
+    /** Local `YYYY-MM-DD`. */
+    date: string;
+    /** Local `YYYY-MM-DD HH:mm`. */
+    start: string;
+    /** Local `YYYY-MM-DD HH:mm`. */
+    end: string;
+    allDay: boolean;
+    title: string;
+    location: string;
+    attendees: string[];
+    status: MeetingStatus;
+    /** Raw RRULE, empty when the event does not recur. */
+    rrule: string;
+}
