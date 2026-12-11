@@ -3,6 +3,7 @@ import {
     getBlockAttrs,
     getBlockDOM,
     getChildBlocks,
+    moveBlock,
     setBlockAttrs,
     sql,
     updateBlockDom,
@@ -365,6 +366,37 @@ export async function setMeetingStatus(
 ): Promise<void> {
     await setBlockAttrs(blockId, { [STATUS_ATTR]: status });
 }
+
+/** Flags a meeting whose cross-day move failed so the UI can show 「已改期」. */
+export async function setReschedulePending(
+    blockId: string,
+    pending: boolean
+): Promise<void> {
+    await setBlockAttrs(blockId, {
+        [RESCHEDULE_ATTR]: pending ? "1" : null
+    });
+}
+
+/**
+ * Moves a meeting callout (with its conclusions and action items) into the
+ * target day's managed section, positioned by start time. Returns false and
+ * leaves the original block untouched on any failure.
+ */
+export async function relocateMeeting(
+    meeting: StoredMeeting,
+    targetDocId: string
+): Promise<boolean> {
+    try {
+        const sectionId = await ensureMeetingSection(targetDocId);
+        const existing = await listMeetingBlocks(targetDocId);
+        const previousId = insertionPreviousId(existing, meeting.event, sectionId);
+        await moveBlock(meeting.blockId, targetDocId, previousId);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 
 /** Reloads one meeting by block id; null when the block is gone. */
 export async function readMeetingDetail(blockId: string): Promise<StoredMeeting | null> {

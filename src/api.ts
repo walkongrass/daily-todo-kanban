@@ -203,8 +203,12 @@ export async function appendBlock(
     return id;
 }
 
-export async function moveBlock(id: string, parentID: string): Promise<void> {
-    await post("/api/block/moveBlock", { id, parentID });
+export async function moveBlock(id: string, parentID: string, previousID?: string): Promise<void> {
+    const body: Record<string, unknown> = { id, parentID };
+    if (previousID !== undefined) {
+        body.previousID = previousID;
+    }
+    await post("/api/block/moveBlock", body);
 }
 
 export async function deleteBlock(id: string): Promise<void> {

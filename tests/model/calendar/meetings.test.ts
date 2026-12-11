@@ -9,7 +9,9 @@ import {
     meetingAttrs,
     parseMeetingAttrs,
     readMeetingDetail,
+    relocateMeeting,
     setMeetingStatus,
+    setReschedulePending,
     updateMeetingMeta
 } from "@/model/calendar/meetings";
 import type { StoredMeeting } from "@/model/calendar/meetings";
@@ -24,6 +26,7 @@ vi.mock("@/api", () => ({
     deleteBlock: vi.fn(),
     getBlockDOM: vi.fn(),
     updateBlockDom: vi.fn(),
+    moveBlock: vi.fn(),
     sql: vi.fn()
 }));
 
@@ -34,6 +37,7 @@ const setBlockAttrs = vi.mocked(api.setBlockAttrs);
 const updateBlockMarkdown = vi.mocked(api.updateBlockMarkdown);
 const getBlockDOM = vi.mocked(api.getBlockDOM);
 const updateBlockDom = vi.mocked(api.updateBlockDom);
+const moveBlock = vi.mocked(api.moveBlock);
 const sql = vi.mocked(api.sql);
 
 function event(overrides: Partial<MeetingEvent> = {}): MeetingEvent {
@@ -334,5 +338,79 @@ describe("setMeetingStatus / readMeetingDetail", () => {
     it("returns null when the block no longer exists", async () => {
         sql.mockResolvedValue([]);
         await expect(readMeetingDetail("missing")).resolves.toBeNull();
+    });
+});
+
+describe("relocateMeeting", () => {
+    it("moves the callout into the target section after the earlier meeting", async () => {
+        getChildBlocks.mockImplementation(async (id: string) => {
+            if (id === "d2") {
+                return [
+                    { id: "h2", type: "h" },
+                    { id: "c2", type: "callout" }
+                ];
+            }
+            return [];
+        });
+        getBlockAttrs.mockImplementation(
+            async (id: string): Promise<Record<string, string>> => {
+                if (id === "h2") {
+                    return { "custom-calendar-section": "1" };
+                }
+                if (id === "c2") {
+                    return attrsOf(
+                        event({
+                            start: "2026-12-12 09:00",
+                            end: "2026-12-12 10:00",
+                            uid: "uid-2"
+                        })
+                    );
+                }
+                return {};
+            }
+        );
+        const meeting = {
+            blockId: "c1",
+            docId: "d1",
+            titleBlockId: null,
+            event: event({ date: "2026-12-12", start: "2026-12-12 10:00", end: "2026-12-12 11:00" }),
+            hasConclusion: false,
+            reschedulePending: false,
+            actionItems: []
+        };
+        await expect(relocateMeeting(meeting, "d2")).resolves.toBe(true);
+        expect(moveBlock).toHaveBeenCalledWith("c1", "d2", "c2");
+    });
+
+    it("leaves the original block when the move fails", async () => {
+        getChildBlocks.mockResolvedValueOnce([{ id: "h2", type: "h" }]);
+        getBlockAttrs.mockImplementation(
+            async (id: string): Promise<Record<string, string>> =>
+                id === "h2" ? { "custom-calendar-section": "1" } : {}
+        );
+        moveBlock.mockRejectedValueOnce(new Error("move failed"));
+        const meeting = {
+            blockId: "c1",
+            docId: "d1",
+            titleBlockId: null,
+            event: event(),
+            hasConclusion: false,
+            reschedulePending: false,
+            actionItems: []
+        };
+        await expect(relocateMeeting(meeting, "d2")).resolves.toBe(false);
+    });
+});
+
+describe("setReschedulePending", () => {
+    it("writes and clears the internal flag", async () => {
+        await setReschedulePending("c1", true);
+        expect(setBlockAttrs).toHaveBeenCalledWith("c1", {
+            "custom-calendar-reschedule-pending": "1"
+        });
+        await setReschedulePending("c1", false);
+        expect(setBlockAttrs).toHaveBeenLastCalledWith("c1", {
+            "custom-calendar-reschedule-pending": null
+        });
     });
 });
