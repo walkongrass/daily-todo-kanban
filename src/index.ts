@@ -20,6 +20,9 @@ import {
 } from "@/api";
 import type { Notebook } from "@/api";
 import { formatPriorityLabel, setMessages, t, tf } from "@/i18n";
+import { listCalendars, testConnection } from "@/model/calendar/caldav";
+import { newAccountId } from "@/model/calendar/config";
+import { runCalendarSync, startCalendarRuntime } from "@/model/calendar/runtime";
 import { getDocBox, listNotebooksWithDailyNotes } from "@/model/dailyNote";
 import type { NotebookInfo } from "@/model/dailyNote";
 import { todayStr } from "@/model/dates";
@@ -57,6 +60,7 @@ import {
     showSystemNotification
 } from "@/ui/notifications";
 import KanbanTab from "@/ui/KanbanTab.svelte";
+import { buildCalendarSettings } from "@/ui/calendarSettings";
 
 const TAB_TYPE = "todoKanban";
 const ICON_SVG = `<symbol id="iconTodo" viewBox="0 0 32 32">
@@ -119,6 +123,7 @@ export default class DailyTodoPlugin extends Plugin {
     private readonly mountedTabs = new WeakMap<Custom, Record<string, any>>();
     /** Minute tick that fires due reminders while the plugin runs. */
     private reminderTimer: ReturnType<typeof setInterval> | null = null;
+    private calendarRuntimeStop: (() => void) | null = null;
 
     private readonly onProtyle = (event: CustomEvent<{ protyle: IProtyle }>): void => {
         void this.handleProtyle(event.detail.protyle);
@@ -189,6 +194,7 @@ export default class DailyTodoPlugin extends Plugin {
         });
         this.registerTab();
         await this.setupSettingsPanel();
+        this.calendarRuntimeStop = startCalendarRuntime();
 
         this.eventBus.on("loaded-protyle-static", this.onProtyle);
         this.eventBus.on("switch-protyle", this.onProtyle);
@@ -203,6 +209,8 @@ export default class DailyTodoPlugin extends Plugin {
             clearInterval(this.reminderTimer);
             this.reminderTimer = null;
         }
+        this.calendarRuntimeStop?.();
+        this.calendarRuntimeStop = null;
         removeAllStrips();
         this.eventBus.off("loaded-protyle-static", this.onProtyle);
         this.eventBus.off("switch-protyle", this.onProtyle);
@@ -853,6 +861,36 @@ export default class DailyTodoPlugin extends Plugin {
         setting.addItem({
             title: t("settingsNotificationPermission"),
             createActionElement: buildNotificationActions
+        });
+        setting.addItem({
+            title: t("settingsCalendarGroup", "会议日历（CalDAV）"),
+            description: t(
+                "settingsCalendarDesc",
+                "只读同步会议到对应日期的日记；账号密码只保存在本机。"
+            ),
+            createActionElement: () =>
+                buildCalendarSettings(draft, {
+                    connect: async (input) => {
+                        const temp = {
+                            id: newAccountId(),
+                            name: "test",
+                            serverUrl: input.serverUrl,
+                            username: input.username,
+                            password: input.password,
+                            enabled: true,
+                            calendars: []
+                        };
+                        const result = await testConnection(temp);
+                        if (!result.ok) {
+                            return { ok: false as const, kind: result.kind, status: result.status };
+                        }
+                        const calendars = await listCalendars(temp);
+                        return { ok: true as const, calendars };
+                    },
+                    onSyncNow: () => {
+                        void runCalendarSync("manual");
+                    }
+                })
         });
 
         this.setting = setting;

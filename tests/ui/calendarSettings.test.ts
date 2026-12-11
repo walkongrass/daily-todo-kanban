@@ -1,0 +1,158 @@
+import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_SETTINGS, normalizeSettings } from "@/model/settings";
+import {
+    buildCalendarSettings,
+    validateAccountInput,
+    validateServerUrl,
+    type CalendarSettingsHandlers
+} from "@/ui/calendarSettings";
+
+function settings() {
+    return normalizeSettings({ ...DEFAULT_SETTINGS });
+}
+
+function handlers(overrides: Partial<CalendarSettingsHandlers> = {}): CalendarSettingsHandlers {
+    return {
+        connect: vi.fn(async () => ({
+            ok: true as const,
+            calendars: [
+                {
+                    href: "https://cal.example/dav/c1/",
+                    displayName: "工作日历",
+                    selected: false
+                }
+            ]
+        })),
+        onSyncNow: vi.fn(),
+        ...overrides
+    };
+}
+
+describe("validateServerUrl", () => {
+    it("requires https except for local mock hosts", () => {
+        expect(validateServerUrl("https://cal.example/dav")).toBeNull();
+        expect(validateServerUrl("calendar.example/dav")).toBeNull();
+        expect(validateServerUrl("http://cal.example/dav")).toBe("settingsCalendarHttpsRequired");
+        expect(validateServerUrl("http://localhost:8765/dav")).toBeNull();
+        expect(validateServerUrl("http://127.0.0.1:8765/dav")).toBeNull();
+        expect(validateServerUrl("http://[::1]:8765/dav")).toBeNull();
+        expect(validateServerUrl("")).toBe("settingsCalendarServerRequired");
+    });
+});
+
+describe("validateAccountInput", () => {
+    it("requires a name and a username", () => {
+        expect(
+            validateAccountInput({ name: "", serverUrl: "https://cal.example/dav", username: "u" })
+        ).toBe("settingsCalendarNameRequired");
+        expect(
+            validateAccountInput({ name: "Work", serverUrl: "", username: "u" })
+        ).toBe("settingsCalendarServerRequired");
+        expect(
+            validateAccountInput({ name: "Work", serverUrl: "https://cal.example/dav", username: "" })
+        ).toBe("settingsCalendarUsernameRequired");
+        expect(
+            validateAccountInput({
+                name: "Work",
+                serverUrl: "https://cal.example/dav",
+                username: "u"
+            })
+        ).toBeNull();
+    });
+});
+
+describe("buildCalendarSettings", () => {
+    it("adds and removes accounts in the draft", () => {
+        const draft = settings();
+        const container = buildCalendarSettings(draft, handlers());
+        const add = container.querySelector(
+            '[data-testid="calendar-add-account"]'
+        ) as HTMLButtonElement;
+        add.click();
+        expect(draft.calendar.accounts).toHaveLength(1);
+        const name = container.querySelector(
+            '[data-testid="calendar-account-name"]'
+        ) as HTMLInputElement;
+        expect(name).toBeTruthy();
+        (container.querySelector('[data-testid="calendar-remove-account"]') as HTMLButtonElement).click();
+        expect(draft.calendar.accounts).toHaveLength(0);
+    });
+
+    it("keeps the password field masked and blank", () => {
+        const draft = settings();
+        draft.calendar.accounts.push({
+            id: "a1",
+            name: "Work",
+            serverUrl: "https://cal.example/dav",
+            username: "u",
+            password: "secret",
+            enabled: true,
+            calendars: []
+        });
+        const container = buildCalendarSettings(draft, handlers());
+        const password = container.querySelector(
+            '[data-testid="calendar-account-password"]'
+        ) as HTMLInputElement;
+        expect(password.type).toBe("password");
+        expect(password.value).toBe("");
+    });
+
+    it("tests the connection and lists calendars for selection", async () => {
+        const draft = settings();
+        const connect = vi.fn(async () => ({
+            ok: true as const,
+            calendars: [
+                { href: "https://cal.example/dav/c1/", displayName: "工作日历", selected: false }
+            ]
+        }));
+        const container = buildCalendarSettings(draft, handlers({ connect }));
+        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
+        const name = container.querySelector('[data-testid="calendar-account-name"]') as HTMLInputElement;
+        name.value = "Work";
+        name.dispatchEvent(new Event("input"));
+        const server = container.querySelector(
+            '[data-testid="calendar-account-server"]'
+        ) as HTMLInputElement;
+        server.value = "https://cal.example/dav";
+        server.dispatchEvent(new Event("input"));
+        const user = container.querySelector(
+            '[data-testid="calendar-account-username"]'
+        ) as HTMLInputElement;
+        user.value = "u";
+        user.dispatchEvent(new Event("input"));
+        (container.querySelector('[data-testid="calendar-test-connection"]') as HTMLButtonElement).click();
+        await vi.waitFor(() => expect(connect).toHaveBeenCalled());
+        await vi.waitFor(() =>
+            expect(container.querySelector('[data-testid="calendar-choice"]')).toBeTruthy()
+        );
+        const choice = container.querySelector(
+            '[data-testid="calendar-choice"]'
+        ) as HTMLInputElement;
+        choice.checked = true;
+        choice.dispatchEvent(new Event("change"));
+        expect(draft.calendar.accounts[0].calendars[0].selected).toBe(true);
+    });
+
+    it("mutates the sync options", () => {
+        const draft = settings();
+        const container = buildCalendarSettings(draft, handlers());
+        const auto = container.querySelector(
+            '[data-testid="calendar-auto-sync"]'
+        ) as HTMLInputElement;
+        auto.checked = false;
+        auto.dispatchEvent(new Event("change"));
+        expect(draft.calendar.autoSyncOnOpen).toBe(false);
+        const allDay = container.querySelector(
+            '[data-testid="calendar-include-allday"]'
+        ) as HTMLInputElement;
+        allDay.checked = true;
+        allDay.dispatchEvent(new Event("change"));
+        expect(draft.calendar.includeAllDay).toBe(true);
+        const backfill = container.querySelector(
+            '[data-testid="calendar-backfill"]'
+        ) as HTMLSelectElement;
+        backfill.value = "14";
+        backfill.dispatchEvent(new Event("change"));
+        expect(draft.calendar.backfillDays).toBe(14);
+    });
+});

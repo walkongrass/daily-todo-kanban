@@ -3,7 +3,18 @@
     import { get } from "svelte/store";
     import { confirm, openTab, showMessage } from "siyuan";
     import type { App } from "siyuan";
+    import { setTaskMarker } from "@/api";
     import { t, tf } from "@/i18n";
+    import {
+        addActionItem,
+        convertActionItem,
+        getMeetingSummary,
+        readConclusionArea,
+        readMeetingDetail,
+        saveConclusion,
+        type StoredMeeting
+    } from "@/model/calendar/meetings";
+    import { calendarScheduler, runCalendarSync } from "@/model/calendar/runtime";
     import { compareDates, isDateStr, todayStr } from "@/model/dates";
     import { exportBaseName, filterTasksByRange } from "@/model/export";
     import type { ExportOptions, ExportProgress } from "@/model/export";
@@ -46,8 +57,15 @@
         scheduleRefresh,
         taskState
     } from "@/stores/taskStore";
+    import {
+        calendarStore,
+        EMPTY_CALENDAR_VIEW,
+        loadTodayMeetings,
+        type CalendarViewState
+    } from "@/stores/calendarStore";
     import CreateTaskDialog from "@/ui/CreateTaskDialog.svelte";
     import ExportDialog from "@/ui/ExportDialog.svelte";
+    import MeetingDetail from "@/ui/MeetingDetail.svelte";
     import KanbanBoard from "@/ui/KanbanBoard.svelte";
     import TaskDetail from "@/ui/TaskDetail.svelte";
     import { fetchAssetBytes, probeAsset } from "@/ui/assetTransport";
@@ -81,6 +99,42 @@
     let logs = $state<LogEntry[]>([]);
     let logsLoading = $state(false);
 
+    let calendarState = $state<CalendarViewState>({
+        ...EMPTY_CALENDAR_VIEW,
+        meetings: [],
+        pending: []
+    });
+    let meetingDetail = $state<StoredMeeting | null>(null);
+    let meetingConclusion = $state("");
+    let meetingSource = $state("");
+    let taskMeetingLink = $state<{ title: string; date: string } | null>(null);
+
+    // Load the source meeting for the task drawer's backlink.
+    $effect(() => {
+        const task = selectedTask;
+        const meetingId = task?.meetingId ?? "";
+        taskMeetingLink = null;
+        if (task === null || meetingId === "") {
+            return;
+        }
+        void getMeetingSummary(meetingId).then((summary) => {
+            if (selectedTaskId === task.id) {
+                taskMeetingLink = summary;
+            }
+        });
+    });
+
+    const calendarAccountNames = $derived(
+        Object.fromEntries(settings.calendar.accounts.map((account) => [account.id, account.name]))
+    );
+    const calendarCalendarNames = $derived(
+        Object.fromEntries(
+            settings.calendar.accounts.flatMap((account) =>
+                account.calendars.map((calendar) => [calendar.href, calendar.displayName])
+            )
+        )
+    );
+
     const selectedTask = $derived(
         selectedTaskId === null
             ? null
@@ -102,7 +156,11 @@
         const unsubscribeTasks = taskState.subscribe((value) => {
             board = value;
         });
+        const unsubscribeCalendar = calendarStore.subscribe((value) => {
+            calendarState = value;
+        });
 
+        calendarScheduler.boardOpened();
         if (settings.dailyNoteNotebook) {
             void refreshTasks(settings.dailyNoteNotebook);
         } else {
@@ -114,9 +172,106 @@
         return () => {
             unsubscribeSettings();
             unsubscribeTasks();
+            unsubscribeCalendar();
             clearLogsRetry();
         };
     });
+
+    async function openMeeting(blockId: string): Promise<void> {
+        const detail = await readMeetingDetail(blockId);
+        if (detail === null) {
+            return;
+        }
+        meetingConclusion = await readConclusionArea(blockId);
+        const account = settings.calendar.accounts.find(
+            (item) => item.id === detail.event.accountId
+        );
+        const calendar = account?.calendars.find(
+            (item) => item.href === detail.event.calendarHref
+        );
+        meetingSource = [account?.name ?? "", calendar?.displayName ?? ""]
+            .filter((part) => part !== "")
+            .join(" · ");
+        meetingDetail = detail;
+    }
+
+    function closeMeeting(): void {
+        meetingDetail = null;
+        meetingConclusion = "";
+        meetingSource = "";
+    }
+
+    async function refreshCalendarMeetings(): Promise<void> {
+        if (!settings.dailyNoteNotebook) {
+            return;
+        }
+        const meetings = await loadTodayMeetings(settings.dailyNoteNotebook, todayStr());
+        calendarStore.update((state) => ({ ...state, meetings }));
+    }
+
+    async function reloadMeeting(blockId: string): Promise<void> {
+        const detail = await readMeetingDetail(blockId);
+        meetingDetail = detail;
+        if (detail !== null) {
+            meetingConclusion = await readConclusionArea(blockId);
+        }
+        await refreshCalendarMeetings();
+    }
+
+    async function handleSaveConclusion(blockId: string, markdown: string): Promise<void> {
+        await saveConclusion(blockId, markdown);
+        await reloadMeeting(blockId);
+    }
+
+    async function handleAddAction(blockId: string, text: string): Promise<void> {
+        await addActionItem(blockId, text);
+        await reloadMeeting(blockId);
+    }
+
+    async function handleConvertAction(blockId: string, itemId: string): Promise<void> {
+        const detail = meetingDetail ?? (await readMeetingDetail(blockId));
+        const item = detail?.actionItems.find((action) => action.id === itemId);
+        if (!detail || !item) {
+            return;
+        }
+        await convertActionItem(
+            blockId,
+            itemId,
+            item.text,
+            detail.event.date,
+            settings.defaultPriority
+        );
+        await reloadMeeting(blockId);
+        if (settings.dailyNoteNotebook) {
+            await refreshTasks(settings.dailyNoteNotebook);
+        }
+    }
+
+    async function handleToggleActionTask(itemId: string, done: boolean): Promise<void> {
+        await setTaskMarker(itemId, done ? "x" : " ");
+        if (settings.dailyNoteNotebook) {
+            await refreshTasks(settings.dailyNoteNotebook);
+        }
+        if (meetingDetail !== null) {
+            await reloadMeeting(meetingDetail.blockId);
+        }
+    }
+
+    function handleOpenMeetingSource(): void {
+        if (meetingDetail === null) {
+            return;
+        }
+        void openTab({
+            app,
+            doc: { id: meetingDetail.docId, action: ["cb-get-focus"] }
+        }).catch((err) => {
+            showMessage(`${t("openSourceFailed")}: ${String(err)}`, 5000, "error");
+        });
+    }
+
+    function handleCalendarSyncNow(): void {
+        void runCalendarSync("manual");
+    }
 
     function handleFilterChange(patch: Partial<TaskFilter>): void {
         filter = { ...filter, ...patch };
@@ -959,6 +1114,31 @@
     onRefresh={handleRefresh}
     onExport={handleExportOpen}
     onOpenSettings={onOpenSettings}
+    meetings={calendarState.meetings}
+    calendarVisible={calendarState.visible}
+    calendarPending={calendarState.pending}
+    calendarSyncing={calendarState.syncing}
+    calendarFailedAccountIds={calendarState.failedAccountIds}
+    calendarAccountCount={calendarState.accountCount}
+    calendarLastSyncAt={calendarState.lastSyncAt}
+    calendarAccountNames={calendarAccountNames}
+    calendarCalendarNames={calendarCalendarNames}
+    onOpenMeeting={(blockId) => void openMeeting(blockId)}
+    onSyncNow={handleCalendarSyncNow}
+    onFixAccounts={onOpenSettings}
+/>
+
+<MeetingDetail
+    open={meetingDetail !== null}
+    meeting={meetingDetail}
+    conclusion={meetingConclusion}
+    sourceLabel={meetingSource}
+    onClose={closeMeeting}
+    onSaveConclusion={handleSaveConclusion}
+    onAddAction={handleAddAction}
+    onConvertAction={handleConvertAction}
+    onToggleActionTask={handleToggleActionTask}
+    onOpenSource={handleOpenMeetingSource}
 />
 
 {#if selectedTask}
@@ -969,6 +1149,12 @@
             task={selectedTask}
             {logs}
             {logsLoading}
+            meetingLink={taskMeetingLink}
+            onOpenMeeting={() => {
+                if (selectedTask?.meetingId) {
+                    void openMeeting(selectedTask.meetingId);
+                }
+            }}
             onClose={closeDetail}
             onSaveTitle={(title) => void handleSaveTitle(title)}
             onSaveDescription={handleSaveDescription}
