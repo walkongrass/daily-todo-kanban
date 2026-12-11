@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import {
+    accountSummary,
+    calendarVisible,
+    DEFAULT_CALENDAR_CONFIG,
+    newAccountId,
+    normalizeCalendarConfig
+} from "@/model/calendar/config";
+import { normalizeSettings } from "@/model/settings";
+
+function account(overrides: Record<string, unknown> = {}) {
+    return {
+        id: "a1",
+        name: "Work",
+        serverUrl: "https://cal.example/dav",
+        username: "user",
+        password: "secret",
+        enabled: true,
+        calendars: [
+            { href: "https://cal.example/dav/c1/", displayName: "Calendar 1", selected: true }
+        ],
+        ...overrides
+    };
+}
+
+describe("normalizeCalendarConfig", () => {
+    it("returns defaults for missing or malformed input", () => {
+        expect(normalizeCalendarConfig(undefined)).toEqual(DEFAULT_CALENDAR_CONFIG);
+        expect(normalizeCalendarConfig("nope")).toEqual(DEFAULT_CALENDAR_CONFIG);
+    });
+
+    it("drops accounts without a server url and keeps the rest", () => {
+        const config = normalizeCalendarConfig({
+            accounts: [account(), account({ id: "a2", serverUrl: "" })]
+        });
+        expect(config.accounts).toHaveLength(1);
+        expect(config.accounts[0].id).toBe("a1");
+    });
+
+    it("regenerates duplicate account ids", () => {
+        const config = normalizeCalendarConfig({
+            accounts: [account(), account({ name: "Second" })]
+        });
+        expect(config.accounts).toHaveLength(2);
+        expect(config.accounts[0].id).toBe("a1");
+        expect(config.accounts[1].id).not.toBe("a1");
+        expect(config.accounts[1].id).not.toBe("");
+    });
+
+    it("normalizes options and calendar selections", () => {
+        const config = normalizeCalendarConfig({
+            accounts: [
+                account({
+                    calendars: [
+                        { href: "https://cal.example/dav/c1/", displayName: "C1", selected: true },
+                        { href: "", displayName: "bad", selected: true }
+                    ]
+                })
+            ],
+            syncInterval: "weekly",
+            backfillDays: 10,
+            autoSyncOnOpen: "yes",
+            includeAllDay: true,
+            autoCreateDailyNote: false
+        });
+        expect(config.syncInterval).toBe("30min");
+        expect(config.backfillDays).toBe(7);
+        expect(config.autoSyncOnOpen).toBe(true);
+        expect(config.includeAllDay).toBe(true);
+        expect(config.autoCreateDailyNote).toBe(false);
+        expect(config.accounts[0].calendars).toHaveLength(1);
+    });
+
+    it("accepts the documented backfill values", () => {
+        expect(normalizeCalendarConfig({ backfillDays: 14 }).backfillDays).toBe(14);
+        expect(normalizeCalendarConfig({ backfillDays: 30 }).backfillDays).toBe(30);
+    });
+});
+
+describe("calendarVisible", () => {
+    it("is false without any account", () => {
+        expect(calendarVisible(DEFAULT_CALENDAR_CONFIG)).toBe(false);
+    });
+
+    it("is false when every account is disabled", () => {
+        expect(
+            calendarVisible(normalizeCalendarConfig({ accounts: [account({ enabled: false })] }))
+        ).toBe(false);
+    });
+
+    it("is false when no calendar is selected", () => {
+        const config = normalizeCalendarConfig({
+            accounts: [
+                account({
+                    calendars: [
+                        { href: "https://cal.example/dav/c1/", displayName: "C1", selected: false }
+                    ]
+                })
+            ]
+        });
+        expect(calendarVisible(config)).toBe(false);
+    });
+
+    it("is true with an enabled account and a selected calendar", () => {
+        expect(calendarVisible(normalizeCalendarConfig({ accounts: [account()] }))).toBe(true);
+    });
+});
+
+describe("accountSummary", () => {
+    it("never exposes the password", () => {
+        const summary = accountSummary(normalizeCalendarConfig({ accounts: [account()] }).accounts[0]);
+        expect(summary).toEqual({
+            id: "a1",
+            name: "Work",
+            serverUrl: "https://cal.example/dav",
+            username: "user"
+        });
+        expect("password" in summary).toBe(false);
+    });
+});
+
+describe("newAccountId", () => {
+    it("creates distinct non-empty ids", () => {
+        const first = newAccountId();
+        const second = newAccountId();
+        expect(first).not.toBe("");
+        expect(first).not.toBe(second);
+    });
+});
+
+describe("normalizeSettings calendar wiring", () => {
+    it("normalizes a calendar block", () => {
+        const settings = normalizeSettings({
+            calendar: {
+                accounts: [account()],
+                backfillDays: 14,
+                syncInterval: "manual"
+            }
+        });
+        expect(settings.calendar.accounts).toHaveLength(1);
+        expect(settings.calendar.backfillDays).toBe(14);
+        expect(settings.calendar.syncInterval).toBe("manual");
+    });
+
+    it("falls back to defaults for a corrupt calendar block", () => {
+        const settings = normalizeSettings({ calendar: 42 });
+        expect(settings.calendar).toEqual(DEFAULT_CALENDAR_CONFIG);
+    });
+});

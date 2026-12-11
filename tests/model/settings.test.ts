@@ -31,7 +31,15 @@ const EXPECTED_DEFAULTS: Settings = {
     reminderEnabled: true,
     reminderIconSince: "",
     systemNotification: true,
-    inAppNotification: true
+    inAppNotification: true,
+    calendar: {
+        accounts: [],
+        autoSyncOnOpen: true,
+        syncInterval: "30min",
+        backfillDays: 7,
+        includeAllDay: false,
+        autoCreateDailyNote: true
+    }
 };
 
 interface SavedData {
@@ -140,7 +148,15 @@ describe("normalizeSettings", () => {
             reminderEnabled: false,
             reminderIconSince: "",
             systemNotification: false,
-            inAppNotification: true
+            inAppNotification: true,
+            calendar: {
+                accounts: [],
+                autoSyncOnOpen: true,
+                syncInterval: "30min",
+                backfillDays: 7,
+                includeAllDay: false,
+                autoCreateDailyNote: true
+            }
         });
     });
 

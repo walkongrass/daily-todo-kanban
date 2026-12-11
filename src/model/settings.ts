@@ -1,4 +1,6 @@
 import { writable } from "svelte/store";
+import { DEFAULT_CALENDAR_CONFIG, normalizeCalendarConfig } from "@/model/calendar/config";
+import type { CalendarConfig } from "@/model/calendar/config";
 import { listNotebooksWithDailyNotes } from "@/model/dailyNote";
 import { formatReminderStamp } from "@/model/reminders";
 import { isReminderStamp } from "@/model/tasks";
@@ -25,6 +27,8 @@ export interface Settings {
     systemNotification: boolean;
     /** Fall back to in-app messages. */
     inAppNotification: boolean;
+    /** CalDAV accounts, options and credentials (local only). */
+    calendar: CalendarConfig;
 }
 
 /**
@@ -54,13 +58,15 @@ export const DEFAULT_SETTINGS: Settings = {
     reminderEnabled: true,
     reminderIconSince: "",
     systemNotification: true,
-    inAppNotification: true
+    inAppNotification: true,
+    calendar: DEFAULT_CALENDAR_CONFIG
 };
 
 /** Restores the initial value; loadSettings replaces it with persisted settings. */
 export const settingsStore = writable<Settings>({
     ...DEFAULT_SETTINGS,
-    priorityLabels: { ...DEFAULT_SETTINGS.priorityLabels }
+    priorityLabels: { ...DEFAULT_SETTINGS.priorityLabels },
+    calendar: { ...DEFAULT_CALENDAR_CONFIG, accounts: [] }
 });
 
 function isPriority(value: unknown): value is Priority {
@@ -138,7 +144,8 @@ export function normalizeSettings(raw: unknown): Settings {
         inAppNotification: booleanOr(
             source.inAppNotification,
             DEFAULT_SETTINGS.inAppNotification
-        )
+        ),
+        calendar: normalizeCalendarConfig(source.calendar)
     };
 }
 

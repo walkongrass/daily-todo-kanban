@@ -1,0 +1,143 @@
+import { normalizeServerUrl } from "@/model/calendar/caldav";
+import type { CalendarAccount, CalendarChoice } from "@/model/calendar/types";
+
+export type SyncInterval = "30min" | "open" | "manual";
+
+/** Calendar sync configuration persisted in the plugin's local settings. */
+export interface CalendarConfig {
+    accounts: CalendarAccount[];
+    autoSyncOnOpen: boolean;
+    syncInterval: SyncInterval;
+    backfillDays: 7 | 14 | 30;
+    includeAllDay: boolean;
+    autoCreateDailyNote: boolean;
+}
+
+export const DEFAULT_CALENDAR_CONFIG: CalendarConfig = {
+    accounts: [],
+    autoSyncOnOpen: true,
+    syncInterval: "30min",
+    backfillDays: 7,
+    includeAllDay: false,
+    autoCreateDailyNote: true
+};
+
+/** Local-only stable account id; never derived from the server. */
+export function newAccountId(now: Date = new Date()): string {
+    return `cal-${now.getTime().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function normalizeChoice(raw: unknown): CalendarChoice | null {
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+        return null;
+    }
+    const source = raw as Record<string, unknown>;
+    const href = typeof source.href === "string" ? source.href.trim() : "";
+    if (href === "") {
+        return null;
+    }
+    return {
+        href,
+        displayName:
+            typeof source.displayName === "string" && source.displayName.trim() !== ""
+                ? source.displayName
+                : href,
+        selected: source.selected === true
+    };
+}
+
+function normalizeAccount(raw: unknown, seenIds: Set<string>): CalendarAccount | null {
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+        return null;
+    }
+    const source = raw as Record<string, unknown>;
+    const serverUrl = typeof source.serverUrl === "string" ? source.serverUrl.trim() : "";
+    if (serverUrl === "") {
+        return null;
+    }
+    const rawId = typeof source.id === "string" ? source.id.trim() : "";
+    let id = rawId === "" ? newAccountId() : rawId;
+    if (seenIds.has(id)) {
+        id = newAccountId();
+    }
+    seenIds.add(id);
+    const calendars = Array.isArray(source.calendars)
+        ? source.calendars
+              .map((calendar) => normalizeChoice(calendar))
+              .filter((calendar): calendar is CalendarChoice => calendar !== null)
+        : [];
+    const name = typeof source.name === "string" && source.name.trim() !== "" ? source.name : serverUrl;
+    return {
+        id,
+        name,
+        serverUrl,
+        username: typeof source.username === "string" ? source.username : "",
+        password: typeof source.password === "string" ? source.password : "",
+        enabled: source.enabled !== false,
+        calendars
+    };
+}
+
+/** Coerces persisted calendar settings into a complete, safe configuration. */
+export function normalizeCalendarConfig(raw: unknown): CalendarConfig {
+    const source =
+        raw !== null && typeof raw === "object" && !Array.isArray(raw)
+            ? (raw as Record<string, unknown>)
+            : {};
+    const accounts: CalendarAccount[] = [];
+    const seenIds = new Set<string>();
+    if (Array.isArray(source.accounts)) {
+        for (const rawAccount of source.accounts) {
+            const account = normalizeAccount(rawAccount, seenIds);
+            if (account !== null) {
+                accounts.push(account);
+            }
+        }
+    }
+    const syncInterval =
+        source.syncInterval === "open" || source.syncInterval === "manual"
+            ? source.syncInterval
+            : "30min";
+    const backfillDays =
+        source.backfillDays === 14 || source.backfillDays === 30 ? source.backfillDays : 7;
+    return {
+        accounts,
+        autoSyncOnOpen:
+            typeof source.autoSyncOnOpen === "boolean"
+                ? source.autoSyncOnOpen
+                : DEFAULT_CALENDAR_CONFIG.autoSyncOnOpen,
+        syncInterval,
+        backfillDays,
+        includeAllDay: source.includeAllDay === true,
+        autoCreateDailyNote:
+            typeof source.autoCreateDailyNote === "boolean"
+                ? source.autoCreateDailyNote
+                : DEFAULT_CALENDAR_CONFIG.autoCreateDailyNote
+    };
+}
+
+/**
+ * Owner rule: the meeting column appears only when at least one enabled
+ * account has at least one selected calendar; otherwise no calendar UI and
+ * no calendar network request at all.
+ */
+export function calendarVisible(config: CalendarConfig): boolean {
+    return config.accounts.some(
+        (account) => account.enabled && account.calendars.some((calendar) => calendar.selected)
+    );
+}
+
+/** Account fields safe for UI, logs and messages — never the password. */
+export function accountSummary(account: CalendarAccount): {
+    id: string;
+    name: string;
+    serverUrl: string;
+    username: string;
+} {
+    return {
+        id: account.id,
+        name: account.name,
+        serverUrl: normalizeServerUrl(account.serverUrl),
+        username: account.username
+    };
+}
