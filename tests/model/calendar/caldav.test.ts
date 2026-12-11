@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, configureApi } from "@/api";
+import { configureApi } from "@/api";
 import {
     basicAuthHeader,
     CalDavError,
     davRequest,
-    normalizeServerUrl
+    listCalendars,
+    normalizeServerUrl,
+    parseCalendarList,
+    testConnection
 } from "@/model/calendar/caldav";
 import type { CalendarAccount } from "@/model/calendar/types";
 
@@ -152,5 +155,80 @@ describe("davRequest", () => {
         await expect(
             davRequest(account, { method: "GET", url: "https://cal.example/dav/e.ics" })
         ).rejects.toMatchObject({ status: 404 });
+    });
+});
+
+const MULTISTATUS = `<?xml version="1.0" encoding="utf-8"?>
+<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+  <d:response><d:href>/dav/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype><d:displayname>Home</d:displayname></d:prop></d:propstat></d:response>
+  <d:response><d:href>/dav/cal1/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>Work</d:displayname><c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set></d:prop></d:propstat></d:response>
+  <d:response><d:href>/dav/tasks/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>Reminders</d:displayname><c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set></d:prop></d:propstat></d:response>
+  <d:response><d:href>cal2/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype></d:prop></d:propstat></d:response>
+  <d:response><d:href>https://evil.example/dav/cal3/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>Evil</d:displayname></d:prop></d:propstat></d:response>
+</d:multistatus>`;
+
+describe("parseCalendarList", () => {
+    it("keeps only VEVENT calendars on the same origin and resolves hrefs", () => {
+        const calendars = parseCalendarList(MULTISTATUS, "https://cal.example/dav/");
+        expect(calendars).toEqual([
+            { href: "https://cal.example/dav/cal1/", displayName: "Work", selected: false },
+            { href: "https://cal.example/dav/cal2/", displayName: "https://cal.example/dav/cal2/", selected: false }
+        ]);
+    });
+
+    it("throws a parse error for malformed XML", () => {
+        expect(() => parseCalendarList("<not-xml", "https://cal.example/dav/")).toThrowError(
+            expect.objectContaining({ kind: "parse" })
+        );
+    });
+});
+
+describe("listCalendars", () => {
+    it("sends a Depth 1 PROPFIND and preserves existing selection", async () => {
+        transport.mockResolvedValueOnce(response(207, {}, MULTISTATUS));
+        const withSelection: CalendarAccount = {
+            ...account,
+            calendars: [
+                { href: "https://cal.example/dav/cal1/", displayName: "Work", selected: true }
+            ]
+        };
+        const calendars = await listCalendars(withSelection);
+        const body = transport.mock.calls[0][1];
+        expect(body.method).toBe("PROPFIND");
+        expect(body.url).toBe("https://cal.example/dav/");
+        expect(body.headers).toContainEqual({ Depth: "1" });
+        expect(Buffer.from(body.payload, "base64").toString("utf8")).toContain(
+            "supported-calendar-component-set"
+        );
+        expect(calendars[0]).toMatchObject({
+            href: "https://cal.example/dav/cal1/",
+            selected: true
+        });
+        expect(calendars[1].selected).toBe(false);
+    });
+});
+
+describe("testConnection", () => {
+    it("reports ok when discovery succeeds", async () => {
+        transport.mockResolvedValueOnce(response(207, {}, MULTISTATUS));
+        await expect(testConnection(account)).resolves.toEqual({ ok: true });
+    });
+
+    it("reports unauthorized on 401", async () => {
+        transport.mockResolvedValueOnce(response(401));
+        await expect(testConnection(account)).resolves.toEqual({
+            ok: false,
+            kind: "unauthorized",
+            status: 401
+        });
+    });
+
+    it("reports server errors with their status", async () => {
+        transport.mockResolvedValueOnce(response(500));
+        await expect(testConnection(account)).resolves.toEqual({
+            ok: false,
+            kind: "server",
+            status: 500
+        });
     });
 });

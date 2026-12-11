@@ -1,6 +1,6 @@
 import { ApiError, forwardProxy, type ForwardProxyResult } from "@/api";
 import { toBase64Utf8 } from "@/model/calendar/base64";
-import type { CalendarAccount } from "@/model/calendar/types";
+import type { CalendarAccount, CalendarChoice } from "@/model/calendar/types";
 
 export type CalDavErrorKind = "unauthorized" | "network" | "server" | "parse" | "redirect";
 
@@ -57,6 +57,113 @@ function sameOrigin(left: URL, right: URL): boolean {
         left.hostname === right.hostname &&
         left.port === right.port
     );
+}
+
+const DAV_NS = "DAV:";
+const CALDAV_NS = "urn:ietf:params:xml:ns:caldav";
+
+const PROPFIND_CALENDARS_BODY =
+    '<?xml version="1.0" encoding="utf-8"?>' +
+    '<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' +
+    "<d:prop><d:displayname/><d:resourcetype/>" +
+    "<c:supported-calendar-component-set/></d:prop></d:propfind>";
+
+/**
+ * Parses a `PROPFIND Depth:1` multistatus into calendars.
+ *
+ * Only collections whose resourcetype contains `calendar` and whose
+ * supported component set contains VEVENT are kept; a missing component set
+ * is treated as VEVENT-capable (many servers omit it). Hrefs are resolved
+ * against `baseUrl`, and cross-origin hrefs are dropped so credentials are
+ * never sent to another host later.
+ */
+export function parseCalendarList(xml: string, baseUrl: string): CalendarChoice[] {
+    const doc = new DOMParser().parseFromString(xml, "application/xml");
+    if (doc.getElementsByTagName("parsererror").length > 0) {
+        throw new CalDavError("parse", "invalid CalDAV multistatus XML");
+    }
+    const base = new URL(baseUrl);
+    const calendars: CalendarChoice[] = [];
+    for (const response of Array.from(doc.getElementsByTagNameNS(DAV_NS, "response"))) {
+        const hrefText = response.getElementsByTagNameNS(DAV_NS, "href")[0]?.textContent?.trim() ?? "";
+        if (hrefText === "") {
+            continue;
+        }
+        let href: URL;
+        try {
+            href = new URL(hrefText, base);
+        } catch {
+            continue;
+        }
+        if (!sameOrigin(href, base)) {
+            continue;
+        }
+        if (response.getElementsByTagNameNS(CALDAV_NS, "calendar").length === 0) {
+            continue;
+        }
+        const componentSet = response.getElementsByTagNameNS(
+            CALDAV_NS,
+            "supported-calendar-component-set"
+        )[0];
+        if (componentSet !== undefined) {
+            const components = Array.from(
+                componentSet.getElementsByTagNameNS(CALDAV_NS, "comp")
+            ).map((comp) => comp.getAttribute("name") ?? "");
+            if (!components.includes("VEVENT")) {
+                continue;
+            }
+        }
+        const displayName =
+            response.getElementsByTagNameNS(DAV_NS, "displayname")[0]?.textContent?.trim() ?? "";
+        calendars.push({
+            href: href.toString(),
+            displayName: displayName === "" ? href.toString() : displayName,
+            selected: false
+        });
+    }
+    return calendars;
+}
+
+/** Lists calendars under the account's server URL, keeping saved selections. */
+export async function listCalendars(account: CalendarAccount): Promise<CalendarChoice[]> {
+    const base = `${normalizeServerUrl(account.serverUrl)}/`;
+    const result = await davRequest(account, {
+        method: "PROPFIND",
+        url: base,
+        body: PROPFIND_CALENDARS_BODY,
+        contentType: 'application/xml; charset="utf-8"',
+        headers: { Depth: "1" },
+        timeoutMs: 15000
+    });
+    if (result.status !== 207 && result.status !== 200) {
+        throw new CalDavError(
+            "server",
+            `calendar discovery failed with status ${result.status}`,
+            result.status
+        );
+    }
+    const selected = new Map(account.calendars.map((calendar) => [calendar.href, calendar.selected]));
+    return parseCalendarList(result.body, base).map((calendar) => ({
+        ...calendar,
+        selected: selected.get(calendar.href) ?? false
+    }));
+}
+
+/** Probes discovery and maps failures to a settings-friendly status. */
+export async function testConnection(
+    account: CalendarAccount
+): Promise<{ ok: true } | { ok: false; kind: CalDavErrorKind; status?: number }> {
+    try {
+        await listCalendars(account);
+        return { ok: true };
+    } catch (error) {
+        if (error instanceof CalDavError) {
+            return error.status > 0
+                ? { ok: false, kind: error.kind, status: error.status }
+                : { ok: false, kind: error.kind };
+        }
+        return { ok: false, kind: "network" };
+    }
 }
 
 export interface DavRequest {
