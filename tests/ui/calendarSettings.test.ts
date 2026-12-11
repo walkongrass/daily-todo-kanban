@@ -1,440 +1,196 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { setMessages } from "@/i18n";
-import { DEFAULT_SETTINGS, normalizeSettings } from "@/model/settings";
+import {
+    cloneCalendarConfig,
+    DEFAULT_CALENDAR_CONFIG,
+    type CalendarConfig
+} from "@/model/calendar/config";
+import type { CalendarAccount } from "@/model/calendar/types";
+import type { CalendarSyncStatus } from "@/stores/calendarStore";
+import { buildCalendarOptionItems, buildCalendarSection } from "@/ui/calendarSettings";
+
 setMessages(
     {
-        settingsCalendarConnectFailedStatus: "连接失败（HTTP {status}）",
-        settingsCalendarConnectFailed: "连接失败",
-        settingsCalendarUnauthorized: "凭据无效",
-        settingsCalendarConnected: "连接成功",
-        settingsCalendarTesting: "连接中…",
-        settingsCalendarUnauthorizedStatus: "凭据无效（HTTP {status}）",
-        settingsCalendarPasswordRequired: "请输入密码",
-        settingsCalendarServerHint: "钉钉填 https://calendar.dingtalk.com/dav；其他服务填其 CalDAV 地址",
-        settingsCalendarDingTalkPathHint:
-            "连接失败（HTTP {status}）。钉钉需要用户级地址：https://calendar.dingtalk.com/dav/<CalDAV用户名>/primary/（结尾 /primary/ 必须带）"
+        settingsCalendarManage: "管理账号",
+        settingsCalendarAddAccountShort: "添加账号",
+        settingsCalendarSummaryNone: "未配置",
+        settingsCalendarSummaryAccounts: "已配置 {count} 个账号",
+        settingsCalendarSummaryEnabled: "{count} 个启用",
+        settingsCalendarSummaryFailed: "{count} 个同步失败",
+        settingsCalendarSummaryLastSync: "最近同步 {time}",
+        settingsCalendarAutoSync: "打开看板时自动同步",
+        settingsCalendarAutoSyncDesc: "打开任务看板时顺带拉取会议",
+        settingsCalendarInterval: "同步频率",
+        settingsCalendarIntervalDesc: "看板打开期间的自动同步节奏",
+        settingsCalendarInterval_30min: "打开看板时 + 每 30 分钟",
+        settingsCalendarInterval_open: "仅打开看板时",
+        settingsCalendarInterval_manual: "仅手动",
+        settingsCalendarBackfill: "补记范围",
+        settingsCalendarBackfillDesc: "同步今天和过去几天的会议，不写未来日记",
+        settingsCalendarBackfill_7: "过去 7 天",
+        settingsCalendarBackfill_14: "过去 14 天",
+        settingsCalendarBackfill_30: "过去 30 天",
+        settingsIncludeAllDay: "包含全天日程",
+        settingsCalendarIncludeAllDayDesc: "默认不显示全天日程",
+        settingsAutoCreateDailyNote: "只有会议的日子自动创建日记",
+        settingsCalendarAutoCreateNoteDesc: "当天没有任务、但有会议时也建一篇日记"
     },
     "zh-CN"
 );
 
-import {
-    buildCalendarSettings,
-    validateAccountInput,
-    validateServerUrl,
-    type CalendarSettingsHandlers
-} from "@/ui/calendarSettings";
-
-function settings() {
-    return normalizeSettings({ ...DEFAULT_SETTINGS });
-}
-
-function handlers(overrides: Partial<CalendarSettingsHandlers> = {}): CalendarSettingsHandlers {
+function account(overrides: Partial<CalendarAccount> = {}): CalendarAccount {
     return {
-        connect: vi.fn(async () => ({
-            ok: true as const,
-            calendars: [
-                {
-                    href: "https://cal.example/dav/c1/",
-                    displayName: "工作日历",
-                    selected: false
-                }
-            ]
-        })),
-        onSyncNow: vi.fn(),
+        id: "a1",
+        name: "Work",
+        serverUrl: "https://cal.example/dav",
+        username: "u",
+        password: "secret",
+        enabled: true,
+        calendars: [],
         ...overrides
     };
 }
 
-describe("validateServerUrl", () => {
-    it("requires https except for local mock hosts", () => {
-        expect(validateServerUrl("https://cal.example/dav")).toBeNull();
-        expect(validateServerUrl("calendar.example/dav")).toBeNull();
-        expect(validateServerUrl("http://cal.example/dav")).toBe("settingsCalendarHttpsRequired");
-        expect(validateServerUrl("http://localhost:8765/dav")).toBeNull();
-        expect(validateServerUrl("http://127.0.0.1:8765/dav")).toBeNull();
-        expect(validateServerUrl("http://[::1]:8765/dav")).toBeNull();
-        expect(validateServerUrl("")).toBe("settingsCalendarServerRequired");
-    });
-});
+function config(accounts: CalendarAccount[], overrides: Partial<CalendarConfig> = {}): CalendarConfig {
+    return cloneCalendarConfig({ ...DEFAULT_CALENDAR_CONFIG, accounts, ...overrides });
+}
 
-describe("validateAccountInput", () => {
-    it("requires a name and a username", () => {
+function syncStatus(overrides: Partial<CalendarSyncStatus> = {}): CalendarSyncStatus {
+    return {
+        syncing: false,
+        failedAccountIds: [],
+        lastSyncAt: "",
+        accountStatuses: {},
+        ...overrides
+    };
+}
+
+function mount(draft: CalendarConfig, overrides: { getSyncStatus?: () => CalendarSyncStatus } = {}) {
+    const handlers = {
+        openManager: vi.fn(),
+        getSyncStatus: overrides.getSyncStatus ?? (() => syncStatus())
+    };
+    const view = buildCalendarSection(draft, handlers);
+    return { view, handlers };
+}
+
+function q<T extends HTMLElement>(root: HTMLElement, testId: string): T {
+    return root.querySelector(`[data-testid="${testId}"]`) as T;
+}
+
+describe("calendar settings section", () => {
+    it("summarizes the empty configuration", () => {
+        const { view } = mount(config([]));
+        expect(q<HTMLElement>(view.element, "calendar-summary").textContent).toBe("未配置");
+        expect(q<HTMLButtonElement>(view.element, "calendar-manage").textContent).toBe(
+            "添加账号"
+        );
+    });
+
+    it("counts enabled accounts and failures with a danger segment", () => {
+        const draft = config([
+            account({ id: "a1", enabled: true }),
+            account({ id: "a2", enabled: false })
+        ]);
+        const failed = mount(draft, {
+            getSyncStatus: () =>
+                syncStatus({ failedAccountIds: ["a1"], lastSyncAt: "2026-12-11 08:20" })
+        });
+        expect(q<HTMLElement>(failed.view.element, "calendar-summary").textContent).toBe(
+            "已配置 2 个账号 · 1 个启用 · 1 个同步失败"
+        );
         expect(
-            validateAccountInput({ name: "", serverUrl: "https://cal.example/dav", username: "u" })
-        ).toBe("settingsCalendarNameRequired");
+            q<HTMLElement>(failed.view.element, "calendar-summary-failed")
+        ).toBeTruthy();
+
+        const ok = mount(draft, {
+            getSyncStatus: () => syncStatus({ lastSyncAt: "2026-12-11 08:20" })
+        });
+        expect(q<HTMLElement>(ok.view.element, "calendar-summary").textContent).toBe(
+            "已配置 2 个账号 · 1 个启用 · 最近同步 08:20"
+        );
+
+        const never = mount(draft);
+        expect(q<HTMLElement>(never.view.element, "calendar-summary").textContent).toBe(
+            "已配置 2 个账号 · 1 个启用"
+        );
         expect(
-            validateAccountInput({ name: "Work", serverUrl: "", username: "u" })
-        ).toBe("settingsCalendarServerRequired");
-        expect(
-            validateAccountInput({ name: "Work", serverUrl: "https://cal.example/dav", username: "" })
-        ).toBe("settingsCalendarUsernameRequired");
-        expect(
-            validateAccountInput({
-                name: "Work",
-                serverUrl: "https://cal.example/dav",
-                username: "u"
-            })
+            never.view.element.querySelector('[data-testid="calendar-summary-failed"]')
         ).toBeNull();
     });
+
+    it("opens the manager from the manage button", () => {
+        const { view, handlers } = mount(config([account()]));
+        const manage = q<HTMLButtonElement>(view.element, "calendar-manage");
+        expect(manage.textContent).toBe("管理账号");
+        manage.click();
+        expect(handlers.openManager).toHaveBeenCalledTimes(1);
+    });
+
+    it("refresh picks up draft changes", () => {
+        const draft = config([]);
+        const { view } = mount(draft);
+        draft.accounts.push(account());
+        view.refresh();
+        expect(q<HTMLElement>(view.element, "calendar-summary").textContent).toBe(
+            "已配置 1 个账号"
+        );
+        expect(q<HTMLButtonElement>(view.element, "calendar-manage").textContent).toBe(
+            "管理账号"
+        );
+    });
 });
 
-describe("buildCalendarSettings", () => {
-    it("adds and removes accounts in the draft", () => {
-        const draft = settings();
-        const container = buildCalendarSettings(draft, handlers());
-        const add = container.querySelector(
-            '[data-testid="calendar-add-account"]'
-        ) as HTMLButtonElement;
-        add.click();
-        expect(draft.calendar.accounts).toHaveLength(1);
-        const name = container.querySelector(
-            '[data-testid="calendar-account-name"]'
-        ) as HTMLInputElement;
-        expect(name).toBeTruthy();
-        (container.querySelector('[data-testid="calendar-remove-account"]') as HTMLButtonElement).click();
-        expect(draft.calendar.accounts).toHaveLength(0);
+describe("calendar settings option rows", () => {
+    it("provides the five spec rows in order", () => {
+        const items = buildCalendarOptionItems(config([]));
+        expect(items.map((item) => item.title)).toEqual([
+            "打开看板时自动同步",
+            "同步频率",
+            "补记范围",
+            "包含全天日程",
+            "只有会议的日子自动创建日记"
+        ]);
+        expect(items[0].description).toBe("打开任务看板时顺带拉取会议");
+        expect(items[1].description).toBe("看板打开期间的自动同步节奏");
+        expect(items[2].description).toBe("同步今天和过去几天的会议，不写未来日记");
+        expect(items[3].description).toBe("默认不显示全天日程");
+        expect(items[4].description).toBe("当天没有任务、但有会议时也建一篇日记");
     });
 
-    it("keeps the password field masked and blank", () => {
-        const draft = settings();
-        draft.calendar.accounts.push({
-            id: "a1",
-            name: "Work",
-            serverUrl: "https://cal.example/dav",
-            username: "u",
-            password: "secret",
-            enabled: true,
-            calendars: []
-        });
-        const container = buildCalendarSettings(draft, handlers());
-        const password = container.querySelector(
-            '[data-testid="calendar-account-password"]'
-        ) as HTMLInputElement;
-        expect(password.type).toBe("password");
-        expect(password.value).toBe("");
-    });
+    it("mutates the draft through its controls", () => {
+        const draft = config([]);
+        const items = buildCalendarOptionItems(draft);
+        const controls = items.map((item) => item.createActionElement());
 
-    it("tests the connection and lists calendars for selection", async () => {
-        const draft = settings();
-        const connect = vi.fn(async () => ({
-            ok: true as const,
-            calendars: [
-                { href: "https://cal.example/dav/c1/", displayName: "工作日历", selected: false }
-            ]
-        }));
-        const container = buildCalendarSettings(draft, handlers({ connect }));
-        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
-        const name = container.querySelector('[data-testid="calendar-account-name"]') as HTMLInputElement;
-        name.value = "Work";
-        name.dispatchEvent(new Event("input"));
-        const server = container.querySelector(
-            '[data-testid="calendar-account-server"]'
-        ) as HTMLInputElement;
-        server.value = "https://cal.example/dav";
-        server.dispatchEvent(new Event("input"));
-        const user = container.querySelector(
-            '[data-testid="calendar-account-username"]'
-        ) as HTMLInputElement;
-        user.value = "u";
-        user.dispatchEvent(new Event("input"));
-        const password = container.querySelector(
-            '[data-testid="calendar-account-password"]'
-        ) as HTMLInputElement;
-        password.value = "secret";
-        password.dispatchEvent(new Event("input"));
-        (container.querySelector('[data-testid="calendar-test-connection"]') as HTMLButtonElement).click();
-        await vi.waitFor(() => expect(connect).toHaveBeenCalled());
-        await vi.waitFor(() =>
-            expect(container.querySelector('[data-testid="calendar-choice"]')).toBeTruthy()
-        );
-        expect(container.querySelector('[data-testid="calendar-status"]')?.textContent).toContain(
-            "连接成功"
-        );
-        const choice = container.querySelector(
-            '[data-testid="calendar-choice"]'
-        ) as HTMLInputElement;
-        choice.checked = true;
-        choice.dispatchEvent(new Event("change"));
-        expect(draft.calendar.accounts[0].calendars[0].selected).toBe(true);
-    });
-
-    it("mutates the sync options", () => {
-        const draft = settings();
-        const container = buildCalendarSettings(draft, handlers());
-        const auto = container.querySelector(
-            '[data-testid="calendar-auto-sync"]'
-        ) as HTMLInputElement;
+        const auto = controls[0] as HTMLInputElement;
+        expect(auto.checked).toBe(true);
         auto.checked = false;
         auto.dispatchEvent(new Event("change"));
-        expect(draft.calendar.autoSyncOnOpen).toBe(false);
-        const allDay = container.querySelector(
-            '[data-testid="calendar-include-allday"]'
-        ) as HTMLInputElement;
-        allDay.checked = true;
-        allDay.dispatchEvent(new Event("change"));
-        expect(draft.calendar.includeAllDay).toBe(true);
-        const backfill = container.querySelector(
-            '[data-testid="calendar-backfill"]'
-        ) as HTMLSelectElement;
+        expect(draft.autoSyncOnOpen).toBe(false);
+
+        const interval = controls[1] as HTMLSelectElement;
+        expect(interval.value).toBe("30min");
+        interval.value = "manual";
+        interval.dispatchEvent(new Event("change"));
+        expect(draft.syncInterval).toBe("manual");
+
+        const backfill = controls[2] as HTMLSelectElement;
+        expect(backfill.value).toBe("7");
         backfill.value = "14";
         backfill.dispatchEvent(new Event("change"));
-        expect(draft.calendar.backfillDays).toBe(14);
-    });
-});
+        expect(draft.backfillDays).toBe(14);
 
-describe("connection failures", () => {
-    it("clears stale calendars when the server url changes", () => {
-        const draft = settings();
-        draft.calendar.accounts.push({
-            id: "a1",
-            name: "Work",
-            serverUrl: "https://cal.example/dav",
-            username: "u",
-            password: "secret",
-            enabled: true,
-            calendars: [
-                { href: "https://cal.example/dav/c1/", displayName: "C1", selected: true }
-            ]
-        });
-        const container = buildCalendarSettings(draft, handlers());
-        const server = container.querySelector(
-            '[data-testid="calendar-account-server"]'
-        ) as HTMLInputElement;
-        server.value = "https://other.example/dav";
-        server.dispatchEvent(new Event("input"));
-        expect(draft.calendar.accounts[0].calendars).toEqual([]);
-    });
+        const allDay = controls[3] as HTMLInputElement;
+        expect(allDay.checked).toBe(false);
+        allDay.checked = true;
+        allDay.dispatchEvent(new Event("change"));
+        expect(draft.includeAllDay).toBe(true);
 
-    it("shows the http status and re-enables the test button on failure", async () => {
-        const draft = settings();
-        const connect = vi.fn(async () => ({
-            ok: false as const,
-            kind: "server",
-            status: 405
-        }));
-        const container = buildCalendarSettings(draft, handlers({ connect }));
-        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
-        const name = container.querySelector('[data-testid="calendar-account-name"]') as HTMLInputElement;
-        name.value = "Work";
-        name.dispatchEvent(new Event("input"));
-        const server = container.querySelector('[data-testid="calendar-account-server"]') as HTMLInputElement;
-        server.value = "https://cal.example/dav";
-        server.dispatchEvent(new Event("input"));
-        const user = container.querySelector('[data-testid="calendar-account-username"]') as HTMLInputElement;
-        user.value = "u";
-        user.dispatchEvent(new Event("input"));
-        const password = container.querySelector(
-            '[data-testid="calendar-account-password"]'
-        ) as HTMLInputElement;
-        password.value = "secret";
-        password.dispatchEvent(new Event("input"));
-        const button = container.querySelector(
-            '[data-testid="calendar-test-connection"]'
-        ) as HTMLButtonElement;
-        button.click();
-        await vi.waitFor(() =>
-            expect(container.querySelector('[data-testid="calendar-status"]')?.textContent).toContain(
-                "405"
-            )
-        );
-        expect(button.disabled).toBe(false);
-    });
-
-    it("surfaces a rejected connection test instead of staying in progress", async () => {
-        const draft = settings();
-        const connect = vi.fn(async () => {
-            throw new Error("boom");
-        });
-        const container = buildCalendarSettings(draft, handlers({ connect }));
-        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
-        const name = container.querySelector('[data-testid="calendar-account-name"]') as HTMLInputElement;
-        name.value = "Work";
-        name.dispatchEvent(new Event("input"));
-        const server = container.querySelector('[data-testid="calendar-account-server"]') as HTMLInputElement;
-        server.value = "https://cal.example/dav";
-        server.dispatchEvent(new Event("input"));
-        const user = container.querySelector('[data-testid="calendar-account-username"]') as HTMLInputElement;
-        user.value = "u";
-        user.dispatchEvent(new Event("input"));
-        const button = container.querySelector(
-            '[data-testid="calendar-test-connection"]'
-        ) as HTMLButtonElement;
-        button.click();
-        await vi.waitFor(() => expect(button.disabled).toBe(false));
-        expect(container.querySelector('[data-testid="calendar-status"]')?.textContent).not.toBe(
-            ""
-        );
-    });
-});
-
-describe("spec v5 connection UX", () => {
-    it("keeps a permanent /dav hint under the server field", () => {
-        const container = buildCalendarSettings(settings(), handlers());
-        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
-        expect(
-            container.querySelector('[data-testid="calendar-server-hint"]')?.textContent
-        ).toContain("https://calendar.dingtalk.com/dav");
-    });
-
-    it("shows the category and status for unauthorized failures", async () => {
-        const draft = settings();
-        const connect = vi.fn(async () => ({
-            ok: false as const,
-            kind: "unauthorized",
-            status: 401
-        }));
-        const container = buildCalendarSettings(draft, handlers({ connect }));
-        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
-        const name = container.querySelector('[data-testid="calendar-account-name"]') as HTMLInputElement;
-        name.value = "Work";
-        name.dispatchEvent(new Event("input"));
-        const server = container.querySelector('[data-testid="calendar-account-server"]') as HTMLInputElement;
-        server.value = "https://cal.example/dav";
-        server.dispatchEvent(new Event("input"));
-        const user = container.querySelector('[data-testid="calendar-account-username"]') as HTMLInputElement;
-        user.value = "u";
-        user.dispatchEvent(new Event("input"));
-        const password = container.querySelector(
-            '[data-testid="calendar-account-password"]'
-        ) as HTMLInputElement;
-        password.value = "secret";
-        password.dispatchEvent(new Event("input"));
-        (container.querySelector('[data-testid="calendar-test-connection"]') as HTMLButtonElement).click();
-        await vi.waitFor(() =>
-            expect(container.querySelector('[data-testid="calendar-status"]')?.textContent).toContain(
-                "401"
-            )
-        );
-        expect(container.querySelector('[data-testid="calendar-status"]')?.textContent).toContain(
-            "凭据无效"
-        );
-    });
-
-    it("requires a password for a new account before testing", async () => {
-        const draft = settings();
-        const connect = vi.fn(async () => ({ ok: true as const, calendars: [] }));
-        const container = buildCalendarSettings(draft, handlers({ connect }));
-        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
-        const name = container.querySelector('[data-testid="calendar-account-name"]') as HTMLInputElement;
-        name.value = "Work";
-        name.dispatchEvent(new Event("input"));
-        const server = container.querySelector('[data-testid="calendar-account-server"]') as HTMLInputElement;
-        server.value = "https://cal.example/dav";
-        server.dispatchEvent(new Event("input"));
-        const user = container.querySelector('[data-testid="calendar-account-username"]') as HTMLInputElement;
-        user.value = "u";
-        user.dispatchEvent(new Event("input"));
-        const password = container.querySelector(
-            '[data-testid="calendar-account-password"]'
-        ) as HTMLInputElement;
-        expect(password.placeholder).toBe("请输入密码");
-        (container.querySelector('[data-testid="calendar-test-connection"]') as HTMLButtonElement).click();
-        await vi.waitFor(() =>
-            expect(container.querySelector('[data-testid="calendar-status"]')?.textContent).toContain(
-                "请输入密码"
-            )
-        );
-        expect(connect).not.toHaveBeenCalled();
-    });
-});
-
-
-describe("DingTalk failure hint", () => {
-    function statusText(container: HTMLElement): string {
-        return container.querySelector('[data-testid="calendar-status"]')?.textContent ?? "";
-    }
-
-    async function runTest(container: HTMLElement, serverUrl: string): Promise<void> {
-        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
-        const name = container.querySelector(
-            '[data-testid="calendar-account-name"]'
-        ) as HTMLInputElement;
-        name.value = "Work";
-        name.dispatchEvent(new Event("input"));
-        const server = container.querySelector(
-            '[data-testid="calendar-account-server"]'
-        ) as HTMLInputElement;
-        server.value = serverUrl;
-        server.dispatchEvent(new Event("input"));
-        const user = container.querySelector(
-            '[data-testid="calendar-account-username"]'
-        ) as HTMLInputElement;
-        user.value = "u";
-        user.dispatchEvent(new Event("input"));
-        const password = container.querySelector(
-            '[data-testid="calendar-account-password"]'
-        ) as HTMLInputElement;
-        password.value = "secret";
-        password.dispatchEvent(new Event("input"));
-        (container.querySelector(
-            '[data-testid="calendar-test-connection"]'
-        ) as HTMLButtonElement).click();
-    }
-
-    it("points a bare DingTalk domain 4xx to the user-level template", async () => {
-        const connect = vi.fn(async () => ({
-            ok: false as const,
-            kind: "server",
-            status: 400
-        }));
-        const container = buildCalendarSettings(settings(), handlers({ connect }));
-        await runTest(container, "https://calendar.dingtalk.com");
-        await vi.waitFor(() => expect(statusText(container)).toContain("HTTP 400"));
-        expect(statusText(container)).toContain("/primary/");
-    });
-
-    it("does not repeat the template when the address already has /primary/", async () => {
-        const connect = vi.fn(async () => ({
-            ok: false as const,
-            kind: "server",
-            status: 400
-        }));
-        const container = buildCalendarSettings(settings(), handlers({ connect }));
-        await runTest(container, "https://calendar.dingtalk.com/dav/u/primary/");
-        await vi.waitFor(() => expect(statusText(container)).toContain("HTTP 400"));
-        expect(statusText(container)).not.toContain("用户级地址");
-    });
-
-    it("keeps the generic hint for other hosts", async () => {
-        const connect = vi.fn(async () => ({
-            ok: false as const,
-            kind: "server",
-            status: 400
-        }));
-        const container = buildCalendarSettings(settings(), handlers({ connect }));
-        await runTest(container, "https://cal.example/dav");
-        await vi.waitFor(() => expect(statusText(container)).toContain("HTTP 400"));
-        expect(statusText(container)).not.toContain("/primary/");
-    });
-});
-
-describe("real zh_CN messages", () => {
-    it("uses the dedicated required key for the new-account password placeholder", () => {
-        const zh = JSON.parse(
-            readFileSync(resolve(process.cwd(), "i18n", "zh_CN.json"), "utf8")
-        ) as Record<string, string>;
-        setMessages(zh, "zh-CN");
-        const draft = settings();
-        const container = buildCalendarSettings(draft, handlers());
-        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
-        const password = container.querySelector(
-            '[data-testid="calendar-account-password"]'
-        ) as HTMLInputElement;
-        expect(password.placeholder).toBe("请输入密码");
-    });
-
-    it("shows DingTalk's user-level address template in the server placeholder", () => {
-        const zh = JSON.parse(
-            readFileSync(resolve(process.cwd(), "i18n", "zh_CN.json"), "utf8")
-        ) as Record<string, string>;
-        setMessages(zh, "zh-CN");
-        const container = buildCalendarSettings(settings(), handlers());
-        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
-        const server = container.querySelector(
-            '[data-testid="calendar-account-server"]'
-        ) as HTMLInputElement;
-        expect(server.placeholder).toContain("/dav/<CalDAV用户名>/primary/");
+        const autoCreate = controls[4] as HTMLInputElement;
+        expect(autoCreate.checked).toBe(true);
+        autoCreate.checked = false;
+        autoCreate.dispatchEvent(new Event("change"));
+        expect(draft.autoCreateDailyNote).toBe(false);
     });
 });

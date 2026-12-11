@@ -1,6 +1,7 @@
 import { mount, unmount } from "svelte";
 import { get } from "svelte/store";
 import {
+    Dialog,
     Plugin,
     Setting,
     fetchSyncPost,
@@ -60,12 +61,25 @@ import {
 } from "@/strip";
 import { applyTask, refreshTasks, removeTask, scheduleRefresh, taskState } from "@/stores/taskStore";
 import {
+    calendarStore,
+    type CalendarSyncStatus,
+    type CalendarViewState
+} from "@/stores/calendarStore";
+import {
     notificationState,
     requestNotificationPermission,
     showSystemNotification
 } from "@/ui/notifications";
 import KanbanTab from "@/ui/KanbanTab.svelte";
-import { buildCalendarSettings } from "@/ui/calendarSettings";
+import {
+    buildCalendarAccountsPanel,
+    type CalendarAccountsHandlers
+} from "@/ui/calendarAccountsDialog";
+import {
+    buildCalendarOptionItems,
+    buildCalendarSection,
+    type CalendarSectionView
+} from "@/ui/calendarSettings";
 
 const TAB_TYPE = "todoKanban";
 const ICON_SVG = `<symbol id="iconTodo" viewBox="0 0 32 32">
@@ -121,6 +135,15 @@ function selectionBlockId(): string {
     return block?.dataset.nodeId ?? "";
 }
 
+function calendarSyncStatus(state: CalendarViewState): CalendarSyncStatus {
+    return {
+        syncing: state.syncing,
+        failedAccountIds: state.failedAccountIds,
+        lastSyncAt: state.lastSyncAt,
+        accountStatuses: state.accountStatuses
+    };
+}
+
 export default class DailyTodoPlugin extends Plugin {
     /** Per-session strip collapsed state, keyed by document id. */
     private readonly collapseMap = new Map<string, boolean>();
@@ -129,6 +152,7 @@ export default class DailyTodoPlugin extends Plugin {
     /** Minute tick that fires due reminders while the plugin runs. */
     private reminderTimer: ReturnType<typeof setInterval> | null = null;
     private calendarRuntimeStop: (() => void) | null = null;
+    private unloaded = false;
 
     private readonly onProtyle = (event: CustomEvent<{ protyle: IProtyle }>): void => {
         void this.handleProtyle(event.detail.protyle);
@@ -210,6 +234,7 @@ export default class DailyTodoPlugin extends Plugin {
     }
 
     onunload(): void {
+        this.unloaded = true;
         if (this.reminderTimer !== null) {
             clearInterval(this.reminderTimer);
             this.reminderTimer = null;
@@ -826,8 +851,14 @@ export default class DailyTodoPlugin extends Plugin {
                 if (calendarVisible(next.calendar)) {
                     void runCalendarSync("manual");
                 }
-                // Refresh option labels and the path hint for the next open.
-                await this.setupSettingsPanel();
+            },
+            // Rebuild the panel (and the calendar draft it closes over) after
+            // the dialog closes; a cancelled session must never leak into the
+            // next open (spec §6, §11-9).
+            destroyCallback: () => {
+                if (!this.unloaded) {
+                    void this.setupSettingsPanel();
+                }
             }
         });
 
@@ -882,44 +913,85 @@ export default class DailyTodoPlugin extends Plugin {
             title: t("settingsNotificationPermission"),
             createActionElement: buildNotificationActions
         });
+        let calendarSection: CalendarSectionView | null = null;
         setting.addItem({
-            title: t("settingsCalendarGroup", "会议日历（CalDAV）"),
-            description: t(
-                "settingsCalendarDesc",
-                "只读同步会议到对应日期的日记；账号密码只保存在本机。"
-            ),
-            createActionElement: () =>
-                buildCalendarSettings(draft, {
-                    connect: async (input) => {
-                        const temp = {
-                            id: newAccountId(),
-                            name: "test",
-                            serverUrl: input.serverUrl,
-                            username: input.username,
-                            password: input.password,
-                            enabled: true,
-                            calendars: []
-                        };
-                        try {
-                            const calendars = await listCalendars(temp);
-                            return { ok: true as const, calendars };
-                        } catch (error) {
-                            if (error instanceof CalDavError) {
-                                return {
-                                    ok: false as const,
-                                    kind: error.kind,
-                                    status: error.status > 0 ? error.status : undefined
-                                };
-                            }
-                            return { ok: false as const, kind: "network" };
-                        }
-                    },
-                    onSyncNow: () => {
-                        void runCalendarSync("manual");
-                    }
-                })
+            title: t("settingsCalendarGroup"),
+            description: t("settingsCalendarDesc"),
+            createActionElement: () => {
+                calendarSection = buildCalendarSection(draft.calendar, {
+                    openManager: () =>
+                        this.openCalendarAccountsDialog(draft, () => calendarSection?.refresh()),
+                    getSyncStatus: () => calendarSyncStatus(get(calendarStore))
+                });
+                return calendarSection.element;
+            }
+        });
+        for (const item of buildCalendarOptionItems(draft.calendar)) {
+            setting.addItem(item);
+        }
+        setting.addItem({
+            title: "",
+            description: t("settingsCalendarCredentialWarning")
         });
 
         this.setting = setting;
+    }
+
+    private openCalendarAccountsDialog(draft: Settings, refresh: () => void): void {
+        const dialog = new Dialog({
+            title: t("settingsCalendarAccountsTitle"),
+            content: "",
+            width: "760px",
+            height: "76vh",
+            destroyCallback: () => refresh()
+        });
+        dialog.element
+            .querySelector(".b3-dialog__container")
+            ?.classList.add("calendar-accounts-dialog");
+        const header = dialog.element.querySelector(".b3-dialog__header");
+        const body = dialog.element.querySelector(".b3-dialog__body");
+        if (body === null) {
+            dialog.destroy();
+            return;
+        }
+        const handlers: CalendarAccountsHandlers = {
+            connect: async (input) => {
+                const temp = {
+                    id: newAccountId(),
+                    name: "test",
+                    serverUrl: input.serverUrl,
+                    username: input.username,
+                    password: input.password,
+                    enabled: true,
+                    calendars: []
+                };
+                try {
+                    const calendars = await listCalendars(temp);
+                    return { ok: true as const, calendars };
+                } catch (error) {
+                    if (error instanceof CalDavError) {
+                        return {
+                            ok: false as const,
+                            kind: error.kind,
+                            status: error.status > 0 ? error.status : undefined
+                        };
+                    }
+                    return { ok: false as const, kind: "network" };
+                }
+            },
+            onSyncNow: () => {
+                void runCalendarSync("manual");
+            },
+            getSavedCalendar: () => get(settingsStore).calendar,
+            getSyncStatus: () => calendarSyncStatus(get(calendarStore)),
+            notify: (message) => showMessage(message, 4000),
+            onTitle: (title) => {
+                if (header !== null) {
+                    header.textContent = title;
+                }
+            },
+            onClose: () => dialog.destroy()
+        };
+        body.appendChild(buildCalendarAccountsPanel(draft.calendar, handlers).element);
     }
 }
