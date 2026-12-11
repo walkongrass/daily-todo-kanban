@@ -1,15 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "@/api";
 import {
+    addActionItem,
     calloutTitle,
     ensureMeetingSection,
     insertMeeting,
     insertionPreviousId,
+    listActionItems,
     listMeetingBlocks,
     meetingAttrs,
     parseMeetingAttrs,
+    readConclusionArea,
     readMeetingDetail,
     relocateMeeting,
+    saveConclusion,
     setMeetingStatus,
     setReschedulePending,
     updateMeetingMeta
@@ -35,6 +39,7 @@ const getChildBlocks = vi.mocked(api.getChildBlocks);
 const getBlockAttrs = vi.mocked(api.getBlockAttrs);
 const setBlockAttrs = vi.mocked(api.setBlockAttrs);
 const updateBlockMarkdown = vi.mocked(api.updateBlockMarkdown);
+const deleteBlock = vi.mocked(api.deleteBlock);
 const getBlockDOM = vi.mocked(api.getBlockDOM);
 const updateBlockDom = vi.mocked(api.updateBlockDom);
 const moveBlock = vi.mocked(api.moveBlock);
@@ -86,6 +91,7 @@ beforeEach(() => {
     getBlockAttrs.mockResolvedValue({});
     setBlockAttrs.mockResolvedValue();
     updateBlockMarkdown.mockResolvedValue();
+    deleteBlock.mockResolvedValue();
     getBlockDOM.mockResolvedValue(
         '<div data-type="NodeCallout" data-node-id="new-block"><span class="callout-icon">✏️</span></div>'
     );
@@ -412,5 +418,108 @@ describe("setReschedulePending", () => {
         expect(setBlockAttrs).toHaveBeenLastCalledWith("c1", {
             "custom-calendar-reschedule-pending": null
         });
+    });
+});
+
+describe("conclusion area", () => {
+    function setupCallout() {
+        getChildBlocks.mockImplementation(async (id: string) => {
+            if (id === "c1") {
+                return [
+                    { id: "title", type: "p", markdown: "10:00–11:00 周会" },
+                    { id: "hand", type: "p", markdown: "手写：确认排期" },
+                    { id: "list", type: "l" },
+                    { id: "task", type: "i", markdown: "- [ ] 跟进接口" }
+                ];
+            }
+            if (id === "list") {
+                return [{ id: "action", type: "i", markdown: "- 准备材料" }];
+            }
+            return [];
+        });
+        getBlockAttrs.mockImplementation(
+            async (id: string): Promise<Record<string, string>> => {
+                if (id === "title") {
+                    return {};
+                }
+                if (id === "hand") {
+                    return {};
+                }
+                if (id === "action") {
+                    return { "custom-calendar-action": "1" };
+                }
+                if (id === "task") {
+                    return { "custom-todo": "1", "custom-todo-meeting": "c1" };
+                }
+                return {};
+            }
+        );
+    }
+
+    it("reads the handwritten conclusion area including unmarked blocks", async () => {
+        setupCallout();
+        await expect(readConclusionArea("c1")).resolves.toBe("手写：确认排期");
+    });
+
+    it("replaces only the conclusion area and preserves title, actions and tasks", async () => {
+        setupCallout();
+        appendBlock.mockResolvedValueOnce("new-1").mockResolvedValueOnce("new-2");
+        await saveConclusion("c1", "新结论一\n\n- 要点");
+        expect(deleteBlock).toHaveBeenCalledTimes(1);
+        expect(deleteBlock).toHaveBeenCalledWith("hand");
+        expect(appendBlock).toHaveBeenNthCalledWith(1, "c1", "新结论一", "title");
+        expect(appendBlock).toHaveBeenNthCalledWith(2, "c1", "- 要点", "new-1");
+        expect(setBlockAttrs).toHaveBeenCalledWith("new-1", {
+            "custom-calendar-conclusion": "1"
+        });
+        expect(setBlockAttrs).toHaveBeenCalledWith("new-2", {
+            "custom-calendar-conclusion": "1"
+        });
+    });
+
+    it("only deletes conclusions for an empty save", async () => {
+        setupCallout();
+        await saveConclusion("c1", "   ");
+        expect(deleteBlock).toHaveBeenCalledWith("hand");
+        expect(appendBlock).not.toHaveBeenCalled();
+    });
+});
+
+describe("action items", () => {
+    it("adds a plain action item marked with the internal attribute", async () => {
+        appendBlock.mockResolvedValueOnce("list-1");
+        getChildBlocks.mockResolvedValueOnce([{ id: "item-1", type: "i", markdown: "- 准备材料" }]);
+        await expect(addActionItem("c1", "准备材料")).resolves.toBe("item-1");
+        expect(appendBlock).toHaveBeenCalledWith("c1", "- 准备材料");
+        expect(setBlockAttrs).toHaveBeenCalledWith("item-1", {
+            "custom-calendar-action": "1"
+        });
+    });
+
+    it("lists plain actions and converted tasks in order", async () => {
+        getChildBlocks.mockImplementation(async (id: string) => {
+            if (id === "c1") {
+                return [
+                    { id: "action", type: "i", markdown: "- 准备材料" },
+                    { id: "task", type: "i", markdown: "- [x] 跟进接口" }
+                ];
+            }
+            return [];
+        });
+        getBlockAttrs.mockImplementation(
+            async (id: string): Promise<Record<string, string>> => {
+                if (id === "action") {
+                    return { "custom-calendar-action": "1" };
+                }
+                if (id === "task") {
+                    return { "custom-todo": "1", "custom-todo-meeting": "c1" };
+                }
+                return {};
+            }
+        );
+        await expect(listActionItems("c1")).resolves.toEqual([
+            { id: "action", text: "准备材料", taskId: null, done: false },
+            { id: "task", text: "跟进接口", taskId: "task", done: true }
+        ]);
     });
 });

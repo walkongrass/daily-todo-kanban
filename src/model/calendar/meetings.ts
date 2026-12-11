@@ -1,5 +1,6 @@
 import {
     appendBlock,
+    deleteBlock,
     getBlockAttrs,
     getBlockDOM,
     getChildBlocks,
@@ -10,6 +11,7 @@ import {
     updateBlockMarkdown
 } from "@/api";
 import { t } from "@/i18n";
+import { escapeBlockMarkdown } from "@/model/markdown";
 import type { ActionItem, MeetingEvent, MeetingStatus } from "@/model/calendar/types";
 
 export const CALENDAR_SECTION_ATTR = "custom-calendar-section";
@@ -247,6 +249,26 @@ async function collectActionItems(calloutId: string): Promise<ActionItem[]> {
     return items;
 }
 
+async function subtreeHasAction(
+    parentId: string,
+    visited: Set<string> = new Set<string>()
+): Promise<boolean> {
+    if (visited.has(parentId)) {
+        return false;
+    }
+    visited.add(parentId);
+    for (const child of await getChildBlocks(parentId)) {
+        const attrs = await getBlockAttrs(child.id);
+        if (attrs[ACTION_ATTR] === "1" || isTask(attrs)) {
+            return true;
+        }
+        if (await subtreeHasAction(child.id, visited)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 async function subtreeHasConclusion(
     parentId: string,
     titleId: string | null,
@@ -397,6 +419,87 @@ export async function relocateMeeting(
     }
 }
 
+
+/** Lists the action items (plain and converted) under a meeting callout. */
+export async function listActionItems(calloutId: string): Promise<ActionItem[]> {
+    return collectActionItems(calloutId);
+}
+
+/** Adds one plain action item (not a task) under the meeting callout. */
+export async function addActionItem(calloutId: string, text: string): Promise<string> {
+    const title = text.trim();
+    if (title === "") {
+        throw new Error("action item text is empty");
+    }
+    const listId = await appendBlock(calloutId, `- ${escapeBlockMarkdown(title)}`);
+    const children = await getChildBlocks(listId);
+    const item = children.find((child) => child.type === "i");
+    if (!item) {
+        throw new Error("action item block not found");
+    }
+    await setBlockAttrs(item.id, { [ACTION_ATTR]: "1" });
+    return item.id;
+}
+
+/**
+ * The conclusion area per spec v3: every direct child except the callout
+ * title, action items, tasks, and lists that only carry actions/tasks.
+ */
+async function conclusionBlocks(calloutId: string): Promise<{ id: string; markdown: string }[]> {
+    const children = await getChildBlocks(calloutId);
+    const titleBlock = children.find((child) => child.type === "p");
+    const blocks: { id: string; markdown: string }[] = [];
+    for (const child of children) {
+        if (child.id === titleBlock?.id) {
+            continue;
+        }
+        const attrs = await getBlockAttrs(child.id);
+        if (attrs[ACTION_ATTR] === "1" || isTask(attrs)) {
+            continue;
+        }
+        if (await subtreeHasAction(child.id)) {
+            continue;
+        }
+        blocks.push({ id: child.id, markdown: child.markdown ?? "" });
+    }
+    return blocks;
+}
+
+/** Markdown of the current conclusion area (used to prefill the drawer). */
+export async function readConclusionArea(calloutId: string): Promise<string> {
+    const blocks = await conclusionBlocks(calloutId);
+    return blocks
+        .map((block) => block.markdown.trim())
+        .filter((markdown) => markdown !== "")
+        .join("\n\n");
+}
+
+/**
+ * Replaces the whole conclusion area with `markdown`, preserving the title,
+ * action items and tasks. New blocks are tagged with an internal marker and
+ * inserted after the title; rebuilding changes their block ids (spec v3 §9-7).
+ */
+export async function saveConclusion(calloutId: string, markdown: string): Promise<void> {
+    const blocks = await conclusionBlocks(calloutId);
+    for (const block of blocks) {
+        await deleteBlock(block.id);
+    }
+    const chunks = markdown
+        .trim()
+        .split(/\n{2,}/)
+        .map((chunk) => chunk.trim())
+        .filter((chunk) => chunk !== "");
+    if (chunks.length === 0) {
+        return;
+    }
+    const children = await getChildBlocks(calloutId);
+    let previousId: string | undefined = children.find((child) => child.type === "p")?.id;
+    for (const chunk of chunks) {
+        const blockId = await appendBlock(calloutId, chunk, previousId);
+        await setBlockAttrs(blockId, { "custom-calendar-conclusion": "1" });
+        previousId = blockId;
+    }
+}
 
 /** Reloads one meeting by block id; null when the block is gone. */
 export async function readMeetingDetail(blockId: string): Promise<StoredMeeting | null> {
