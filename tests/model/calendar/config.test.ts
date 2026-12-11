@@ -193,3 +193,13 @@ describe("calendar validation and cloning", () => {
         ).toBe(false);
     });
 });
+
+describe("password requirement", () => {
+    it("rejects an account with an empty password", () => {
+        expect(
+            validateCalendarAccounts(
+                normalizeCalendarConfig({ accounts: [account({ password: "" })] })
+            )
+        ).toBe("settingsCalendarPasswordRequired");
+    });
+});

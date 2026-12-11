@@ -312,5 +312,9 @@
   "settingsCalendarServerInvalid": "服务器地址格式不正确",
   "settingsCalendarUsernameRequired": "请填写账号",
   "settingsCalendarHttpsRequired": "服务器地址必须使用 HTTPS（本机 localhost 调试除外）",
-  "settingsCalendarConnectFailedStatus": "连接失败（HTTP {status}）。请检查服务器地址是否完整（钉钉通常需要以 /dav 结尾）。"
+  "settingsCalendarConnectFailedStatus": "连接失败（HTTP {status}）。请检查服务器地址是否完整（钉钉通常需要以 /dav 结尾）。",
+  "settingsCalendarServerHint": "钉钉填 https://calendar.dingtalk.com/dav；其他服务填其 CalDAV 访问地址",
+  "settingsCalendarPasswordRequired": "请输入密码",
+  "settingsCalendarUnauthorizedStatus": "凭据无效（HTTP {status}）",
+  "settingsCalendarConnectFailedNetwork": "连接失败（网络超时）"
 }

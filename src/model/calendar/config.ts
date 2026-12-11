@@ -160,6 +160,9 @@ export function validateCalendarAccounts(config: CalendarConfig): string | null 
         if (error !== null) {
             return error;
         }
+        if (account.password.trim() === "") {
+            return "settingsCalendarPasswordRequired";
+        }
     }
     return null;
 }

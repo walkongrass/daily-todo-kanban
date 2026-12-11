@@ -7,7 +7,10 @@ setMessages(
         settingsCalendarConnectFailed: "连接失败",
         settingsCalendarUnauthorized: "凭据无效",
         settingsCalendarConnected: "连接成功",
-        settingsCalendarTesting: "连接中…"
+        settingsCalendarTesting: "连接中…",
+        settingsCalendarUnauthorizedStatus: "凭据无效（HTTP {status}）",
+        settingsCalendarPasswordRequired: "请输入密码",
+        settingsCalendarServerHint: "钉钉填 https://calendar.dingtalk.com/dav；其他服务填其 CalDAV 地址"
     },
     "zh-CN"
 );
@@ -132,6 +135,11 @@ describe("buildCalendarSettings", () => {
         ) as HTMLInputElement;
         user.value = "u";
         user.dispatchEvent(new Event("input"));
+        const password = container.querySelector(
+            '[data-testid="calendar-account-password"]'
+        ) as HTMLInputElement;
+        password.value = "secret";
+        password.dispatchEvent(new Event("input"));
         (container.querySelector('[data-testid="calendar-test-connection"]') as HTMLButtonElement).click();
         await vi.waitFor(() => expect(connect).toHaveBeenCalled());
         await vi.waitFor(() =>
@@ -210,6 +218,11 @@ describe("connection failures", () => {
         const user = container.querySelector('[data-testid="calendar-account-username"]') as HTMLInputElement;
         user.value = "u";
         user.dispatchEvent(new Event("input"));
+        const password = container.querySelector(
+            '[data-testid="calendar-account-password"]'
+        ) as HTMLInputElement;
+        password.value = "secret";
+        password.dispatchEvent(new Event("input"));
         const button = container.querySelector(
             '[data-testid="calendar-test-connection"]'
         ) as HTMLButtonElement;
@@ -246,5 +259,76 @@ describe("connection failures", () => {
         expect(container.querySelector('[data-testid="calendar-status"]')?.textContent).not.toBe(
             ""
         );
+    });
+});
+
+describe("spec v5 connection UX", () => {
+    it("keeps a permanent /dav hint under the server field", () => {
+        const container = buildCalendarSettings(settings(), handlers());
+        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
+        expect(
+            container.querySelector('[data-testid="calendar-server-hint"]')?.textContent
+        ).toContain("https://calendar.dingtalk.com/dav");
+    });
+
+    it("shows the category and status for unauthorized failures", async () => {
+        const draft = settings();
+        const connect = vi.fn(async () => ({
+            ok: false as const,
+            kind: "unauthorized",
+            status: 401
+        }));
+        const container = buildCalendarSettings(draft, handlers({ connect }));
+        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
+        const name = container.querySelector('[data-testid="calendar-account-name"]') as HTMLInputElement;
+        name.value = "Work";
+        name.dispatchEvent(new Event("input"));
+        const server = container.querySelector('[data-testid="calendar-account-server"]') as HTMLInputElement;
+        server.value = "https://cal.example/dav";
+        server.dispatchEvent(new Event("input"));
+        const user = container.querySelector('[data-testid="calendar-account-username"]') as HTMLInputElement;
+        user.value = "u";
+        user.dispatchEvent(new Event("input"));
+        const password = container.querySelector(
+            '[data-testid="calendar-account-password"]'
+        ) as HTMLInputElement;
+        password.value = "secret";
+        password.dispatchEvent(new Event("input"));
+        (container.querySelector('[data-testid="calendar-test-connection"]') as HTMLButtonElement).click();
+        await vi.waitFor(() =>
+            expect(container.querySelector('[data-testid="calendar-status"]')?.textContent).toContain(
+                "401"
+            )
+        );
+        expect(container.querySelector('[data-testid="calendar-status"]')?.textContent).toContain(
+            "凭据无效"
+        );
+    });
+
+    it("requires a password for a new account before testing", async () => {
+        const draft = settings();
+        const connect = vi.fn(async () => ({ ok: true as const, calendars: [] }));
+        const container = buildCalendarSettings(draft, handlers({ connect }));
+        (container.querySelector('[data-testid="calendar-add-account"]') as HTMLButtonElement).click();
+        const name = container.querySelector('[data-testid="calendar-account-name"]') as HTMLInputElement;
+        name.value = "Work";
+        name.dispatchEvent(new Event("input"));
+        const server = container.querySelector('[data-testid="calendar-account-server"]') as HTMLInputElement;
+        server.value = "https://cal.example/dav";
+        server.dispatchEvent(new Event("input"));
+        const user = container.querySelector('[data-testid="calendar-account-username"]') as HTMLInputElement;
+        user.value = "u";
+        user.dispatchEvent(new Event("input"));
+        const password = container.querySelector(
+            '[data-testid="calendar-account-password"]'
+        ) as HTMLInputElement;
+        expect(password.placeholder).toBe("请输入密码");
+        (container.querySelector('[data-testid="calendar-test-connection"]') as HTMLButtonElement).click();
+        await vi.waitFor(() =>
+            expect(container.querySelector('[data-testid="calendar-status"]')?.textContent).toContain(
+                "请输入密码"
+            )
+        );
+        expect(connect).not.toHaveBeenCalled();
     });
 });

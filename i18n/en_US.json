@@ -312,5 +312,9 @@
   "settingsCalendarServerInvalid": "The server URL is invalid",
   "settingsCalendarUsernameRequired": "Enter the username",
   "settingsCalendarHttpsRequired": "The server URL must use HTTPS (localhost debugging is exempt)",
-  "settingsCalendarConnectFailedStatus": "Connection failed (HTTP {status}). Check that the server URL is complete (DingTalk usually needs the /dav suffix)."
+  "settingsCalendarConnectFailedStatus": "Connection failed (HTTP {status}). Check that the server URL is complete (DingTalk usually needs the /dav suffix).",
+  "settingsCalendarServerHint": "DingTalk: https://calendar.dingtalk.com/dav; other services: their CalDAV URL",
+  "settingsCalendarPasswordRequired": "Enter the password",
+  "settingsCalendarUnauthorizedStatus": "Invalid credentials (HTTP {status})",
+  "settingsCalendarConnectFailedNetwork": "Connection failed (network timeout)"
 }

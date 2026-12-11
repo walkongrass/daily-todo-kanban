@@ -113,7 +113,10 @@ export function buildCalendarSettings(
             const password = element("input", "b3-text-field", "calendar-account-password");
             password.type = "password";
             password.value = "";
-            password.placeholder = t("settingsCalendarPasswordKeep", "留空保持不变");
+            password.placeholder =
+                account.password === ""
+                    ? t("settingsCalendarPassword", "请输入密码")
+                    : t("settingsCalendarPasswordKeep", "留空保持不变");
             password.addEventListener("input", () => {
                 if (password.value !== "") {
                     account.password = password.value;
@@ -140,6 +143,10 @@ export function buildCalendarSettings(
                     status.textContent = t(error);
                     return;
                 }
+                if (account.password === "") {
+                    status.textContent = t("settingsCalendarPasswordRequired", "请输入密码");
+                    return;
+                }
                 test.disabled = true;
                 status.textContent = t("settingsCalendarTesting", "连接中…");
                 void handlers
@@ -150,14 +157,28 @@ export function buildCalendarSettings(
                     })
                     .then((result) => {
                         if (!result.ok) {
+                            if (result.kind === "unauthorized") {
+                                status.textContent =
+                                    result.status !== undefined
+                                        ? tf("settingsCalendarUnauthorizedStatus", {
+                                              status: result.status
+                                          })
+                                        : t("settingsCalendarUnauthorized", "凭据无效");
+                                return;
+                            }
+                            if (result.kind === "network") {
+                                status.textContent = t(
+                                    "settingsCalendarConnectFailedNetwork",
+                                    "连接失败（网络超时）"
+                                );
+                                return;
+                            }
                             status.textContent =
-                                result.kind === "unauthorized"
-                                    ? t("settingsCalendarUnauthorized", "凭据无效")
-                                    : result.status !== undefined
-                                      ? tf("settingsCalendarConnectFailedStatus", {
-                                            status: result.status
-                                        })
-                                      : t("settingsCalendarConnectFailed", "连接失败");
+                                result.status !== undefined
+                                    ? tf("settingsCalendarConnectFailedStatus", {
+                                          status: result.status
+                                      })
+                                    : t("settingsCalendarConnectFailed", "连接失败");
                             return;
                         }
                         const selected = new Map(
@@ -214,9 +235,16 @@ export function buildCalendarSettings(
                 calendars.append(label);
             }
 
+            const serverField = row(t("settingsCalendarServer", "服务器地址"), server);
+            const serverHint = element("span", "calendar-settings-hint", "calendar-server-hint");
+            serverHint.textContent = t(
+                "settingsCalendarServerHint",
+                "钉钉填 https://calendar.dingtalk.com/dav；其他服务填其 CalDAV 访问地址"
+            );
             card.append(
                 row(t("settingsCalendarAccountName", "账号名称"), name),
-                row(t("settingsCalendarServer", "服务器地址"), server),
+                serverField,
+                serverHint,
                 row(t("settingsCalendarUsername", "账号"), username),
                 row(t("settingsCalendarPassword", "密码"), password),
                 actions,
