@@ -1,7 +1,9 @@
 <script lang="ts">
     import { t, tf } from "@/i18n";
     import type { PendingMeeting } from "@/model/calendar/apply";
+    import { localDateTime } from "@/model/calendar/ical";
     import type { StoredMeeting } from "@/model/calendar/meetings";
+    import { meetingDayLabel, splitMeetingDays } from "@/model/calendar/meetingDays";
     import { meetingCardStatus } from "@/stores/calendarStore";
     import { nowStore } from "@/stores/nowStore";
     import MeetingCard from "@/ui/MeetingCard.svelte";
@@ -22,7 +24,8 @@
         onOpenMeeting,
         onSyncNow,
         onFixAccounts,
-        now = new Date()
+        forwardDays = 0,
+        now
     }: {
         visible: boolean;
         meetings: StoredMeeting[];
@@ -37,25 +40,51 @@
         onOpenMeeting(blockId: string): void;
         onSyncNow(): void;
         onFixAccounts(): void;
+        forwardDays?: number;
         now?: Date;
     } = $props();
 
     // Live clock unless a caller pins one (tests); a board left open across a
     // meeting's start/end must update its statuses.
     const current = $derived(now ?? $nowStore);
+    const todayDate = $derived(localDateTime(current).date);
     const sorted = $derived(
         [...meetings].sort((left, right) => left.event.start.localeCompare(right.event.start))
     );
+    const split = $derived(splitMeetingDays(sorted, todayDate));
+
+    function matchesSearch(meeting: StoredMeeting, needle: string): boolean {
+        return (
+            meeting.event.title.toLowerCase().includes(needle) ||
+            meeting.event.location.toLowerCase().includes(needle)
+        );
+    }
 
     const needle = $derived(search.trim().toLowerCase());
-    const visibleMeetings = $derived(
+    const visibleToday = $derived(
         needle === ""
-            ? sorted
-            : sorted.filter(
-                  (meeting) =>
-                      meeting.event.title.toLowerCase().includes(needle) ||
-                      meeting.event.location.toLowerCase().includes(needle)
-              )
+            ? split.today
+            : split.today.filter((meeting) => matchesSearch(meeting, needle))
+    );
+    const visibleFuture = $derived(
+        forwardDays > 0
+            ? split.future
+                  .map((group) => ({
+                      date: group.date,
+                      meetings:
+                          needle === ""
+                              ? group.meetings
+                              : group.meetings.filter((meeting) =>
+                                    matchesSearch(meeting, needle)
+                                )
+                  }))
+                  .filter((group) => group.meetings.length > 0)
+            : []
+    );
+    const futureCount = $derived(
+        forwardDays > 0
+            ? split.future.reduce((count, group) => count + group.meetings.length, 0)
+            : 0
     );
 
     const todayPending = $derived(
@@ -68,10 +97,12 @@
         <header class="kanban-column-header meeting-column-header">
             <span class="kanban-column-title">
                 {t("meetingColumnTitle", "会议")}
-                {meetings.length}
+                {split.today.length + futureCount}
             </span>
             <span class="meeting-column-subtitle">
-                {t("meetingColumnSubtitle", "今日 · 按时间 · 不计入任务统计")}
+                {forwardDays > 0
+                    ? tf("meetingColumnSubtitleFuture", { count: forwardDays })
+                    : t("meetingColumnSubtitle", "今日 · 按时间 · 不计入任务统计")}
             </span>
             {#if todayPending.length > 0}
                 <button
@@ -105,7 +136,7 @@
                     {/each}
                 </section>
             {/if}
-            {#each visibleMeetings as meeting (meeting.blockId)}
+            {#each visibleToday as meeting (meeting.blockId)}
                 <MeetingCard
                     {meeting}
                     {current}
@@ -115,7 +146,25 @@
                     {onOpenMeeting}
                 />
             {/each}
-            {#if visibleMeetings.length === 0 && pending.length === 0}
+            {#each visibleFuture as group (group.date)}
+                <section class="meeting-future-group" data-testid="meeting-future-{group.date}">
+                    <div class="meeting-future-heading">
+                        <span>{meetingDayLabel(group.date, todayDate)}</span>
+                        <span class="meeting-future-count">{group.meetings.length}</span>
+                    </div>
+                    {#each group.meetings as meeting (meeting.blockId)}
+                        <MeetingCard
+                            {meeting}
+                            {current}
+                            {accountNames}
+                            {calendarNames}
+                            failed={failedAccountIds.includes(meeting.event.accountId)}
+                            {onOpenMeeting}
+                        />
+                    {/each}
+                </section>
+            {/each}
+            {#if visibleToday.length === 0 && visibleFuture.length === 0 && pending.length === 0}
                 <div class="kanban-column-empty" data-testid="meeting-empty">
                     {t("meetingEmpty", "今天没有会议")}
                 </div>
@@ -160,5 +209,23 @@
         font-size: 0.75rem;
         font-weight: 600;
         color: var(--b3-theme-on-surface-light, #6b7280);
+    }
+
+    .meeting-future-group {
+        margin-top: 10px;
+    }
+
+    .meeting-future-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 2px 2px 4px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--b3-theme-on-surface-light, #6b7280);
+    }
+
+    .meeting-future-count {
+        font-weight: 400;
     }
 </style>

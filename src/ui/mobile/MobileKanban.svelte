@@ -2,7 +2,9 @@
     import { onMount, tick } from "svelte";
     import { formatMonthLabel, t, tf } from "@/i18n";
     import type { PendingMeeting } from "@/model/calendar/apply";
+    import { localDateTime } from "@/model/calendar/ical";
     import type { StoredMeeting } from "@/model/calendar/meetings";
+    import { meetingDayLabel, splitMeetingDays } from "@/model/calendar/meetingDays";
     import { filterTasks, groupTasksByMonth, sortTasks } from "@/model/tasks";
     import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
     import { nowStore } from "@/stores/nowStore";
@@ -31,6 +33,7 @@
         calendarLastSyncAt,
         calendarAccountNames,
         calendarCalendarNames,
+        calendarForwardDays = 0,
         onClose = () => undefined,
         onOpenSettings = () => undefined,
         onOpenDetail = () => undefined,
@@ -57,6 +60,7 @@
         calendarLastSyncAt: string;
         calendarAccountNames: Record<string, string>;
         calendarCalendarNames: Record<string, string>;
+        calendarForwardDays?: number;
         onClose?(): void;
         onOpenSettings?(): void;
         onOpenDetail?(taskId: string): void;
@@ -96,6 +100,15 @@
 
     const sortedMeetings = $derived(
         [...meetings].sort((left, right) => left.event.start.localeCompare(right.event.start))
+    );
+    const todayDate = $derived(localDateTime(current).date);
+    const meetingSplit = $derived(splitMeetingDays(sortedMeetings, todayDate));
+    const meetingFuture = $derived(
+        calendarForwardDays > 0 ? meetingSplit.future : []
+    );
+    const meetingCount = $derived(
+        meetingSplit.today.length +
+            meetingFuture.reduce((count, group) => count + group.meetings.length, 0)
     );
 
     interface StatusGroup {
@@ -191,7 +204,7 @@
 
     function pageCount(key: string): number {
         if (key === "meeting") {
-            return sortedMeetings.length;
+            return meetingCount;
         }
         const group = statusGroups.find((item) => item.status === key);
         return group?.tasks.length ?? 0;
@@ -295,7 +308,7 @@
                         <header class="mobile-group-header">
                             <span class="mobile-group-title">
                                 {t("meetingColumnTitle", "会议")}
-                                <span class="mobile-group-count">{sortedMeetings.length}</span>
+                                <span class="mobile-group-count">{meetingCount}</span>
                             </span>
                         </header>
                         <MeetingSyncBar
@@ -322,7 +335,7 @@
                                     {/each}
                                 </section>
                             {/if}
-                            {#each sortedMeetings as meeting (meeting.blockId)}
+                            {#each meetingSplit.today as meeting (meeting.blockId)}
                                 <MeetingCard
                                     {meeting}
                                     current={current}
@@ -334,7 +347,32 @@
                                     {onOpenMeeting}
                                 />
                             {/each}
-                            {#if sortedMeetings.length === 0 && calendarPending.length === 0}
+                            {#each meetingFuture as group (group.date)}
+                                <section
+                                    class="mobile-meeting-future"
+                                    data-testid="mobile-meeting-future-{group.date}"
+                                >
+                                    <div class="mobile-meeting-future-heading">
+                                        <span>{meetingDayLabel(group.date, todayDate)}</span>
+                                        <span class="mobile-meeting-future-count">
+                                            {group.meetings.length}
+                                        </span>
+                                    </div>
+                                    {#each group.meetings as meeting (meeting.blockId)}
+                                        <MeetingCard
+                                            {meeting}
+                                            current={current}
+                                            accountNames={calendarAccountNames}
+                                            calendarNames={calendarCalendarNames}
+                                            failed={calendarFailedAccountIds.includes(
+                                                meeting.event.accountId
+                                            )}
+                                            {onOpenMeeting}
+                                        />
+                                    {/each}
+                                </section>
+                            {/each}
+                            {#if meetingCount === 0 && calendarPending.length === 0}
                                 <div class="mobile-group-empty">{t("meetingEmpty", "今天没有会议")}</div>
                             {/if}
                         </div>
@@ -480,7 +518,7 @@
                                     </section>
                                 {/if}
                                 <div class="mobile-page-section-title">{t("filterToday", "今天")}</div>
-                                {#each sortedMeetings as meeting (meeting.blockId)}
+                                {#each meetingSplit.today as meeting (meeting.blockId)}
                                     <MeetingCard
                                         {meeting}
                                         current={current}
@@ -492,7 +530,32 @@
                                         {onOpenMeeting}
                                     />
                                 {/each}
-                                {#if sortedMeetings.length === 0}
+                                {#each meetingFuture as group (group.date)}
+                                    <section
+                                        class="mobile-meeting-future"
+                                        data-testid="mobile-meeting-future-{group.date}"
+                                    >
+                                        <div class="mobile-meeting-future-heading">
+                                            <span>{meetingDayLabel(group.date, todayDate)}</span>
+                                            <span class="mobile-meeting-future-count">
+                                                {group.meetings.length}
+                                            </span>
+                                        </div>
+                                        {#each group.meetings as meeting (meeting.blockId)}
+                                            <MeetingCard
+                                                {meeting}
+                                                current={current}
+                                                accountNames={calendarAccountNames}
+                                                calendarNames={calendarCalendarNames}
+                                                failed={calendarFailedAccountIds.includes(
+                                                    meeting.event.accountId
+                                                )}
+                                                {onOpenMeeting}
+                                            />
+                                        {/each}
+                                    </section>
+                                {/each}
+                                {#if meetingCount === 0}
                                     <div class="mobile-group-empty">
                                         {t("meetingEmpty", "今天没有会议")}
                                     </div>
@@ -717,6 +780,24 @@
         margin-bottom: 8px;
         padding-bottom: 8px;
         border-bottom: 1px solid var(--b3-border-color, #e5e7eb);
+    }
+
+    .mobile-meeting-future {
+        margin-top: 10px;
+    }
+
+    .mobile-meeting-future-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 2px 2px 4px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--b3-theme-on-surface-light, #6b7280);
+    }
+
+    .mobile-meeting-future-count {
+        font-weight: 400;
     }
 
     .meeting-pending-history-heading {

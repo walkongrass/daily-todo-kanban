@@ -1112,6 +1112,7 @@
         calendarLastSyncAt={calendarState.lastSyncAt}
         calendarAccountNames={calendarAccountNames}
         calendarCalendarNames={calendarCalendarNames}
+        calendarForwardDays={calendarState.forwardDays}
         onClose={onClose}
         onOpenSettings={onOpenSettings}
         onOpenDetail={handleOpenDetail}
@@ -1151,6 +1152,7 @@
         calendarLastSyncAt={calendarState.lastSyncAt}
         calendarAccountNames={calendarAccountNames}
         calendarCalendarNames={calendarCalendarNames}
+        calendarForwardDays={calendarState.forwardDays}
         onOpenMeeting={(blockId) => void openMeeting(blockId)}
         onSyncNow={handleCalendarSyncNow}
         onFixAccounts={onOpenSettings}

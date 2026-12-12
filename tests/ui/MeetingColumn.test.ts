@@ -9,6 +9,8 @@ setMessages(
     {
         meetingColumnTitle: "会议",
         meetingColumnSubtitle: "今日 · 按时间 · 不计入任务统计",
+        meetingColumnSubtitleFuture: "今天与未来 {count} 天 · 不计入任务统计",
+        meetingTomorrow: "明天",
         meetingEmpty: "今天没有会议",
         meetingUpcoming: "未开始",
         meetingOngoing: "进行中",
@@ -264,6 +266,120 @@ describe("MeetingColumn", () => {
         expect(getByTestId("meeting-empty").textContent).toContain("今天没有会议");
         fireEvent.click(getByTestId("meeting-sync-now"));
         expect(onSyncNow).toHaveBeenCalled();
+    });
+
+    it("groups future meetings by day with tomorrow labeled", () => {
+        const tomorrow = stored({
+            blockId: "f1",
+            event: event({
+                uid: "f1",
+                date: "2026-12-12",
+                start: "2026-12-12 09:00",
+                end: "2026-12-12 10:00",
+                title: "明日评审"
+            })
+        });
+        const dayAfter = stored({
+            blockId: "f2",
+            event: event({
+                uid: "f2",
+                date: "2026-12-13",
+                start: "2026-12-13 09:00",
+                end: "2026-12-13 10:00",
+                title: "后天沟通"
+            })
+        });
+        const { getByTestId, container } = render(MeetingColumn, {
+            props: props({ meetings: [dayAfter, stored(), tomorrow], forwardDays: 2 })
+        });
+        expect(getByTestId("meeting-future-2026-12-12").textContent).toContain(
+            "明天 · 12月12日"
+        );
+        expect(getByTestId("meeting-future-2026-12-13").textContent).toContain("12月13日");
+        expect(container.querySelector(".kanban-column-title")?.textContent).toContain("3");
+        const cards = [...container.querySelectorAll(".meeting-card")];
+        expect(cards.map((card) => card.getAttribute("data-testid"))).toEqual([
+            "meeting-card-c1",
+            "meeting-card-f1",
+            "meeting-card-f2"
+        ]);
+    });
+
+    it("hides future groups when the forward window is zero", () => {
+        const tomorrow = stored({
+            blockId: "f1",
+            event: event({
+                uid: "f1",
+                date: "2026-12-12",
+                start: "2026-12-12 09:00",
+                end: "2026-12-12 10:00"
+            })
+        });
+        const { queryByTestId } = render(MeetingColumn, {
+            props: props({ meetings: [stored(), tomorrow], forwardDays: 0 })
+        });
+        expect(queryByTestId("meeting-future-2026-12-12")).toBeNull();
+        expect(queryByTestId("meeting-card-f1")).toBeNull();
+    });
+
+    it("drops past meetings from the cards", () => {
+        const past = stored({
+            blockId: "p1",
+            event: event({
+                uid: "p1",
+                date: "2026-12-09",
+                start: "2026-12-09 09:00",
+                end: "2026-12-09 10:00"
+            })
+        });
+        const { queryByTestId } = render(MeetingColumn, {
+            props: props({ meetings: [stored(), past] })
+        });
+        expect(queryByTestId("meeting-card-p1")).toBeNull();
+        expect(queryByTestId("meeting-card-c1")).not.toBeNull();
+    });
+
+    it("does not show the empty state when only future meetings exist", () => {
+        const tomorrow = stored({
+            blockId: "f1",
+            event: event({
+                uid: "f1",
+                date: "2026-12-12",
+                start: "2026-12-12 09:00",
+                end: "2026-12-12 10:00"
+            })
+        });
+        const { queryByTestId, getByTestId } = render(MeetingColumn, {
+            props: props({ meetings: [tomorrow], forwardDays: 2 })
+        });
+        expect(queryByTestId("meeting-empty")).toBeNull();
+        expect(getByTestId("meeting-card-f1")).toBeTruthy();
+    });
+
+    it("filters future cards through the board search", () => {
+        const tomorrow = stored({
+            blockId: "f1",
+            event: event({
+                uid: "f1",
+                date: "2026-12-12",
+                start: "2026-12-12 09:00",
+                end: "2026-12-12 10:00",
+                title: "明日评审"
+            })
+        });
+        const { queryByTestId } = render(MeetingColumn, {
+            props: props({ meetings: [stored(), tomorrow], forwardDays: 2, search: "明日" })
+        });
+        expect(queryByTestId("meeting-card-c1")).toBeNull();
+        expect(queryByTestId("meeting-card-f1")).not.toBeNull();
+        expect(queryByTestId("meeting-future-2026-12-12")).not.toBeNull();
+    });
+
+    it("uses the future subtitle when the forward window is on", () => {
+        const { getByTestId } = render(MeetingColumn, {
+            props: props({ forwardDays: 3 })
+        });
+        expect(getByTestId("meeting-column").textContent).toContain("今天与未来 3 天");
     });
 
     it("keeps the desktop column DOM stable", () => {

@@ -27,6 +27,8 @@ setMessages(
         notebookNotConfigured: "请先选择并配置日记笔记本",
         openSettings: "打开设置",
         meetingColumnTitle: "会议",
+        meetingColumnSubtitleFuture: "今天与未来 {count} 天 · 不计入任务统计",
+        meetingTomorrow: "明天",
         meetingEmpty: "今天没有会议",
         meetingPendingBanner: "过去 7 天有 {count} 场会议待补结论：{title}",
         meetingPending: "待补结论",
@@ -312,6 +314,71 @@ describe("MobileKanban grouped layout (B)", () => {
         ).toBeNull();
     });
 
+    it("groups future meetings by day when the forward window is on", () => {
+        const tomorrow = meeting({
+            blockId: "f1",
+            event: event({
+                uid: "f1",
+                date: "2026-12-12",
+                start: "2026-12-12 09:00",
+                end: "2026-12-12 10:00",
+                title: "明日评审"
+            })
+        });
+        render(MobileKanban, {
+            props: props({
+                calendarVisible: true,
+                meetings: [meeting(), tomorrow],
+                calendarForwardDays: 2
+            })
+        });
+        const group = document.querySelector('[data-testid="mobile-group-meeting"]');
+        expect(group?.textContent).toContain("会议");
+        expect(group?.textContent).toContain("2");
+        const future = document.querySelector('[data-testid="mobile-meeting-future-2026-12-12"]');
+        expect(future?.textContent).toContain("明天 · 12月12日");
+        expect(future?.textContent).toContain("明日评审");
+    });
+
+    it("hides future meetings when the forward window is zero", () => {
+        const tomorrow = meeting({
+            blockId: "f1",
+            event: event({
+                uid: "f1",
+                date: "2026-12-12",
+                start: "2026-12-12 09:00",
+                end: "2026-12-12 10:00"
+            })
+        });
+        render(MobileKanban, {
+            props: props({ calendarVisible: true, meetings: [meeting(), tomorrow] })
+        });
+        expect(
+            document.querySelector('[data-testid="mobile-meeting-future-2026-12-12"]')
+        ).toBeNull();
+    });
+
+    it("keeps the empty copy away when only future meetings exist", () => {
+        const tomorrow = meeting({
+            blockId: "f1",
+            event: event({
+                uid: "f1",
+                date: "2026-12-12",
+                start: "2026-12-12 09:00",
+                end: "2026-12-12 10:00"
+            })
+        });
+        render(MobileKanban, {
+            props: props({
+                calendarVisible: true,
+                meetings: [tomorrow],
+                calendarForwardDays: 2
+            })
+        });
+        const group = document.querySelector('[data-testid="mobile-group-meeting"]');
+        expect(group?.textContent).not.toContain("今天没有会议");
+    });
+
     it("wires card taps, completion toggles and long-press through to callbacks", async () => {
         const onOpenDetail = vi.fn();
         const onToggleDone = vi.fn();
@@ -423,6 +490,33 @@ describe("MobileKanban paged layout (A)", () => {
         expect(row?.textContent).toContain("12月10日");
         await fireEvent.click(row as Element);
         expect(onOpenMeeting).toHaveBeenCalledWith("p1");
+    });
+
+    it("groups future meetings on the meeting page", () => {
+        localStorage.setItem("daily-todo-mobile-layout", "paged");
+        const tomorrow = meeting({
+            blockId: "f1",
+            event: event({
+                uid: "f1",
+                date: "2026-12-12",
+                start: "2026-12-12 09:00",
+                end: "2026-12-12 10:00",
+                title: "明日评审"
+            })
+        });
+        render(MobileKanban, {
+            props: props({
+                calendarVisible: true,
+                meetings: [meeting(), tomorrow],
+                calendarForwardDays: 2
+            })
+        });
+        const page = document.querySelector('[data-testid="mobile-page-meeting"]');
+        const future = page?.querySelector('[data-testid="mobile-meeting-future-2026-12-12"]');
+        expect(future?.textContent).toContain("明天 · 12月12日");
+        expect(future?.textContent).toContain("明日评审");
+        const pill = document.querySelector('[data-testid="mobile-pill-meeting"]');
+        expect(pill?.textContent).toContain("2");
     });
 
     it("marks the tapped pill active and keeps the meeting page free when hidden", async () => {

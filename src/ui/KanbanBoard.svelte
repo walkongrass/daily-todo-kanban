@@ -37,6 +37,7 @@
         calendarLastSyncAt = "",
         calendarAccountNames = {},
         calendarCalendarNames = {},
+        calendarForwardDays = 0,
         onOpenMeeting = () => undefined,
         onSyncNow = () => undefined,
         onFixAccounts = () => undefined
@@ -74,6 +75,7 @@
         calendarLastSyncAt?: string;
         calendarAccountNames?: Record<string, string>;
         calendarCalendarNames?: Record<string, string>;
+        calendarForwardDays?: number;
         onOpenMeeting?(blockId: string): void;
         onSyncNow?(): void;
         onFixAccounts?(): void;
@@ -589,6 +591,7 @@
                 lastSyncAt={calendarLastSyncAt}
                 accountNames={calendarAccountNames}
                 calendarNames={calendarCalendarNames}
+                forwardDays={calendarForwardDays}
                 search={filter.search}
                 {onOpenMeeting}
                 {onSyncNow}

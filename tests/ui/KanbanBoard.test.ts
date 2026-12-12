@@ -1,5 +1,6 @@
 import { fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
+import { writable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import KanbanBoard from "@/ui/KanbanBoard.svelte";
 import { setMessages } from "@/i18n";
@@ -7,6 +8,11 @@ import type { StoredMeeting } from "@/model/calendar/meetings";
 import type { MeetingEvent } from "@/model/calendar/types";
 import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
 import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
+
+// Pin the live clock so the meeting fixtures stay "today" as real time moves.
+vi.mock("@/stores/nowStore", () => ({
+    nowStore: writable(new Date(2026, 11, 11, 12, 0, 0))
+}));
 
 setMessages({
     topBarTitle: "任务看板",
@@ -1107,9 +1113,7 @@ describe("KanbanBoard meeting column", () => {
             props: {
                 ...baseProps([]),
                 calendarVisible: true,
-                meetings: [
-                    meeting({ date: "2026-12-09", start: "2026-12-09 10:00", end: "2026-12-09 11:00" })
-                ],
+                meetings: [meeting()],
                 calendarPending: [{ blockId: "h1", date: "2026-12-10", title: "评审" }],
                 onCloseMeeting,
                 onOpenMeeting
