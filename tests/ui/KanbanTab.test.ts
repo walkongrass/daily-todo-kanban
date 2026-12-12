@@ -1414,4 +1414,53 @@ describe("historical pending meetings", () => {
         expect(get(calendarStore).pending).toEqual([]);
         expect(get(calendarStore).pendingCount).toBe(0);
     });
+
+    it("brings the entry back when the open meeting's conclusion is cleared", async () => {
+        const historical = {
+            ...meeting({
+                date: "2026-12-08",
+                start: "2026-12-08 10:00",
+                end: "2026-12-08 11:00",
+                title: "历史会"
+            }),
+            blockId: "h1"
+        };
+        arrangeCalendar([]);
+        calendarStore.update((state) => ({
+            ...state,
+            pending: [{ blockId: "h1", date: "2026-12-08", title: "历史会" }],
+            pendingCount: 1
+        }));
+        // Open reads no conclusion; the first save writes one; clearing it
+        // writes none again.
+        vi.mocked(readMeetingDetail)
+            .mockResolvedValueOnce(historical)
+            .mockResolvedValueOnce({ ...historical, hasConclusion: true })
+            .mockResolvedValue({ ...historical, hasConclusion: false });
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() =>
+            expect(getByTestId("meeting-pending-history-item")).toBeTruthy()
+        );
+        await fireEvent.click(getByTestId("meeting-pending-history-item"));
+        await waitFor(() => expect(getByTestId("meeting-detail")).toBeTruthy());
+        await fireEvent.input(getByTestId("meeting-conclusion-input"), {
+            target: { value: "结论" }
+        });
+        await fireEvent.click(getByTestId("meeting-save-conclusion"));
+        await waitFor(() =>
+            expect(queryByTestId("meeting-pending-history-item")).toBeNull()
+        );
+
+        await fireEvent.input(getByTestId("meeting-conclusion-input"), {
+            target: { value: "" }
+        });
+        await fireEvent.click(getByTestId("meeting-save-conclusion"));
+        await waitFor(() =>
+            expect(getByTestId("meeting-pending-history-item")).toBeTruthy()
+        );
+        expect(get(calendarStore).pending).toEqual([
+            { blockId: "h1", date: "2026-12-08", title: "历史会" }
+        ]);
+    });
 });
