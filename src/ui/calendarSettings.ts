@@ -1,5 +1,5 @@
 import { t, tf } from "@/i18n";
-import type { CalendarConfig, SyncInterval } from "@/model/calendar/config";
+import { MAX_SYNC_DAYS, type CalendarConfig, type SyncInterval } from "@/model/calendar/config";
 import type { CalendarSyncStatus } from "@/stores/calendarStore";
 
 export interface CalendarSectionHandlers {
@@ -122,22 +122,33 @@ function buildIntervalSelect(draft: CalendarConfig): HTMLSelectElement {
     return select;
 }
 
-function buildBackfillSelect(draft: CalendarConfig): HTMLSelectElement {
-    const select = element("select", "b3-select fn__size200", "calendar-backfill");
-    for (const value of ["7", "14", "30"] as const) {
-        const option = document.createElement("option");
-        option.value = value;
-        option.textContent = t(`settingsCalendarBackfill_${value}`);
-        select.append(option);
-    }
-    select.value = String(draft.backfillDays);
-    select.addEventListener("change", () => {
-        draft.backfillDays = Number(select.value) as 7 | 14 | 30;
+/** Integer day input; out-of-range values clamp, empty/invalid reverts. */
+function buildDaysInput(
+    draft: CalendarConfig,
+    key: "backfillDays" | "forwardDays",
+    testId: string
+): HTMLInputElement {
+    const input = element("input", "b3-input fn__size200", testId);
+    input.type = "number";
+    input.min = "0";
+    input.max = String(MAX_SYNC_DAYS);
+    input.step = "1";
+    input.value = String(draft[key]);
+    input.addEventListener("change", () => {
+        const raw = input.value.trim();
+        const parsed = Number(raw);
+        if (raw === "" || !Number.isFinite(parsed)) {
+            input.value = String(draft[key]);
+            return;
+        }
+        const next = Math.min(MAX_SYNC_DAYS, Math.max(0, Math.trunc(parsed)));
+        draft[key] = next;
+        input.value = String(next);
     });
-    return select;
+    return input;
 }
 
-/** The five sync option rows, in spec order. */
+/** The six sync option rows, in spec order. */
 export function buildCalendarOptionItems(draft: CalendarConfig): CalendarOptionItem[] {
     return [
         {
@@ -151,9 +162,16 @@ export function buildCalendarOptionItems(draft: CalendarConfig): CalendarOptionI
             createActionElement: () => buildIntervalSelect(draft)
         },
         {
-            title: t("settingsCalendarBackfill"),
-            description: t("settingsCalendarBackfillDesc"),
-            createActionElement: () => buildBackfillSelect(draft)
+            title: t("settingsCalendarPastDays"),
+            description: t("settingsCalendarPastDaysDesc"),
+            createActionElement: () =>
+                buildDaysInput(draft, "backfillDays", "calendar-backfill")
+        },
+        {
+            title: t("settingsCalendarFutureDays"),
+            description: t("settingsCalendarFutureDaysDesc"),
+            createActionElement: () =>
+                buildDaysInput(draft, "forwardDays", "calendar-forward")
         },
         {
             title: t("settingsIncludeAllDay"),

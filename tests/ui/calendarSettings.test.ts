@@ -25,11 +25,10 @@ setMessages(
         settingsCalendarInterval_30min: "打开看板时 + 每 30 分钟",
         settingsCalendarInterval_open: "仅打开看板时",
         settingsCalendarInterval_manual: "仅手动",
-        settingsCalendarBackfill: "补记范围",
-        settingsCalendarBackfillDesc: "同步今天和过去几天的会议，不写未来日记",
-        settingsCalendarBackfill_7: "过去 7 天",
-        settingsCalendarBackfill_14: "过去 14 天",
-        settingsCalendarBackfill_30: "过去 30 天",
+        settingsCalendarPastDays: "过去天数",
+        settingsCalendarPastDaysDesc: "同步今天之前 N 天的会议（0 = 只同步今天）",
+        settingsCalendarFutureDays: "未来天数",
+        settingsCalendarFutureDaysDesc: "提前同步今天之后 N 天的会议（0 = 不写未来日记）",
         settingsIncludeAllDay: "包含全天日程",
         settingsCalendarIncludeAllDayDesc: "默认不显示全天日程",
         settingsAutoCreateDailyNote: "只有会议的日子自动创建日记",
@@ -142,20 +141,22 @@ describe("calendar settings section", () => {
 });
 
 describe("calendar settings option rows", () => {
-    it("provides the five spec rows in order", () => {
+    it("provides the six spec rows in order", () => {
         const items = buildCalendarOptionItems(config([]));
         expect(items.map((item) => item.title)).toEqual([
             "打开看板时自动同步",
             "同步频率",
-            "补记范围",
+            "过去天数",
+            "未来天数",
             "包含全天日程",
             "只有会议的日子自动创建日记"
         ]);
         expect(items[0].description).toBe("打开任务看板时顺带拉取会议");
         expect(items[1].description).toBe("看板打开期间的自动同步节奏");
-        expect(items[2].description).toBe("同步今天和过去几天的会议，不写未来日记");
-        expect(items[3].description).toBe("默认不显示全天日程");
-        expect(items[4].description).toBe("当天没有任务、但有会议时也建一篇日记");
+        expect(items[2].description).toBe("同步今天之前 N 天的会议（0 = 只同步今天）");
+        expect(items[3].description).toBe("提前同步今天之后 N 天的会议（0 = 不写未来日记）");
+        expect(items[4].description).toBe("默认不显示全天日程");
+        expect(items[5].description).toBe("当天没有任务、但有会议时也建一篇日记");
     });
 
     it("mutates the draft through its controls", () => {
@@ -175,22 +176,63 @@ describe("calendar settings option rows", () => {
         interval.dispatchEvent(new Event("change"));
         expect(draft.syncInterval).toBe("manual");
 
-        const backfill = controls[2] as HTMLSelectElement;
+        const backfill = controls[2] as HTMLInputElement;
+        expect(backfill.type).toBe("number");
         expect(backfill.value).toBe("7");
         backfill.value = "14";
         backfill.dispatchEvent(new Event("change"));
         expect(draft.backfillDays).toBe(14);
 
-        const allDay = controls[3] as HTMLInputElement;
+        const forward = controls[3] as HTMLInputElement;
+        expect(forward.type).toBe("number");
+        expect(forward.value).toBe("0");
+        forward.value = "3";
+        forward.dispatchEvent(new Event("change"));
+        expect(draft.forwardDays).toBe(3);
+
+        const allDay = controls[4] as HTMLInputElement;
         expect(allDay.checked).toBe(false);
         allDay.checked = true;
         allDay.dispatchEvent(new Event("change"));
         expect(draft.includeAllDay).toBe(true);
 
-        const autoCreate = controls[4] as HTMLInputElement;
+        const autoCreate = controls[5] as HTMLInputElement;
         expect(autoCreate.checked).toBe(true);
         autoCreate.checked = false;
         autoCreate.dispatchEvent(new Event("change"));
         expect(draft.autoCreateDailyNote).toBe(false);
+    });
+
+    it("clamps day inputs to 0–90 and reverts invalid input", () => {
+        const draft = config([]);
+        const controls = buildCalendarOptionItems(draft).map((item) =>
+            item.createActionElement()
+        );
+        const past = controls[2] as HTMLInputElement;
+        past.value = "120";
+        past.dispatchEvent(new Event("change"));
+        expect(draft.backfillDays).toBe(90);
+        expect(past.value).toBe("90");
+
+        past.value = "-5";
+        past.dispatchEvent(new Event("change"));
+        expect(draft.backfillDays).toBe(0);
+        expect(past.value).toBe("0");
+
+        past.value = "";
+        past.dispatchEvent(new Event("change"));
+        expect(draft.backfillDays).toBe(0);
+        expect(past.value).toBe("0");
+
+        const forward = controls[3] as HTMLInputElement;
+        forward.value = "120";
+        forward.dispatchEvent(new Event("change"));
+        expect(draft.forwardDays).toBe(90);
+        expect(forward.value).toBe("90");
+
+        forward.value = "";
+        forward.dispatchEvent(new Event("change"));
+        expect(draft.forwardDays).toBe(90);
+        expect(forward.value).toBe("90");
     });
 });
