@@ -196,6 +196,21 @@ export async function insertMeeting(docId: string, event: MeetingEvent): Promise
         `> [!NOTE]\n> ${calloutTitle(event)}`,
         previousId
     );
+    // Attributes go first: a failure after the metadata write leaves a callout
+    // the next sync can find and adopt, never an invisible orphan that a later
+    // sync would duplicate. If the metadata write itself fails, remove the
+    // fresh callout so no unattributed block is left behind.
+    try {
+        await setBlockAttrs(calloutId, meetingAttrs(event));
+    } catch (error) {
+        try {
+            await deleteBlock(calloutId);
+        } catch {
+            // Keep the original failure; the orphan is still better than a
+            // misleading cleanup error.
+        }
+        throw error;
+    }
     await setCalloutIcon(calloutId);
     // Mark the generated title paragraph: sync may update only this block and
     // must never mistake a user paragraph for the title.
@@ -203,7 +218,6 @@ export async function insertMeeting(docId: string, event: MeetingEvent): Promise
     if (title !== undefined) {
         await setBlockAttrs(title.id, { [TITLE_BLOCK_ATTR]: "1" });
     }
-    await setBlockAttrs(calloutId, meetingAttrs(event));
     return calloutId;
 }
 

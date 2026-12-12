@@ -201,6 +201,37 @@ describe("insertMeeting", () => {
         expect(setBlockAttrs).toHaveBeenCalledWith("meeting-1", attrsOf(event()));
     });
 
+    it("writes the meeting attributes before touching the callout DOM", async () => {
+        getChildBlocks.mockResolvedValue([]);
+        appendBlock.mockResolvedValueOnce("section-1").mockResolvedValueOnce("meeting-1");
+        getBlockDOM.mockResolvedValueOnce(
+            '<div data-type="NodeCallout"><span class="callout-icon">✏️</span></div>'
+        );
+        await insertMeeting("d1", event());
+        const attrsCallIndex = setBlockAttrs.mock.calls.findIndex(
+            ([id, attrs]) =>
+                id === "meeting-1" && "custom-calendar-account" in (attrs ?? {})
+        );
+        expect(attrsCallIndex).toBeGreaterThanOrEqual(0);
+        const attrsOrder = setBlockAttrs.mock.invocationCallOrder[attrsCallIndex];
+        const iconOrder = getBlockDOM.mock.invocationCallOrder[0];
+        expect(attrsOrder).toBeLessThan(iconOrder);
+    });
+
+    it("removes the new callout when its attributes cannot be written", async () => {
+        getChildBlocks.mockResolvedValue([]);
+        appendBlock.mockResolvedValueOnce("section-1").mockResolvedValueOnce("meeting-1");
+        setBlockAttrs.mockImplementation(
+            async (id: string, attrs: Record<string, string | null>) => {
+                if (id === "meeting-1" && "custom-calendar-account" in attrs) {
+                    throw new Error("kernel busy");
+                }
+            }
+        );
+        await expect(insertMeeting("d1", event())).rejects.toThrow("kernel busy");
+        expect(deleteBlock).toHaveBeenCalledWith("meeting-1");
+    });
+
     it("inserts after an earlier meeting on the same day", async () => {
         getChildBlocks
             .mockResolvedValueOnce([{ id: "h1", type: "h" }]) // ensureMeetingSection scan
