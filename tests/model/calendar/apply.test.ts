@@ -3,8 +3,10 @@ import {
     applyMeetings,
     groupByDate,
     markDisappeared,
+    updatePendingAfterConclusion,
     type ApplyDeps,
-    type ApplyOptions
+    type ApplyOptions,
+    type PendingMeeting
 } from "@/model/calendar/apply";
 import type { StoredMeeting } from "@/model/calendar/meetings";
 import type { MeetingEvent } from "@/model/calendar/types";
@@ -277,5 +279,56 @@ describe("cross-account adoption", () => {
             winner
         );
         expect(result).toMatchObject({ created: 0, updated: 1 });
+    });
+});
+
+describe("updatePendingAfterConclusion", () => {
+    const pending: PendingMeeting[] = [
+        { blockId: "b1", date: "2026-12-08", title: "周会" },
+        { blockId: "b3", date: "2026-12-11", title: "评审" }
+    ];
+
+    it("removes the entry after a conclusion is saved", () => {
+        const meeting = stored("b1", "doc-1", event({ date: "2026-12-08" }), {
+            hasConclusion: true
+        });
+        const result = updatePendingAfterConclusion(pending, meeting, "2026-12-12", "2026-12-05");
+        expect(result).toEqual([{ blockId: "b3", date: "2026-12-11", title: "评审" }]);
+        expect(result).not.toBe(pending);
+    });
+
+    it("restores the entry in date order when the conclusion is cleared", () => {
+        const meeting = stored("b2", "doc-2", event({ date: "2026-12-10", title: "客户会" }));
+        const result = updatePendingAfterConclusion(pending, meeting, "2026-12-12", "2026-12-05");
+        expect(result.map((item) => item.blockId)).toEqual(["b1", "b2", "b3"]);
+        expect(result[1]).toEqual({ blockId: "b2", date: "2026-12-10", title: "客户会" });
+    });
+
+    it("does not restore a meeting outside the backfill window", () => {
+        const meeting = stored("b1", "doc-1", event({ date: "2026-12-04" }));
+        const result = updatePendingAfterConclusion([], meeting, "2026-12-12", "2026-12-05");
+        expect(result).toEqual([]);
+    });
+
+    it("removes an ineligible entry that is somehow listed", () => {
+        const listed: PendingMeeting[] = [
+            { blockId: "b1", date: "2026-12-12", title: "周会" },
+            { blockId: "b2", date: "2026-12-10", title: "评审" }
+        ];
+        const todayMeeting = stored("b1", "doc-1", event({ date: "2026-12-12" }));
+        expect(updatePendingAfterConclusion(listed, todayMeeting, "2026-12-12", "2026-12-05")).toEqual(
+            [{ blockId: "b2", date: "2026-12-10", title: "评审" }]
+        );
+        const cancelled = stored("b2", "doc-2", event({ date: "2026-12-10", status: "cancelled" }));
+        expect(updatePendingAfterConclusion(listed, cancelled, "2026-12-12", "2026-12-05")).toEqual(
+            [{ blockId: "b1", date: "2026-12-12", title: "周会" }]
+        );
+    });
+
+    it("is idempotent when the entry is already listed", () => {
+        const meeting = stored("b1", "doc-1", event({ date: "2026-12-08" }));
+        const once = updatePendingAfterConclusion(pending, meeting, "2026-12-12", "2026-12-05");
+        const twice = updatePendingAfterConclusion(once, meeting, "2026-12-12", "2026-12-05");
+        expect(twice).toEqual(once);
     });
 });

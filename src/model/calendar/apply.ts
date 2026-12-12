@@ -43,6 +43,45 @@ export function meetingKey(event: MeetingEvent): string {
     return [event.accountId, event.calendarHref, event.uid, event.recurrenceId].join("|");
 }
 
+/**
+ * Keeps the pending list in step with a conclusion just saved from the
+ * drawer, so the history list updates without waiting for a full sync.
+ *
+ * The eligibility filter mirrors `applyMeetings`: a meeting counts as
+ * pending only when it falls inside the sync window (`since` .. yesterday),
+ * still has no conclusion, and was not cancelled or removed. A saved
+ * conclusion removes its entry; clearing the conclusion puts it back in date
+ * order.
+ */
+export function updatePendingAfterConclusion(
+    pending: PendingMeeting[],
+    meeting: StoredMeeting,
+    today: string,
+    since: string
+): PendingMeeting[] {
+    const date = meeting.event.date;
+    const without = pending.filter((entry) => entry.blockId !== meeting.blockId);
+    const eligible =
+        date >= since &&
+        date < today &&
+        meeting.event.status !== "cancelled" &&
+        meeting.event.status !== "removed" &&
+        !meeting.hasConclusion;
+    if (!eligible) {
+        return without;
+    }
+    const entry: PendingMeeting = {
+        blockId: meeting.blockId,
+        date,
+        title: meeting.event.title
+    };
+    const index = without.findIndex((item) => item.date > date);
+    if (index === -1) {
+        return [...without, entry];
+    }
+    return [...without.slice(0, index), entry, ...without.slice(index)];
+}
+
 /** Groups events by their local date, sorted by start within each day. */
 export function groupByDate(events: MeetingEvent[]): Map<string, MeetingEvent[]> {
     const grouped = new Map<string, MeetingEvent[]>();
