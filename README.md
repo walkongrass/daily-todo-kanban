@@ -1,6 +1,6 @@
 # Daily Todo Kanban
 
-**Version 1.5.1** · Requires SiYuan 3.8.3 or later (desktop / browser desktop / mobile app)
+**Version 1.5.0** · Requires SiYuan 3.8.3 or later (desktop / browser desktop / mobile app)
 
 Gathers the native task checkboxes scattered across your daily notes into one
 kanban board. Tasks stay `- [ ]` list items in their daily notes; descriptions
@@ -68,8 +68,7 @@ Native tasks in a daily note and the cross-day strip.
 
 | Version | Date | Highlights |
 | --- | --- | --- |
-| 1.5.1 | 2026-12-12 | Mobile app support: full-screen board with grouped and paged layouts, touch long-press actions, full-screen details/dialogs and export through the system save/share bridge |
-| 1.5.0 | 2026-12-11 | Read-only CalDAV meeting sync: today's meetings in a dedicated column, meeting records in daily notes, conclusions and action items (convertible to tasks) |
+| 1.5.0 | 2026-12-12 | Mobile app support: full-screen board with grouped and paged layouts, touch long-press actions, full-screen details/dialogs and export through the system save/share bridge. Read-only CalDAV meeting sync: today's meetings in a dedicated column, meeting records in daily notes, conclusions and action items (convertible to tasks) |
 | 1.4.3 | 2026-12-11 | Export packages images and file attachments with a shareable HTML page; missing files listed |
 | 1.4.2 | 2026-12-10 | Due-reminder bell on kanban cards, the cross-day strip and timeline cards until the task is opened; reminder state checked immediately when the board opens |
 | 1.4.1 | 2026-12-10 | Description and images separated in task details; card description thumbnails; image-only progress entries; no image cap and separate description/progress counters; minimum input height |
