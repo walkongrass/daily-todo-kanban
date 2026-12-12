@@ -88,7 +88,7 @@
     );
 
     const todayPending = $derived(
-        sorted.filter((meeting) => meetingCardStatus(meeting, current) === "pending")
+        split.today.filter((meeting) => meetingCardStatus(meeting, current) === "pending")
     );
 </script>
 

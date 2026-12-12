@@ -192,6 +192,23 @@ describe("MeetingColumn", () => {
         expect(queryByTestId("meeting-card-c2")).not.toBeNull();
     });
 
+    it("counts only today's pending meetings, not past window meetings", () => {
+        const pastPending = stored({
+            blockId: "past",
+            event: event({
+                uid: "past",
+                date: "2026-12-10",
+                start: "2026-12-10 10:00",
+                end: "2026-12-10 11:00"
+            })
+        });
+        const todayRecorded = stored({ blockId: "today", hasConclusion: true });
+        const { queryByTestId } = render(MeetingColumn, {
+            props: props({ meetings: [pastPending, todayRecorded], forwardDays: 0 })
+        });
+        expect(queryByTestId("meeting-pending-entry")).toBeNull();
+    });
+
     it("renders a pending entry that opens the earliest pending meeting", () => {
         const onOpenMeeting = vi.fn();
         const early = stored({
