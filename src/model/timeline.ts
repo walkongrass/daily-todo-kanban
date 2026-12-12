@@ -1,24 +1,53 @@
+import type { StoredMeeting } from "@/model/calendar/meetings";
 import { compareDates, type DateStr } from "@/model/dates";
 import { sortTasks, type Task } from "@/model/tasks";
 
 export interface TimelineDayGroup {
     date: DateStr;
+    /** Meetings first on screen; all-day before timed, then by start. */
+    meetings: StoredMeeting[];
     tasks: Task[];
 }
 
+/** All-day meetings first, then ascending start time. */
+function byAllDayThenStart(left: StoredMeeting, right: StoredMeeting): number {
+    if (left.event.allDay !== right.event.allDay) {
+        return left.event.allDay ? -1 : 1;
+    }
+    return left.event.start.localeCompare(right.event.start);
+}
+
 export function groupTasksByDay(tasks: Task[]): TimelineDayGroup[] {
-    const days = new Map<DateStr, Task[]>();
-    for (const task of tasks) {
-        const bucket = days.get(task.start);
+    return buildTimelineDays(tasks, []);
+}
+
+/** Day groups from the union of task start dates and meeting dates. */
+export function buildTimelineDays(
+    tasks: Task[],
+    meetings: StoredMeeting[]
+): TimelineDayGroup[] {
+    const days = new Map<DateStr, { tasks: Task[]; meetings: StoredMeeting[] }>();
+    const bucketFor = (date: DateStr) => {
+        let bucket = days.get(date);
         if (bucket === undefined) {
-            days.set(task.start, [task]);
-        } else {
-            bucket.push(task);
+            bucket = { tasks: [], meetings: [] };
+            days.set(date, bucket);
         }
+        return bucket;
+    };
+    for (const task of tasks) {
+        bucketFor(task.start).tasks.push(task);
+    }
+    for (const meeting of meetings) {
+        bucketFor(meeting.event.date as DateStr).meetings.push(meeting);
     }
     return [...days.entries()]
         .sort(([a], [b]) => compareDates(b, a))
-        .map(([date, dayTasks]) => ({ date, tasks: sortTasks(dayTasks) }));
+        .map(([date, bucket]) => ({
+            date,
+            meetings: [...bucket.meetings].sort(byAllDayThenStart),
+            tasks: sortTasks(bucket.tasks)
+        }));
 }
 
 export interface TimelineRow {

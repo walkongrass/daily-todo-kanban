@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import type { StoredMeeting } from "@/model/calendar/meetings";
+import type { MeetingEvent } from "@/model/calendar/types";
 import type { Task } from "@/model/tasks";
 import {
+    buildTimelineDays,
     buildTimelineRows,
     buildTimelineSpine,
     groupTasksByDay,
@@ -27,8 +30,113 @@ function task(id: string, start: string, overrides: Partial<Task> = {}): Task {
 }
 
 function day(date: string) {
-    return { date, tasks: [] as Task[] };
+    return { date, tasks: [] as Task[], meetings: [] as StoredMeeting[] };
 }
+
+function meetingEvent(overrides: Partial<MeetingEvent> = {}): MeetingEvent {
+    return {
+        accountId: "a1",
+        calendarHref: "https://cal.example/dav/c1/",
+        uid: "uid-1",
+        recurrenceId: "",
+        href: "https://cal.example/dav/c1/e1.ics",
+        date: "2026-12-07",
+        start: "2026-12-07 10:00",
+        end: "2026-12-07 11:00",
+        allDay: false,
+        title: "周会",
+        location: "",
+        attendees: [],
+        status: "confirmed",
+        rrule: "",
+        ...overrides
+    };
+}
+
+function meeting(overrides: Partial<StoredMeeting> = {}): StoredMeeting {
+    return {
+        blockId: "m1",
+        docId: "doc-1",
+        titleBlockId: null,
+        event: meetingEvent(),
+        hasConclusion: false,
+        reschedulePending: false,
+        actionItems: [],
+        ...overrides
+    };
+}
+
+describe("buildTimelineDays", () => {
+    it("merges meetings and tasks per day, newest day first", () => {
+        const days = buildTimelineDays(
+            [task("a", "2026-12-07"), task("b", "2026-12-08")],
+            [
+                meeting({
+                    blockId: "m1",
+                    event: meetingEvent({ date: "2026-12-07", uid: "m1" })
+                }),
+                meeting({
+                    blockId: "m2",
+                    event: meetingEvent({
+                        date: "2026-12-09",
+                        uid: "m2",
+                        start: "2026-12-09 09:00",
+                        end: "2026-12-09 10:00"
+                    })
+                })
+            ]
+        );
+        expect(days.map((group) => group.date)).toEqual([
+            "2026-12-09",
+            "2026-12-08",
+            "2026-12-07"
+        ]);
+        const day7 = days[2];
+        expect(day7.tasks.map((item) => item.id)).toEqual(["a"]);
+        expect(day7.meetings.map((item) => item.blockId)).toEqual(["m1"]);
+        expect(days[0].tasks).toEqual([]);
+        expect(days[0].meetings.map((item) => item.blockId)).toEqual(["m2"]);
+    });
+
+    it("sorts meetings with all-day first, then by start time", () => {
+        const days = buildTimelineDays(
+            [],
+            [
+                meeting({
+                    blockId: "late",
+                    event: meetingEvent({
+                        uid: "late",
+                        start: "2026-12-07 15:00",
+                        end: "2026-12-07 16:00"
+                    })
+                }),
+                meeting({
+                    blockId: "all-day",
+                    event: meetingEvent({
+                        uid: "all-day",
+                        start: "2026-12-07 00:00",
+                        end: "2026-12-07 23:59",
+                        allDay: true
+                    })
+                }),
+                meeting({
+                    blockId: "early",
+                    event: meetingEvent({
+                        uid: "early",
+                        start: "2026-12-07 09:00",
+                        end: "2026-12-07 10:00"
+                    })
+                })
+            ]
+        );
+        expect(days).toHaveLength(1);
+        expect(days[0].meetings.map((item) => item.blockId)).toEqual([
+            "all-day",
+            "early",
+            "late"
+        ]);
+    });
+});
 
 describe("groupTasksByDay", () => {
     it("groups by start date, newest first, priority-sorted within a day", () => {

@@ -51,7 +51,7 @@ describe("TimelineDayPopover", () => {
         });
         const { getByRole } = render(TimelineDayPopover, {
             props: {
-                group: { date: "2026-12-07", tasks: [task("a", "Alpha")] },
+                group: { date: "2026-12-07", meetings: [], tasks: [task("a", "Alpha")] },
                 today: "2026-12-07",
                 anchor: { left: 200, top: 100, bottom: 140 },
                 onClose: vi.fn(),
@@ -66,7 +66,7 @@ describe("TimelineDayPopover", () => {
         const onOpenTask = vi.fn();
         const { getByRole, getByText } = render(TimelineDayPopover, {
             props: {
-                group: { date: "2026-12-07", tasks: [task("a", "Alpha"), task("b", "Beta")] },
+                group: { date: "2026-12-07", meetings: [], tasks: [task("a", "Alpha"), task("b", "Beta")] },
                 today: "2026-12-07",
                 anchor: { left: 200, top: 100, bottom: 140 },
                 onClose: vi.fn(),
@@ -83,7 +83,7 @@ describe("TimelineDayPopover", () => {
     it("names the dialog after the day", () => {
         const { getByRole } = render(TimelineDayPopover, {
             props: {
-                group: { date: "2026-12-07", tasks: [task("a", "Alpha")] },
+                group: { date: "2026-12-07", meetings: [], tasks: [task("a", "Alpha")] },
                 today: "2026-12-07",
                 anchor: { left: 200, top: 100, bottom: 140 },
                 onClose: vi.fn(),
@@ -99,7 +99,7 @@ describe("TimelineDayPopover", () => {
         const onClose = vi.fn();
         const { getByRole, getByTestId } = render(TimelineDayPopover, {
             props: {
-                group: { date: "2026-12-07", tasks: [task("a", "Alpha")] },
+                group: { date: "2026-12-07", meetings: [], tasks: [task("a", "Alpha")] },
                 today: "2026-12-07",
                 anchor: { left: 200, top: 100, bottom: 140 },
                 onClose,
