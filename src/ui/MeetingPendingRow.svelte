@@ -1,7 +1,6 @@
 <script lang="ts">
-    import { t } from "@/i18n";
+    import { formatMonthDayLabel, t } from "@/i18n";
     import type { PendingMeeting } from "@/model/calendar/apply";
-    import { formatMmDd } from "@/model/dates";
 
     let {
         entry,
@@ -18,7 +17,7 @@
     data-testid="meeting-pending-history-item"
     onclick={() => onOpen(entry.blockId)}
 >
-    <span class="meeting-pending-history-date">{formatMmDd(entry.date)}</span>
+    <span class="meeting-pending-history-date">{formatMonthDayLabel(entry.date)}</span>
     <span class="meeting-pending-history-title"
         >{entry.title.trim() !== "" ? entry.title : t("meetingUntitled", "（无标题会议）")}</span
     >

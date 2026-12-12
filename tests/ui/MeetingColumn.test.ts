@@ -222,7 +222,7 @@ describe("MeetingColumn", () => {
         expect(getByTestId("meeting-pending-history").textContent).toContain("历史待补 2");
         const rows = getAllByTestId("meeting-pending-history-item");
         expect(rows).toHaveLength(2);
-        expect(rows[0].textContent).toContain("12-08");
+        expect(rows[0].textContent).toContain("12月8日");
         expect(rows[0].textContent).toContain("客户会");
         const card = getByTestId("meeting-card-c1");
         expect(

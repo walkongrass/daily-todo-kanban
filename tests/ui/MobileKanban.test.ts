@@ -242,7 +242,7 @@ describe("MobileKanban grouped layout (B)", () => {
         const section = group?.querySelector('[data-testid="meeting-pending-history"]');
         expect(section?.textContent).toContain("历史待补 1");
         const row = section?.querySelector('[data-testid="meeting-pending-history-item"]');
-        expect(row?.textContent).toContain("12-10");
+        expect(row?.textContent).toContain("12月10日");
         expect(row?.textContent).toContain("昨天的会");
         await fireEvent.click(row as Element);
         expect(onOpenMeeting).toHaveBeenCalledWith("p1");
@@ -365,7 +365,7 @@ describe("MobileKanban paged layout (A)", () => {
         const section = page?.querySelector('[data-testid="meeting-pending-history"]');
         expect(section?.textContent).toContain("历史待补 1");
         const row = section?.querySelector('[data-testid="meeting-pending-history-item"]');
-        expect(row?.textContent).toContain("12-10");
+        expect(row?.textContent).toContain("12月10日");
         await fireEvent.click(row as Element);
         expect(onOpenMeeting).toHaveBeenCalledWith("p1");
     });

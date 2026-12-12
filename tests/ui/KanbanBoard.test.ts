@@ -986,7 +986,7 @@ describe("KanbanBoard meeting column", () => {
         expect(queryByTestId("meeting-pending-banner")).toBeNull();
         expect(getByTestId("meeting-pending-history").textContent).toContain("历史待补 1");
         const row = getByTestId("meeting-pending-history-item");
-        expect(row.textContent).toContain("12-10");
+        expect(row.textContent).toContain("12月10日");
         await fireEvent.click(row);
         expect(onOpenMeeting).toHaveBeenCalledWith("c1");
         expect(getByTestId("board-stats").textContent).toContain("会议 1");
