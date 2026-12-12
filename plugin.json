@@ -2,7 +2,7 @@
   "name": "daily-todo-kanban",
   "author": "walkongrass",
   "url": "https://github.com/walkongrass/daily-todo-kanban",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "minAppVersion": "3.8.3",
   "backends": [
     "windows",
