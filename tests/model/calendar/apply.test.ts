@@ -215,6 +215,7 @@ describe("applyMeetings", () => {
         const { deps, docs, meetings } = harness();
         docs.set("2026-12-10", "doc-10");
         docs.set("2026-12-11", "doc-11");
+        docs.set("2026-12-12", "doc-12");
         meetings.set("doc-10", [
             stored("c-past", "doc-10", event({ date: "2026-12-10", uid: "past" }))
         ]);
@@ -222,10 +223,13 @@ describe("applyMeetings", () => {
             stored("c-today", "doc-11", event({ uid: "today" })),
             stored("c-cancelled", "doc-11", event({ uid: "cancelled", status: "cancelled" }))
         ]);
+        meetings.set("doc-12", [
+            stored("c-future", "doc-12", event({ date: "2026-12-12", uid: "future" }))
+        ]);
         const result = await applyMeetings(
             "nb",
             new Map(),
-            options({ dates: ["2026-12-10", "2026-12-11"] }),
+            options({ dates: ["2026-12-10", "2026-12-11", "2026-12-12"] }),
             deps
         );
         expect(result.pending).toEqual([

@@ -12,19 +12,26 @@ import type { CalendarAccount, MeetingEvent, MeetingStatus } from "@/model/calen
 
 export interface SyncWindow {
     start: Date;
-    /** Exclusive: tomorrow 00:00 local. */
+    /** Exclusive: the day after the last forward day, 00:00 local. */
     end: Date;
     dates: string[];
 }
 
-/** `[today − N days 00:00, tomorrow 00:00)`; includes today in full. */
-export function syncWindow(today: string, backfillDays: number): SyncWindow {
+/**
+ * `[today − past days 00:00, today + forward days + 1 00:00)`; includes
+ * today in full and every date of the window in ascending order.
+ */
+export function syncWindow(
+    today: string,
+    backfillDays: number,
+    forwardDays: number
+): SyncWindow {
     const [year, month, day] = today.split("-").map(Number);
     const start = new Date(year, month - 1, day - backfillDays);
-    const end = new Date(year, month - 1, day + 1);
+    const end = new Date(year, month - 1, day + forwardDays + 1);
     const dates: string[] = [];
-    for (let offset = backfillDays; offset >= 0; offset -= 1) {
-        dates.push(localDateTime(new Date(year, month - 1, day - offset)).date);
+    for (let offset = -backfillDays; offset <= forwardDays; offset += 1) {
+        dates.push(localDateTime(new Date(year, month - 1, day + offset)).date);
     }
     return { start, end, dates };
 }
@@ -157,7 +164,7 @@ async function runSync(
     today: string,
     deps: SyncDeps
 ): Promise<SyncSummary> {
-    const window = syncWindow(today, config.backfillDays);
+    const window = syncWindow(today, config.backfillDays, config.forwardDays);
     const accounts = config.accounts.filter(
         (account) => account.enabled && account.calendars.some((calendar) => calendar.selected)
     );

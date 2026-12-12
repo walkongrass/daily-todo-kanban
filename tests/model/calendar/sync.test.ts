@@ -94,7 +94,7 @@ beforeEach(() => {
 
 describe("syncWindow", () => {
     it("covers today in full and the past N days, exclusive of tomorrow", () => {
-        const window = syncWindow("2026-12-11", 7);
+        const window = syncWindow("2026-12-11", 7, 0);
         expect(window.dates).toEqual([
             "2026-12-04",
             "2026-12-05",
@@ -110,6 +110,23 @@ describe("syncWindow", () => {
         const afternoon = new Date(2026, 11, 11, 14, 0, 0);
         expect(afternoon.getTime()).toBeGreaterThanOrEqual(window.start.getTime());
         expect(afternoon.getTime()).toBeLessThan(window.end.getTime());
+    });
+
+    it("extends the window into the future by the forward day count", () => {
+        const window = syncWindow("2026-12-11", 7, 2);
+        expect(window.dates.slice(-3)).toEqual([
+            "2026-12-11",
+            "2026-12-12",
+            "2026-12-13"
+        ]);
+        expect(window.end.getTime()).toBe(new Date(2026, 11, 14, 0, 0, 0).getTime());
+    });
+
+    it("keeps today only when both windows are zero", () => {
+        const window = syncWindow("2026-12-11", 0, 0);
+        expect(window.dates).toEqual(["2026-12-11"]);
+        expect(window.start.getTime()).toBe(new Date(2026, 11, 11, 0, 0, 0).getTime());
+        expect(window.end.getTime()).toBe(new Date(2026, 11, 12, 0, 0, 0).getTime());
     });
 });
 
@@ -177,6 +194,23 @@ describe("syncCalendar", () => {
         expect(result.perAccount).toEqual([]);
         expect(listEvents).not.toHaveBeenCalled();
         expect(apply).not.toHaveBeenCalled();
+    });
+
+    it("queries the forward window and applies future dates", async () => {
+        const { deps, listEvents, apply } = harness();
+        await syncCalendar(
+            "nb",
+            config([account("a1", [choice("https://cal.example/dav/c1/")])], {
+                forwardDays: 2
+            }),
+            "2026-12-11",
+            deps
+        );
+        const [, , start, end] = listEvents.mock.calls[0] as [unknown, unknown, Date, Date];
+        expect(start.getTime()).toBe(new Date(2026, 11, 4, 0, 0, 0).getTime());
+        expect(end.getTime()).toBe(new Date(2026, 11, 14, 0, 0, 0).getTime());
+        const options = apply.mock.calls[0][2] as { dates: string[] };
+        expect(options.dates).toContain("2026-12-13");
     });
 
     it("queries every selected calendar and converts occurrences to local events", async () => {
