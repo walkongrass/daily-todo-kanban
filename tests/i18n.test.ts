@@ -135,3 +135,14 @@ describe("timeline date labels", () => {
         expect(formatMonthDayLabel("not-a-date")).toBe("not-a-date");
     });
 });
+
+describe("historical pending meeting labels", () => {
+    it("separates today's count from the history count in every locale", () => {
+        const zh = loadLocale("zh_CN.json");
+        const en = loadLocale("en_US.json");
+        expect(zh.meetingPendingEntry).toBe("今日待补 {count}");
+        expect(en.meetingPendingEntry).toBe("{count} pending today");
+        expect(zh.meetingPendingHistory).toBe("历史待补 {count}");
+        expect(en.meetingPendingHistory).toBe("{count} pending earlier days");
+    });
+});
