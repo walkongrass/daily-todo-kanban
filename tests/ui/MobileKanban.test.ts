@@ -1,0 +1,380 @@
+import { fireEvent, render } from "@testing-library/svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setMessages } from "@/i18n";
+import type { PendingMeeting } from "@/model/calendar/apply";
+import type { StoredMeeting } from "@/model/calendar/meetings";
+import type { MeetingEvent } from "@/model/calendar/types";
+import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
+import MobileKanban from "@/ui/mobile/MobileKanban.svelte";
+
+setMessages(
+    {
+        kanbanTitle: "任务看板",
+        mobileAllTasks: "全部任务",
+        mobileBack: "返回",
+        mobileLayoutSwitch: "切换版式",
+        mobileLayoutGrouped: "分组",
+        mobileLayoutPaged: "分页",
+        columnTodo: "未开始",
+        columnDoing: "进行中",
+        columnDone: "已完成",
+        columnCancelled: "已取消",
+        noTasks: "暂无任务",
+        loading: "加载中…",
+        loadFailed: "加载失败",
+        retry: "重试",
+        newTask: "新建任务",
+        notebookNotConfigured: "请先选择并配置日记笔记本",
+        openSettings: "打开设置",
+        meetingColumnTitle: "会议",
+        meetingEmpty: "今天没有会议",
+        meetingPendingBanner: "过去 7 天有 {count} 场会议待补结论：{title}",
+        meetingPending: "待补结论",
+        filterToday: "今天",
+        meetingSyncNormal: "日历同步正常",
+        meetingSyncFailed: "{count} 个账号同步失败",
+        meetingAccountCount: "{count} 个账号",
+        meetingLastSync: "上次同步 {time}",
+        meetingFixAccounts: "去修复",
+        meetingSyncNow: "立即同步",
+        meetingSyncing: "同步中…",
+        meetingSyncLastData: "上次同步的数据",
+        meetingRescheduled: "已改期",
+        meetingRecurring: "循环",
+        meetingAttendeesCount: "{count} 人",
+        meetingUntitled: "（无标题会议）",
+        meetingAllDay: "全天",
+        meetingUpcoming: "未开始",
+        meetingOngoing: "进行中",
+        meetingRecorded: "已记录结论",
+        meetingCancelled: "已取消",
+        meetingRemoved: "已从日历移除",
+        mobileMarkDone: "标记完成",
+        mobileMarkUndone: "标记未完成"
+    },
+    "zh-CN"
+);
+
+const NOW = new Date(2026, 11, 11, 12, 0, 0);
+
+function task(id: string, status: TaskStatus, overrides: Partial<Task> = {}): Task {
+    return {
+        id,
+        title: `任务 ${id}`,
+        start: "2026-12-05",
+        end: "",
+        status,
+        priority: "2",
+        created: "2026-12-05 10:00",
+        docId: "doc-1",
+        docDate: "2026-12-05",
+        logCount: 0,
+        marker: " ",
+        progress: 0,
+        description: "",
+        ...overrides
+    };
+}
+
+function filter(): TaskFilter {
+    return { scope: "all", priority: "all", search: "", today: "2026-12-11" };
+}
+
+function event(overrides: Partial<MeetingEvent> = {}): MeetingEvent {
+    return {
+        accountId: "a1",
+        calendarHref: "https://cal.example/dav/c1/",
+        uid: "uid-1",
+        recurrenceId: "",
+        href: "https://cal.example/dav/c1/e1.ics",
+        date: "2026-12-11",
+        start: "2026-12-11 10:00",
+        end: "2026-12-11 11:00",
+        allDay: false,
+        title: "周会",
+        location: "Room 1",
+        attendees: ["Alice", "Bob"],
+        status: "confirmed",
+        rrule: "",
+        ...overrides
+    };
+}
+
+function meeting(overrides: Partial<StoredMeeting> = {}): StoredMeeting {
+    return {
+        blockId: "c1",
+        docId: "doc-1",
+        titleBlockId: null,
+        event: event(),
+        hasConclusion: false,
+        reschedulePending: false,
+        actionItems: [],
+        ...overrides
+    };
+}
+
+function pending(overrides: Partial<PendingMeeting> = {}): PendingMeeting {
+    return { blockId: "p1", date: "2026-12-10", title: "昨天的会", ...overrides };
+}
+
+function props(overrides: Record<string, unknown> = {}) {
+    return {
+        tasks: [
+            task("t1", "todo"),
+            task("t2", "doing"),
+            task("t3", "done"),
+            task("t4", "cancelled")
+        ],
+        filter: filter(),
+        loading: false,
+        error: "",
+        notebookConfigured: true,
+        calendarVisible: false,
+        meetings: [],
+        calendarPending: [],
+        calendarSyncing: false,
+        calendarFailedAccountIds: [],
+        calendarAccountCount: 0,
+        calendarLastSyncAt: "",
+        calendarAccountNames: {},
+        calendarCalendarNames: {},
+        onClose: vi.fn(),
+        onOpenSettings: vi.fn(),
+        onOpenDetail: vi.fn(),
+        onOpenMeeting: vi.fn(),
+        onCreate: vi.fn(),
+        onToggleDone: vi.fn(),
+        onLongPress: vi.fn(),
+        onSyncNow: vi.fn(),
+        onFixAccounts: vi.fn(),
+        onRefresh: vi.fn(),
+        now: NOW,
+        ...overrides
+    };
+}
+
+function groupIds(): string[] {
+    return Array.from(document.querySelectorAll('[data-testid^="mobile-group-"]')).map(
+        (element) => element.getAttribute("data-testid") ?? ""
+    );
+}
+
+beforeEach(() => {
+    localStorage.clear();
+});
+
+afterEach(() => {
+    localStorage.clear();
+});
+
+describe("MobileKanban grouped layout (B)", () => {
+    it("renders status groups in the meeting-then-tasks order with counts", () => {
+        render(MobileKanban, {
+            props: props({
+                calendarVisible: true,
+                meetings: [meeting()],
+                calendarAccountCount: 1,
+                calendarLastSyncAt: "2026-12-11 11:30"
+            })
+        });
+
+        expect(groupIds()).toEqual([
+            "mobile-group-meeting",
+            "mobile-group-todo",
+            "mobile-group-doing",
+            "mobile-group-done",
+            "mobile-group-cancelled"
+        ]);
+        expect(document.querySelector('[data-testid="mobile-group-todo"]')?.textContent).toContain(
+            "未开始"
+        );
+    });
+
+    it("adds month subheadings when a status spans months", () => {
+        render(MobileKanban, {
+            props: props({
+                tasks: [
+                    task("t1", "todo", { start: "2026-12-05" }),
+                    task("t2", "todo", { start: "2027-01-03" }),
+                    task("t3", "doing", { start: "2026-12-06" })
+                ]
+            })
+        });
+
+        expect(document.querySelector('[data-testid="mobile-month-todo-2026-12"]')).not.toBeNull();
+        expect(document.querySelector('[data-testid="mobile-month-todo-2027-01"]')).not.toBeNull();
+        // A single-month status stays flat, without a redundant month header.
+        expect(document.querySelector('[data-testid="mobile-month-doing-2026-12"]')).toBeNull();
+    });
+
+    it("hides the meeting group and sync bar when no calendar is visible", () => {
+        render(MobileKanban, { props: props() });
+
+        expect(document.querySelector('[data-testid="mobile-group-meeting"]')).toBeNull();
+        expect(groupIds()).toEqual([
+            "mobile-group-todo",
+            "mobile-group-doing",
+            "mobile-group-done",
+            "mobile-group-cancelled"
+        ]);
+        expect(document.querySelector('[data-testid="meeting-sync-bar"]')).toBeNull();
+    });
+
+    it("shows the sync bar and opens the first pending meeting from the banner", async () => {
+        const onOpenMeeting = vi.fn();
+        render(MobileKanban, {
+            props: props({
+                calendarVisible: true,
+                meetings: [meeting()],
+                calendarPending: [pending({ blockId: "p1", title: "昨天的会" })],
+                onOpenMeeting,
+                calendarAccountCount: 1
+            })
+        });
+
+        expect(
+            document.querySelector('[data-testid="meeting-sync-bar"]')
+        ).not.toBeNull();
+        const banner = document.querySelector('[data-testid="mobile-pending-banner"]');
+        expect(banner?.textContent).toContain("过去 7 天有 1 场会议待补结论");
+        await fireEvent.click(banner as Element);
+        expect(onOpenMeeting).toHaveBeenCalledWith("p1");
+    });
+
+    it("wires card taps, completion toggles and long-press through to callbacks", async () => {
+        const onOpenDetail = vi.fn();
+        const onToggleDone = vi.fn();
+        const onLongPress = vi.fn();
+        render(MobileKanban, {
+            props: props({
+                tasks: [task("t1", "todo")],
+                onOpenDetail,
+                onToggleDone,
+                onLongPress
+            })
+        });
+
+        await fireEvent.click(document.querySelector('[data-testid="task-t1"]') as Element);
+        expect(onOpenDetail).toHaveBeenCalledWith("t1");
+        await fireEvent.click(document.querySelector('[data-testid="card-done-t1"]') as Element);
+        expect(onToggleDone).toHaveBeenCalledWith("t1", true);
+
+        vi.useFakeTimers();
+        await fireEvent.pointerDown(document.querySelector('[data-testid="task-t1"]') as Element, {
+            clientX: 5,
+            clientY: 5
+        });
+        vi.advanceTimersByTime(500);
+        vi.useRealTimers();
+        expect(onLongPress).toHaveBeenCalledWith("t1");
+    });
+
+    it("creates a task from the floating action button", async () => {
+        const onCreate = vi.fn();
+        render(MobileKanban, { props: props({ onCreate }) });
+
+        await fireEvent.click(document.querySelector('[data-testid="mobile-fab"]') as Element);
+        expect(onCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows the header subtitle, back and settings actions", async () => {
+        const onClose = vi.fn();
+        const onOpenSettings = vi.fn();
+        render(MobileKanban, { props: props({ onClose, onOpenSettings }) });
+
+        expect(
+            document.querySelector('[data-testid="mobile-kanban-subtitle"]')?.textContent
+        ).toContain("全部任务");
+        await fireEvent.click(document.querySelector('[data-testid="mobile-back"]') as Element);
+        expect(onClose).toHaveBeenCalledTimes(1);
+        await fireEvent.click(
+            document.querySelector('[data-testid="mobile-settings"]') as Element
+        );
+        expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("MobileKanban paged layout (A)", () => {
+    it("switches between grouped and paged and remembers the choice", async () => {
+        render(MobileKanban, { props: props() });
+        const root = document.querySelector('[data-testid="mobile-kanban"]');
+
+        expect(root?.getAttribute("data-layout")).toBe("grouped");
+        await fireEvent.click(
+            document.querySelector('[data-testid="mobile-layout-toggle"]') as Element
+        );
+        expect(root?.getAttribute("data-layout")).toBe("paged");
+        expect(localStorage.getItem("daily-todo-mobile-layout")).toBe("paged");
+        expect(document.querySelector('[data-testid="mobile-pills"]')).not.toBeNull();
+    });
+
+    it("restores the paged layout and puts the meeting pill first", () => {
+        localStorage.setItem("daily-todo-mobile-layout", "paged");
+        render(MobileKanban, {
+            props: props({
+                calendarVisible: true,
+                meetings: [meeting()],
+                calendarAccountCount: 1
+            })
+        });
+
+        const pills = Array.from(
+            document.querySelectorAll('[data-testid^="mobile-pill-"]')
+        ).map((element) => element.getAttribute("data-testid"));
+        expect(pills).toEqual([
+            "mobile-pill-meeting",
+            "mobile-pill-todo",
+            "mobile-pill-doing",
+            "mobile-pill-done",
+            "mobile-pill-cancelled"
+        ]);
+        expect(document.querySelector('[data-testid="mobile-page-meeting"]')).not.toBeNull();
+    });
+
+    it("marks the tapped pill active and keeps the meeting page free when hidden", async () => {
+        localStorage.setItem("daily-todo-mobile-layout", "paged");
+        render(MobileKanban, { props: props({ tasks: [task("t3", "done")] }) });
+
+        expect(document.querySelector('[data-testid="mobile-pill-meeting"]')).toBeNull();
+        await fireEvent.click(
+            document.querySelector('[data-testid="mobile-pill-done"]') as Element
+        );
+        expect(
+            document
+                .querySelector('[data-testid="mobile-pill-done"]')
+                ?.classList.contains("is-active")
+        ).toBe(true);
+        expect(document.querySelector('[data-testid="mobile-page-done"]')).not.toBeNull();
+    });
+});
+
+describe("MobileKanban states", () => {
+    it("shows loading and error states with a retry action", async () => {
+        const onRefresh = vi.fn();
+        const view = render(MobileKanban, { props: props({ loading: true }) });
+        expect(document.body.textContent).toContain("加载中");
+        view.unmount();
+
+        render(MobileKanban, { props: props({ error: "挂掉了", onRefresh }) });
+        expect(document.body.textContent).toContain("加载失败");
+        await fireEvent.click(document.querySelector('[data-testid="mobile-retry"]') as Element);
+        expect(onRefresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("prompts for a notebook when none is configured", async () => {
+        const onOpenSettings = vi.fn();
+        render(MobileKanban, {
+            props: props({
+                notebookConfigured: false,
+                tasks: [],
+                onOpenSettings
+            })
+        });
+
+        expect(document.body.textContent).toContain("请先选择并配置日记笔记本");
+        await fireEvent.click(
+            document.querySelector('[data-testid="mobile-open-settings"]') as Element
+        );
+        expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    });
+});

@@ -398,5 +398,10 @@
   "mobileMarkUndone": "Mark as not done",
   "mobileCurrentStatus": "Current",
   "mobileEditDates": "Edit dates",
-  "mobileSaveDates": "Save dates"
+  "mobileSaveDates": "Save dates",
+  "mobileAllTasks": "All tasks",
+  "mobileBack": "Back",
+  "mobileLayoutSwitch": "Switch layout",
+  "mobileLayoutGrouped": "Grouped",
+  "mobileLayoutPaged": "Paged"
 }

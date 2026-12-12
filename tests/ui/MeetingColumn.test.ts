@@ -89,6 +89,39 @@ function props(overrides: Record<string, unknown> = {}) {
     };
 }
 
+function normalizedMarkup(element: Element | null): string {
+    const clone = element?.cloneNode(true) as Element | null;
+    if (clone === null) {
+        return "";
+    }
+    // Svelte inserts empty comment nodes at component boundaries; they carry
+    // no structure, so normalize them away for a stable desktop DOM snapshot.
+    const walker = clone.ownerDocument.createTreeWalker(clone, 128 /* SHOW_COMMENT */);
+    const comments: Node[] = [];
+    while (walker.nextNode()) {
+        comments.push(walker.currentNode);
+    }
+    for (const comment of comments) {
+        comment.parentNode?.removeChild(comment);
+    }
+    for (const el of [clone, ...Array.from(clone.querySelectorAll("*"))]) {
+        const classes = (el.getAttribute("class") ?? "")
+            .split(/\s+/)
+            .filter(
+                (token) =>
+                    token !== "" &&
+                    !token.startsWith("svelte-") &&
+                    !/^s-[a-z0-9]+$/.test(token)
+            );
+        if (classes.length === 0) {
+            el.removeAttribute("class");
+        } else {
+            el.setAttribute("class", classes.join(" "));
+        }
+    }
+    return clone.outerHTML;
+}
+
 describe("MeetingColumn", () => {
     it("renders nothing when the calendar is not visible", () => {
         const { queryByTestId } = render(MeetingColumn, { props: props({ visible: false }) });
@@ -188,5 +221,21 @@ describe("MeetingColumn", () => {
         expect(getByTestId("meeting-empty").textContent).toContain("今天没有会议");
         fireEvent.click(getByTestId("meeting-sync-now"));
         expect(onSyncNow).toHaveBeenCalled();
+    });
+
+    it("keeps the desktop column DOM stable", () => {
+        const { getByTestId } = render(MeetingColumn, {
+            props: props({
+                meetings: [
+                    stored({ blockId: "c1", reschedulePending: true }),
+                    stored({
+                        blockId: "c2",
+                        event: event({ uid: "u2", status: "cancelled", title: "取消的会" })
+                    })
+                ],
+                failedAccountIds: ["a1"]
+            })
+        });
+        expect(normalizedMarkup(getByTestId("meeting-column"))).toMatchSnapshot();
     });
 });

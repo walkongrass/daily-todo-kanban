@@ -398,5 +398,10 @@
   "mobileMarkUndone": "标记未完成",
   "mobileCurrentStatus": "当前",
   "mobileEditDates": "编辑日期",
-  "mobileSaveDates": "保存日期"
+  "mobileSaveDates": "保存日期",
+  "mobileAllTasks": "全部任务",
+  "mobileBack": "返回",
+  "mobileLayoutSwitch": "切换版式",
+  "mobileLayoutGrouped": "分组",
+  "mobileLayoutPaged": "分页"
 }

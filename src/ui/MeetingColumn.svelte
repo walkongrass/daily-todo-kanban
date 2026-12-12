@@ -1,8 +1,10 @@
 <script lang="ts">
     import { t, tf } from "@/i18n";
     import type { StoredMeeting } from "@/model/calendar/meetings";
-    import { meetingCardStatus, meetingStatusKey } from "@/stores/calendarStore";
+    import { meetingCardStatus } from "@/stores/calendarStore";
     import { nowStore } from "@/stores/nowStore";
+    import MeetingCard from "@/ui/MeetingCard.svelte";
+    import MeetingSyncBar from "@/ui/MeetingSyncBar.svelte";
 
     let {
         visible,
@@ -57,38 +59,6 @@
     const todayPending = $derived(
         sorted.filter((meeting) => meetingCardStatus(meeting, current) === "pending")
     );
-
-    function titleOf(meeting: StoredMeeting): string {
-        return meeting.event.title.trim() === ""
-            ? t("meetingUntitled", "（无标题会议）")
-            : meeting.event.title;
-    }
-
-    function timeOf(meeting: StoredMeeting): string {
-        if (meeting.event.allDay) {
-            return t("meetingAllDay", "全天");
-        }
-        return `${meeting.event.start.slice(11)}–${meeting.event.end.slice(11)}`;
-    }
-
-    function sourceOf(meeting: StoredMeeting): string {
-        const parts = [
-            accountNames[meeting.event.accountId] ?? "",
-            calendarNames[meeting.event.calendarHref] ?? ""
-        ].filter((part) => part !== "");
-        return parts.join(" · ");
-    }
-
-    function isCancelled(meeting: StoredMeeting): boolean {
-        return meetingCardStatus(meeting, current) === "cancelled";
-    }
-
-    function syncLabel(): string {
-        if (failedAccountIds.length > 0) {
-            return tf("meetingSyncFailed", { count: failedAccountIds.length });
-        }
-        return t("meetingSyncNormal", "日历同步正常");
-    }
 </script>
 
 {#if visible}
@@ -113,80 +83,25 @@
             {/if}
         </header>
 
-        <div class="meeting-sync-bar" data-testid="meeting-sync-bar">
-            <span class="meeting-sync-text">
-                {#if syncing}
-                    {t("meetingSyncing", "同步中…")}
-                {:else}
-                    {syncLabel()}
-                    {#if accountCount > 0}
-                        · {tf("meetingAccountCount", { count: accountCount })}
-                    {/if}
-                    {#if lastSyncAt !== ""}
-                        · {tf("meetingLastSync", { time: lastSyncAt.slice(11) })}
-                    {/if}
-                {/if}
-            </span>
-            {#if failedAccountIds.length > 0}
-                <button
-                    class="meeting-sync-fix"
-                    type="button"
-                    data-testid="meeting-fix-accounts"
-                    onclick={onFixAccounts}
-                >{t("meetingFixAccounts", "去修复")}</button>
-            {/if}
-            <button
-                class="meeting-sync-now"
-                type="button"
-                data-testid="meeting-sync-now"
-                disabled={syncing}
-                onclick={onSyncNow}
-            >{t("meetingSyncNow", "立即同步")}</button>
-        </div>
+        <MeetingSyncBar
+            {syncing}
+            {failedAccountIds}
+            {accountCount}
+            {lastSyncAt}
+            {onSyncNow}
+            {onFixAccounts}
+        />
 
         <div class="kanban-column-body meeting-column-body">
             {#each visibleMeetings as meeting (meeting.blockId)}
-                <button
-                    class="meeting-card"
-                    class:is-cancelled={isCancelled(meeting)}
-                    data-testid="meeting-card-{meeting.blockId}"
-                    type="button"
-                    onclick={() => onOpenMeeting(meeting.blockId)}
-                >
-                    <div class="meeting-card-time">{timeOf(meeting)}</div>
-                    <div class="meeting-card-title">{titleOf(meeting)}</div>
-                    <div class="meeting-card-meta">
-                        <span class="meeting-status-chip">
-                            {t(meetingStatusKey(meeting, current))}
-                        </span>
-                        {#if meeting.event.rrule !== ""}
-                            <span class="meeting-recurring">{t("meetingRecurring", "循环")}</span>
-                        {/if}
-                        {#if meeting.event.attendees.length > 0}
-                            <span class="meeting-attendees">
-                                {tf("meetingAttendeesCount", {
-                                    count: meeting.event.attendees.length
-                                })}
-                            </span>
-                        {/if}
-                    </div>
-                    {#if meeting.event.location !== ""}
-                        <div class="meeting-card-location">{meeting.event.location}</div>
-                    {/if}
-                    {#if sourceOf(meeting) !== ""}
-                        <div class="meeting-card-source">{sourceOf(meeting)}</div>
-                    {/if}
-                    {#if meeting.reschedulePending}
-                        <div class="meeting-flag" data-testid="meeting-rescheduled">
-                            {t("meetingRescheduled", "已改期")}
-                        </div>
-                    {/if}
-                    {#if failedAccountIds.includes(meeting.event.accountId)}
-                        <div class="meeting-flag" data-testid="meeting-stale">
-                            {t("meetingSyncLastData", "上次同步的数据")}
-                        </div>
-                    {/if}
-                </button>
+                <MeetingCard
+                    {meeting}
+                    {current}
+                    {accountNames}
+                    {calendarNames}
+                    failed={failedAccountIds.includes(meeting.event.accountId)}
+                    {onOpenMeeting}
+                />
             {/each}
             {#if visibleMeetings.length === 0}
                 <div class="kanban-column-empty" data-testid="meeting-empty">
@@ -220,73 +135,5 @@
         cursor: pointer;
         padding: 0;
         font-size: 0.78rem;
-    }
-
-    .meeting-sync-bar {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        flex-wrap: wrap;
-        font-size: 0.72rem;
-        color: var(--b3-theme-on-surface-light, #6b7280);
-        padding: 4px 0;
-    }
-
-    .meeting-sync-now,
-    .meeting-sync-fix {
-        border: none;
-        background: transparent;
-        color: var(--b3-theme-primary, #3b82f6);
-        cursor: pointer;
-        padding: 0;
-        font-size: 0.72rem;
-    }
-
-    .meeting-card {
-        width: 100%;
-        text-align: left;
-        font: inherit;
-        color: inherit;
-        border: 1px solid var(--b3-border-color, #e5e7eb);
-        border-radius: 6px;
-        padding: 8px;
-        margin-bottom: 8px;
-        cursor: pointer;
-        background: var(--b3-theme-background, #fff);
-    }
-
-    .meeting-card.is-cancelled {
-        opacity: 0.6;
-        text-decoration: line-through;
-    }
-
-    .meeting-card-time {
-        font-size: 0.75rem;
-        color: var(--b3-theme-on-surface-light, #6b7280);
-    }
-
-    .meeting-card-title {
-        font-weight: 600;
-        margin: 2px 0;
-    }
-
-    .meeting-card-meta {
-        display: flex;
-        gap: 6px;
-        flex-wrap: wrap;
-        font-size: 0.72rem;
-        color: var(--b3-theme-on-surface-light, #6b7280);
-    }
-
-    .meeting-card-location,
-    .meeting-card-source {
-        font-size: 0.72rem;
-        color: var(--b3-theme-on-surface-light, #6b7280);
-    }
-
-    .meeting-flag {
-        margin-top: 4px;
-        font-size: 0.7rem;
-        color: var(--b3-theme-warning, #b45309);
     }
 </style>

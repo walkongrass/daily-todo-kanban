@@ -1,0 +1,698 @@
+<script lang="ts">
+    import { onMount } from "svelte";
+    import { formatMonthLabel, t, tf } from "@/i18n";
+    import type { PendingMeeting } from "@/model/calendar/apply";
+    import type { StoredMeeting } from "@/model/calendar/meetings";
+    import { filterTasks, groupTasksByMonth, sortTasks } from "@/model/tasks";
+    import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
+    import { nowStore } from "@/stores/nowStore";
+    import MeetingCard from "@/ui/MeetingCard.svelte";
+    import MeetingSyncBar from "@/ui/MeetingSyncBar.svelte";
+    import TaskCard from "@/ui/TaskCard.svelte";
+    import {
+        loadMobileLayout,
+        saveMobileLayout,
+        type MobileLayout
+    } from "@/ui/mobile/layoutPreference";
+
+    let {
+        tasks,
+        filter,
+        loading,
+        error,
+        notebookConfigured,
+        calendarVisible,
+        meetings,
+        calendarPending,
+        calendarSyncing,
+        calendarFailedAccountIds,
+        calendarAccountCount,
+        calendarLastSyncAt,
+        calendarAccountNames,
+        calendarCalendarNames,
+        onClose = () => undefined,
+        onOpenSettings = () => undefined,
+        onOpenDetail = () => undefined,
+        onOpenMeeting = () => undefined,
+        onCreate = () => undefined,
+        onToggleDone = () => undefined,
+        onLongPress = () => undefined,
+        onSyncNow = () => undefined,
+        onFixAccounts = () => undefined,
+        onRefresh = () => undefined,
+        now
+    }: {
+        tasks: Task[];
+        filter: TaskFilter;
+        loading: boolean;
+        error: string;
+        notebookConfigured: boolean;
+        calendarVisible: boolean;
+        meetings: StoredMeeting[];
+        calendarPending: PendingMeeting[];
+        calendarSyncing: boolean;
+        calendarFailedAccountIds: string[];
+        calendarAccountCount: number;
+        calendarLastSyncAt: string;
+        calendarAccountNames: Record<string, string>;
+        calendarCalendarNames: Record<string, string>;
+        onClose?(): void;
+        onOpenSettings?(): void;
+        onOpenDetail?(taskId: string): void;
+        onOpenMeeting?(blockId: string): void;
+        onCreate?(): void;
+        onToggleDone?(taskId: string, done: boolean): void;
+        onLongPress?(taskId: string): void;
+        onSyncNow?(): void;
+        onFixAccounts?(): void;
+        onRefresh?(): void;
+        now?: Date;
+    } = $props();
+
+    const current = $derived(now ?? $nowStore);
+
+    const STATUS_DEFS: ReadonlyArray<{ status: TaskStatus; labelKey: string }> = [
+        { status: "todo", labelKey: "columnTodo" },
+        { status: "doing", labelKey: "columnDoing" },
+        { status: "done", labelKey: "columnDone" },
+        { status: "cancelled", labelKey: "columnCancelled" }
+    ];
+
+    const visibleTasks = $derived(filterTasks(tasks, filter));
+
+    const statusGroups = $derived(
+        STATUS_DEFS.map((definition) => {
+            const statusTasks = sortTasks(
+                visibleTasks.filter((task) => task.status === definition.status)
+            );
+            return {
+                ...definition,
+                tasks: statusTasks,
+                months: groupTasksByMonth(statusTasks)
+            };
+        })
+    );
+
+    const sortedMeetings = $derived(
+        [...meetings].sort((left, right) => left.event.start.localeCompare(right.event.start))
+    );
+
+    // The preference is device-local; it is read after mount so the component
+    // also renders in a plain test environment.
+    let layout = $state<MobileLayout>("grouped");
+    onMount(() => {
+        layout = loadMobileLayout();
+    });
+
+    function toggleLayout(): void {
+        layout = layout === "grouped" ? "paged" : "grouped";
+        saveMobileLayout(layout);
+    }
+
+    // Paged layout: the meeting page leads only when a calendar is visible.
+    const pageKeys = $derived<string[]>([
+        ...(calendarVisible ? ["meeting"] : []),
+        ...STATUS_DEFS.map((definition) => definition.status)
+    ]);
+    let activePage = $state<string>("todo");
+    let pagesElement = $state<HTMLElement | null>(null);
+
+    $effect(() => {
+        if (!pageKeys.includes(activePage)) {
+            activePage = pageKeys[0] ?? "todo";
+        }
+    });
+
+    function selectPage(key: string): void {
+        activePage = key;
+        const index = pageKeys.indexOf(key);
+        const element = pagesElement;
+        if (index < 0 || element === null || typeof element.scrollTo !== "function") {
+            return;
+        }
+        element.scrollTo({ left: index * element.clientWidth, behavior: "smooth" });
+    }
+
+    function handlePagesScroll(event: Event): void {
+        const element = event.currentTarget as HTMLElement;
+        if (element.clientWidth <= 0) {
+            return;
+        }
+        const index = Math.round(element.scrollLeft / element.clientWidth);
+        const key = pageKeys[index];
+        if (key !== undefined) {
+            activePage = key;
+        }
+    }
+
+    function pageLabel(key: string): string {
+        if (key === "meeting") {
+            return t("meetingColumnTitle", "会议");
+        }
+        const definition = STATUS_DEFS.find((item) => item.status === key);
+        return definition === undefined ? key : t(definition.labelKey);
+    }
+
+    function pageCount(key: string): number {
+        if (key === "meeting") {
+            return sortedMeetings.length;
+        }
+        const group = statusGroups.find((item) => item.status === key);
+        return group?.tasks.length ?? 0;
+    }
+</script>
+
+<div class="mobile-kanban" data-testid="mobile-kanban" data-layout={layout}>
+    <header class="mobile-kanban-header">
+        <button
+            class="mobile-kanban-icon-button"
+            type="button"
+            data-testid="mobile-back"
+            aria-label={t("mobileBack", "返回")}
+            onclick={onClose}
+        >
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+                <path
+                    d="M12.5 4L6.5 10l6 6"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                />
+            </svg>
+        </button>
+        <div class="mobile-kanban-heading">
+            <div class="mobile-kanban-title">{t("kanbanTitle")}</div>
+            <div class="mobile-kanban-subtitle" data-testid="mobile-kanban-subtitle">
+                {t("mobileAllTasks", "全部任务")}
+            </div>
+        </div>
+        <button
+            class="mobile-kanban-icon-button"
+            type="button"
+            data-testid="mobile-layout-toggle"
+            aria-label={t("mobileLayoutSwitch", "切换版式")}
+            aria-pressed={layout === "paged"}
+            onclick={toggleLayout}
+        >
+            {#if layout === "grouped"}
+                <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+                    <rect x="3" y="3" width="14" height="3.5" rx="1" fill="currentColor" />
+                    <rect x="3" y="8.5" width="14" height="3.5" rx="1" fill="currentColor" opacity="0.7" />
+                    <rect x="3" y="14" width="14" height="3.5" rx="1" fill="currentColor" opacity="0.4" />
+                </svg>
+            {:else}
+                <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+                    <rect x="3" y="4" width="6" height="12" rx="1" fill="currentColor" />
+                    <rect x="11" y="4" width="6" height="12" rx="1" fill="currentColor" opacity="0.4" />
+                </svg>
+            {/if}
+        </button>
+        <button
+            class="mobile-kanban-icon-button"
+            type="button"
+            data-testid="mobile-settings"
+            aria-label={t("openSettings")}
+            onclick={onOpenSettings}
+        >
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+                <circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.6" />
+                <path
+                    d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.4"
+                    stroke-linecap="round"
+                />
+            </svg>
+        </button>
+    </header>
+
+    <div class="mobile-kanban-body">
+        {#if !notebookConfigured}
+            <div class="mobile-notebook-banner">
+                <span>{t("notebookNotConfigured")}</span>
+                <button
+                    class="mobile-kanban-action"
+                    type="button"
+                    data-testid="mobile-open-settings"
+                    onclick={onOpenSettings}
+                >{t("openSettings")}</button>
+            </div>
+        {:else if loading}
+            <div class="mobile-board-status" data-testid="mobile-loading">{t("loading")}</div>
+        {:else if error !== ""}
+            <div class="mobile-board-status mobile-board-status--error" data-testid="mobile-error">
+                <span>{t("loadFailed")}</span>
+                <button
+                    class="mobile-kanban-action"
+                    type="button"
+                    data-testid="mobile-retry"
+                    onclick={onRefresh}
+                >{t("retry")}</button>
+            </div>
+        {:else}
+            {#if calendarVisible && calendarPending.length > 0}
+                <button
+                    class="meeting-pending-banner-button mobile-pending-banner"
+                    type="button"
+                    data-testid="mobile-pending-banner"
+                    onclick={() => onOpenMeeting(calendarPending[0].blockId)}
+                >
+                    {tf("meetingPendingBanner", {
+                        count: calendarPending.length,
+                        title: calendarPending[0].title
+                    })}
+                </button>
+            {/if}
+
+            {#if layout === "grouped"}
+                {#if calendarVisible}
+                    <section class="mobile-group" data-testid="mobile-group-meeting">
+                        <header class="mobile-group-header">
+                            <span class="mobile-group-title">
+                                {t("meetingColumnTitle", "会议")}
+                                <span class="mobile-group-count">{sortedMeetings.length}</span>
+                            </span>
+                        </header>
+                        <MeetingSyncBar
+                            syncing={calendarSyncing}
+                            failedAccountIds={calendarFailedAccountIds}
+                            accountCount={calendarAccountCount}
+                            lastSyncAt={calendarLastSyncAt}
+                            {onSyncNow}
+                            {onFixAccounts}
+                        />
+                        <div class="mobile-group-body">
+                            {#each sortedMeetings as meeting (meeting.blockId)}
+                                <MeetingCard
+                                    {meeting}
+                                    current={current}
+                                    accountNames={calendarAccountNames}
+                                    calendarNames={calendarCalendarNames}
+                                    failed={calendarFailedAccountIds.includes(
+                                        meeting.event.accountId
+                                    )}
+                                    {onOpenMeeting}
+                                />
+                            {/each}
+                            {#if sortedMeetings.length === 0}
+                                <div class="mobile-group-empty">{t("meetingEmpty", "今天没有会议")}</div>
+                            {/if}
+                        </div>
+                    </section>
+                {/if}
+
+                {#each statusGroups as group (group.status)}
+                    <section class="mobile-group" data-testid="mobile-group-{group.status}">
+                        <header class="mobile-group-header">
+                            <span class="mobile-group-title">
+                                {t(group.labelKey)}
+                                <span class="mobile-group-count">{group.tasks.length}</span>
+                            </span>
+                        </header>
+                        <div class="mobile-group-body">
+                            {#if group.months.length > 1}
+                                {#each group.months as monthGroup (monthGroup.month)}
+                                    <div
+                                        class="mobile-month-label"
+                                        data-testid="mobile-month-{group.status}-{monthGroup.month}"
+                                    >
+                                        {formatMonthLabel(monthGroup.month)}
+                                    </div>
+                                    {#each monthGroup.tasks as card (card.id)}
+                                        <TaskCard
+                                            task={card}
+                                            mobile
+                                            {onOpenDetail}
+                                            {onToggleDone}
+                                            {onLongPress}
+                                        />
+                                    {/each}
+                                {/each}
+                            {:else}
+                                {#each group.tasks as card (card.id)}
+                                    <TaskCard
+                                        task={card}
+                                        mobile
+                                        {onOpenDetail}
+                                        {onToggleDone}
+                                        {onLongPress}
+                                    />
+                                {/each}
+                            {/if}
+                            {#if group.tasks.length === 0}
+                                <div class="mobile-group-empty">{t("noTasks")}</div>
+                            {/if}
+                        </div>
+                    </section>
+                {/each}
+            {:else}
+                <div class="mobile-pills" data-testid="mobile-pills">
+                    {#each pageKeys as key (key)}
+                        <button
+                            class="mobile-pill"
+                            class:is-active={activePage === key}
+                            type="button"
+                            data-testid="mobile-pill-{key}"
+                            onclick={() => selectPage(key)}
+                        >
+                            {pageLabel(key)}
+                            <span class="mobile-pill-count">{pageCount(key)}</span>
+                        </button>
+                    {/each}
+                </div>
+                <div
+                    class="mobile-pages"
+                    bind:this={pagesElement}
+                    onscroll={handlePagesScroll}
+                >
+                    {#each pageKeys as key (key)}
+                        <section class="mobile-page" data-testid="mobile-page-{key}">
+                            {#if key === "meeting"}
+                                <MeetingSyncBar
+                                    syncing={calendarSyncing}
+                                    failedAccountIds={calendarFailedAccountIds}
+                                    accountCount={calendarAccountCount}
+                                    lastSyncAt={calendarLastSyncAt}
+                                    {onSyncNow}
+                                    {onFixAccounts}
+                                />
+                                {#if calendarPending.length > 0}
+                                    <div class="mobile-page-section-title">
+                                        {t("meetingPending", "待补结论")}
+                                    </div>
+                                    {#each calendarPending as item (item.blockId)}
+                                        <button
+                                            class="mobile-pending-item"
+                                            type="button"
+                                            data-testid="mobile-pending-{item.blockId}"
+                                            onclick={() => onOpenMeeting(item.blockId)}
+                                        >{item.title}</button>
+                                    {/each}
+                                {/if}
+                                <div class="mobile-page-section-title">{t("filterToday", "今天")}</div>
+                                {#each sortedMeetings as meeting (meeting.blockId)}
+                                    <MeetingCard
+                                        {meeting}
+                                        current={current}
+                                        accountNames={calendarAccountNames}
+                                        calendarNames={calendarCalendarNames}
+                                        failed={calendarFailedAccountIds.includes(
+                                            meeting.event.accountId
+                                        )}
+                                        {onOpenMeeting}
+                                    />
+                                {/each}
+                                {#if sortedMeetings.length === 0}
+                                    <div class="mobile-group-empty">
+                                        {t("meetingEmpty", "今天没有会议")}
+                                    </div>
+                                {/if}
+                            {:else}
+                                {@const group = statusGroups.find((item) => item.status === key)}
+                                {#if group !== undefined}
+                                    {#if group.months.length > 1}
+                                        {#each group.months as monthGroup (monthGroup.month)}
+                                            <div
+                                                class="mobile-month-label"
+                                                data-testid="mobile-month-{group.status}-{monthGroup.month}"
+                                            >
+                                                {formatMonthLabel(monthGroup.month)}
+                                            </div>
+                                            {#each monthGroup.tasks as card (card.id)}
+                                                <TaskCard
+                                                    task={card}
+                                                    mobile
+                                                    {onOpenDetail}
+                                                    {onToggleDone}
+                                                    {onLongPress}
+                                                />
+                                            {/each}
+                                        {/each}
+                                    {:else}
+                                        {#each group.tasks as card (card.id)}
+                                            <TaskCard
+                                                task={card}
+                                                mobile
+                                                {onOpenDetail}
+                                                {onToggleDone}
+                                                {onLongPress}
+                                            />
+                                        {/each}
+                                    {/if}
+                                    {#if group.tasks.length === 0}
+                                        <div class="mobile-group-empty">{t("noTasks")}</div>
+                                    {/if}
+                                {/if}
+                            {/if}
+                        </section>
+                    {/each}
+                </div>
+            {/if}
+        {/if}
+    </div>
+
+    <button
+        class="mobile-fab"
+        type="button"
+        data-testid="mobile-fab"
+        aria-label={t("newTask")}
+        onclick={onCreate}
+    >＋</button>
+</div>
+
+<style>
+    .mobile-kanban {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        min-height: 0;
+        background: var(--b3-theme-background, #fff);
+        color: var(--b3-theme-on-background, #1f2328);
+    }
+
+    .mobile-kanban-header {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: calc(6px + env(safe-area-inset-top)) 8px 6px;
+        border-bottom: 1px solid var(--b3-border-color, #e5e7eb);
+    }
+
+    .mobile-kanban-icon-button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: inherit;
+    }
+
+    .mobile-kanban-heading {
+        flex: 1;
+        min-width: 0;
+        padding: 0 4px;
+    }
+
+    .mobile-kanban-title {
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 1.25;
+    }
+
+    .mobile-kanban-subtitle {
+        font-size: 12px;
+        color: var(--b3-theme-on-surface-light, #6b7280);
+    }
+
+    .mobile-kanban-body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 8px 12px calc(88px + env(safe-area-inset-bottom));
+    }
+
+    .mobile-board-status {
+        margin: 12px 0;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--b3-theme-surface, #f2f3f5);
+        font-size: 13px;
+    }
+
+    .mobile-board-status--error {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        background: #fdecea;
+        color: #a4262c;
+    }
+
+    .mobile-notebook-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin: 8px 0;
+        padding: 10px 12px;
+        border: 1px solid #e0b252;
+        border-radius: 8px;
+        background: #fff6dd;
+        color: #6b5200;
+        font-size: 13px;
+    }
+
+    .mobile-kanban-action {
+        min-height: 36px;
+        padding: 0 12px;
+        border: 1px solid var(--b3-border-color, #d7dae0);
+        border-radius: 6px;
+        background: var(--b3-theme-background, #fff);
+        color: inherit;
+        font: inherit;
+        font-size: 12px;
+    }
+
+    .mobile-pending-banner {
+        width: 100%;
+        margin: 4px 0 10px;
+    }
+
+    .mobile-group {
+        margin-bottom: 14px;
+    }
+
+    .mobile-group-header {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        padding: 6px 2px;
+        background: var(--b3-theme-background, #fff);
+    }
+
+    .mobile-group-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 14px;
+        font-weight: 600;
+    }
+
+    .mobile-group-count {
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--b3-theme-on-surface-light, #6b7280);
+    }
+
+    .mobile-group-body {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .mobile-group-empty {
+        padding: 10px 2px;
+        font-size: 12px;
+        color: var(--b3-theme-on-surface-light, #6b7280);
+    }
+
+    .mobile-month-label {
+        padding: 4px 2px 0;
+        font-size: 12px;
+        color: var(--b3-theme-on-surface-light, #6b7280);
+    }
+
+    .mobile-pills {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        padding-bottom: 8px;
+    }
+
+    .mobile-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex: 0 0 auto;
+        min-height: 36px;
+        padding: 0 12px;
+        border: 1px solid var(--b3-border-color, #d7dae0);
+        border-radius: 18px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-size: 13px;
+    }
+
+    .mobile-pill.is-active {
+        border-color: var(--daily-todo-accent, #409eba);
+        color: var(--daily-todo-accent, #409eba);
+    }
+
+    .mobile-pill-count {
+        font-size: 11px;
+        opacity: 0.8;
+    }
+
+    .mobile-pages {
+        display: flex;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        overscroll-behavior-x: contain;
+    }
+
+    .mobile-page {
+        flex: 0 0 100%;
+        min-width: 0;
+        scroll-snap-align: start;
+        padding-right: 2px;
+        box-sizing: border-box;
+    }
+
+    .mobile-page-section-title {
+        padding: 6px 2px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--b3-theme-on-surface-light, #6b7280);
+    }
+
+    .mobile-pending-item {
+        display: block;
+        width: 100%;
+        min-height: 44px;
+        margin-bottom: 6px;
+        padding: 0 12px;
+        border: 1px solid var(--b3-border-color, #e5e7eb);
+        border-radius: 8px;
+        background: var(--b3-theme-background, #fff);
+        color: inherit;
+        font: inherit;
+        font-size: 13px;
+        text-align: left;
+    }
+
+    .mobile-fab {
+        position: absolute;
+        right: 16px;
+        bottom: calc(16px + env(safe-area-inset-bottom));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 52px;
+        height: 52px;
+        border: 0;
+        border-radius: 50%;
+        background: var(--daily-todo-accent, #409eba);
+        color: #fff;
+        font-size: 24px;
+        line-height: 1;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
+    }
+</style>

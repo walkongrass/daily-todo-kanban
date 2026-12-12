@@ -119,6 +119,9 @@
     );
 </script>
 
+<!-- Mobile cards own their tap/long-press handlers; desktop keeps the
+     delegated board interactions (same pattern as KanbanBoard). -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
     class="task-card priority-{task.priority}"
     class:is-mobile={mobile}
