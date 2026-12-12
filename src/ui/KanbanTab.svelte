@@ -5,6 +5,7 @@
     import type { App } from "siyuan";
     import { getBlockRootId, setTaskMarker } from "@/api";
     import { t, tf } from "@/i18n";
+    import { updatePendingAfterConclusion } from "@/model/calendar/apply";
     import {
         addActionItem,
         convertActionItem,
@@ -15,7 +16,7 @@
         type StoredMeeting
     } from "@/model/calendar/meetings";
     import { calendarScheduler, runCalendarSync } from "@/model/calendar/runtime";
-    import { compareDates, isDateStr, todayStr } from "@/model/dates";
+    import { addDays, compareDates, isDateStr, todayStr } from "@/model/dates";
     import type { ExportOptions, ExportProgress } from "@/model/export";
     import type { ExportPlanSummary } from "@/model/exportPlan";
     import {
@@ -245,6 +246,23 @@
     async function handleSaveConclusion(blockId: string, markdown: string): Promise<void> {
         await saveConclusion(blockId, markdown);
         await reloadMeeting(blockId);
+        // The history list must reflect the save immediately instead of
+        // waiting for the next full sync. The detail was just re-read, so its
+        // hasConclusion tells us whether the entry still belongs there.
+        const detail = meetingDetail;
+        if (detail !== null && detail.blockId === blockId) {
+            const today = todayStr();
+            const since = addDays(today, -settings.calendar.backfillDays);
+            calendarStore.update((state) => {
+                const pending = updatePendingAfterConclusion(
+                    state.pending,
+                    detail,
+                    today,
+                    since
+                );
+                return { ...state, pending, pendingCount: pending.length };
+            });
+        }
     }
 
     async function handleAddAction(blockId: string, text: string): Promise<void> {

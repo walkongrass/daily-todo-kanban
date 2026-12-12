@@ -92,6 +92,13 @@ vi.mock("@/model/calendar/runtime", () => ({
     runCalendarSync: vi.fn()
 }));
 
+// Today's meeting reload reads kernel documents; the container tests only
+// need the store wiring, so keep that read empty.
+vi.mock("@/stores/calendarStore", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@/stores/calendarStore")>();
+    return { ...actual, loadTodayMeetings: vi.fn(async () => []) };
+});
+
 import { configureAssetUpload } from "@/api";
 import { setMessages } from "@/i18n";
 import {
@@ -1368,5 +1375,43 @@ describe("KanbanTab mobile", () => {
         await waitFor(() => expect(openMobileFileById).toHaveBeenCalled());
         expect(vi.mocked(openMobileFileById).mock.calls[0][1]).toBe("doc-9");
         expect(openTab).not.toHaveBeenCalled();
+    });
+});
+
+describe("historical pending meetings", () => {
+    it("removes the pending entry as soon as its conclusion is saved", async () => {
+        const historical = {
+            ...meeting({
+                date: "2026-12-08",
+                start: "2026-12-08 10:00",
+                end: "2026-12-08 11:00",
+                title: "历史会"
+            }),
+            blockId: "h1"
+        };
+        arrangeCalendar([]);
+        calendarStore.update((state) => ({
+            ...state,
+            pending: [{ blockId: "h1", date: "2026-12-08", title: "历史会" }],
+            pendingCount: 1
+        }));
+        vi.mocked(readMeetingDetail).mockResolvedValue({ ...historical, hasConclusion: true });
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() =>
+            expect(getByTestId("meeting-pending-history-item")).toBeTruthy()
+        );
+        await fireEvent.click(getByTestId("meeting-pending-history-item"));
+        await waitFor(() => expect(getByTestId("meeting-detail")).toBeTruthy());
+        await fireEvent.input(getByTestId("meeting-conclusion-input"), {
+            target: { value: "会议已开，结论如下" }
+        });
+        await fireEvent.click(getByTestId("meeting-save-conclusion"));
+
+        await waitFor(() =>
+            expect(queryByTestId("meeting-pending-history-item")).toBeNull()
+        );
+        expect(get(calendarStore).pending).toEqual([]);
+        expect(get(calendarStore).pendingCount).toBe(0);
     });
 });
