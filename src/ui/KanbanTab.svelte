@@ -16,11 +16,8 @@
     } from "@/model/calendar/meetings";
     import { calendarScheduler, runCalendarSync } from "@/model/calendar/runtime";
     import { compareDates, isDateStr, todayStr } from "@/model/dates";
-    import { exportBaseName, filterTasksByRange } from "@/model/export";
     import type { ExportOptions, ExportProgress } from "@/model/export";
-    import { buildExportPackPlan, formatBytes, probeExportAssets } from "@/model/exportPlan";
-    import type { ExportPackPlan, ExportPlanSummary } from "@/model/exportPlan";
-    import { buildExportPackage } from "@/model/exportPackage";
+    import type { ExportPlanSummary } from "@/model/exportPlan";
     import {
         addAutoLog,
         addLog,
@@ -28,7 +25,6 @@
         deleteLogEntry,
         deleteLogImage,
         loadLogs,
-        loadLogsForTasks,
         restoreLogEntry
     } from "@/model/logs";
     import type { LogEntry, LogSnapshot } from "@/model/logs";
@@ -65,15 +61,14 @@
         type CalendarViewState
     } from "@/stores/calendarStore";
     import CreateTaskDialog from "@/ui/CreateTaskDialog.svelte";
+    import { createExportRunner } from "@/ui/exportRunner";
     import MobileKanban from "@/ui/mobile/MobileKanban.svelte";
     import MobileMoveSheet from "@/ui/MobileMoveSheet.svelte";
     import ExportDialog from "@/ui/ExportDialog.svelte";
     import MeetingDetail from "@/ui/MeetingDetail.svelte";
     import KanbanBoard from "@/ui/KanbanBoard.svelte";
     import TaskDetail from "@/ui/TaskDetail.svelte";
-    import { fetchAssetBytes, probeAsset } from "@/ui/assetTransport";
     import { requestNotificationPermission } from "@/ui/notifications";
-    import { saveBlobFile, saveTextFile } from "@/ui/saveFile";
 
     const STATUS_LABEL_KEYS: Record<TaskStatus, string> = {
         todo: "columnTodo",
@@ -107,7 +102,6 @@
     let submitting = $state(false);
     let exportOpen = $state(false);
     let exporting = $state(false);
-    let exportLogsByTask: Map<string, LogEntry[]> | null = null;
 
     let selectedTaskId = $state<string | null>(null);
     let logs = $state<LogEntry[]>([]);
@@ -337,55 +331,29 @@
             showMessage(t("notebookNotConfigured"), 4000, "error");
             return;
         }
-        exportLogsByTask = null;
+        exportRunner.reset();
         exportOpen = true;
     }
 
     function closeExportDialog(): void {
         exportOpen = false;
-        exportLogsByTask = null;
+        exportRunner.reset();
     }
 
-    /**
-     * Builds the pack plan. The dialog previews with a cached log read; a
-     * submit passes `refreshLogs` so the zip reflects updates added while the
-     * dialog was open (the SQL index lags writes, and the cache could be stale).
-     */
-    async function exportPackPlanFor(
-        options: ExportOptions,
-        refreshLogs = false
-    ): Promise<ExportPackPlan> {
-        if (refreshLogs) {
-            exportLogsByTask = null;
-        }
-        if (exportLogsByTask === null) {
-            exportLogsByTask = await loadLogsForTasks(
-                board.tasks.map((task) => task.id)
-            );
-        }
-        const plan = buildExportPackPlan({
-            tasks: board.tasks,
-            logsByTask: exportLogsByTask,
-            range: options.range,
-            logOrder: options.logOrder,
-            includeAuto: options.includeAuto,
-            priorityLabels: settings.priorityLabels
-        });
-        if (plan.unmatched.length > 0) {
-            console.warn(
-                "export asset refs outside task fragments",
-                plan.unmatched.slice(0, 5)
-            );
-        }
-        return plan;
-    }
+    const exportRunner = createExportRunner({
+        getTasks: () => board.tasks,
+        getToday: () => filter.today,
+        getPriorityLabels: () => settings.priorityLabels,
+        isMobile: () => mobile,
+        close: closeExportDialog,
+        confirmLarge: (title, text) => confirmDialog(title, text)
+    });
 
-    async function handleExportPlan(
+    function handleExportPlan(
         options: ExportOptions,
         signal: AbortSignal
     ): Promise<ExportPlanSummary> {
-        const plan = await exportPackPlanFor(options);
-        return probeExportAssets(plan.refs, probeAsset, { signal });
+        return exportRunner.plan(options, signal);
     }
 
     function confirmDialog(title: string, text: string): Promise<boolean> {
@@ -395,10 +363,9 @@
     }
 
     /**
-     * Exports the selected tasks: a single Markdown when nothing is
-     * referenced, otherwise a zip with the Markdown, the HTML share page,
-     * every available asset and a missing-file list. The dialog stays open on
-     * failure or cancel so the user can retry without reselecting options.
+     * Exports the selected tasks through the shared runner (md or zip, desktop
+     * or mobile save path). The dialog stays open on failure or cancel so the
+     * user can retry without reselecting options.
      */
     async function handleExportSubmit(
         options: ExportOptions,
@@ -413,100 +380,9 @@
         if (exporting) {
             return false;
         }
-        const filtered = filterTasksByRange(board.tasks, options.range);
-        if (filtered.length === 0) {
-            return false;
-        }
         exporting = true;
         try {
-            // Submit re-reads logs so a just-added update is never dropped.
-            const plan = await exportPackPlanFor(options, true);
-            if (signal.aborted) {
-                throw new DOMException("Export cancelled", "AbortError");
-            }
-            const base = exportBaseName(options.range, filter.today);
-            if (plan.refs.length === 0) {
-                const fileName = `${base}.md`;
-                const result = await saveTextFile(fileName, plan.markdown);
-                closeExportDialog();
-                if (result === "saved") {
-                    showMessage(
-                        tf("exportSuccess", {
-                            count: filtered.length,
-                            fileName
-                        }),
-                        4000
-                    );
-                }
-                return true;
-            }
-
-            const summary = await probeExportAssets(plan.refs, probeAsset, { signal });
-            if (summary.sizeKnown && summary.bytes > 100 * 1024 * 1024) {
-                const proceed = await confirmDialog(
-                    t("exportLargePackTitle", "导出大文件"),
-                    tf("exportLargePackConfirm", {
-                        files: summary.fileCount,
-                        size: formatBytes(summary.bytes)
-                    })
-                );
-                if (!proceed) {
-                    return false;
-                }
-            }
-
-            const pkg = await buildExportPackage({
-                plan,
-                baseName: base,
-                fetchAsset: fetchAssetBytes,
-                signal,
-                onProgress: (done, total) => {
-                    onProgress(
-                        done === plan.refs.length
-                            ? { stage: "zipping" }
-                            : { stage: "reading", done, total }
-                    );
-                }
-            });
-            onProgress({ stage: "zipping" });
-            // `Uint8Array` is ArrayBuffer-backed here; the DOM lib's generic
-            // BlobPart typing does not express that relationship.
-            const blob = new Blob([pkg.zip as unknown as BlobPart], {
-                type: "application/zip"
-            });
-            const result = await saveBlobFile(pkg.fileName, blob, {
-                mimeType: "application/zip",
-                extension: ".zip",
-                description: "ZIP"
-            });
-            closeExportDialog();
-            if (result === "saved") {
-                let message = tf("exportSuccessFiles", {
-                    tasks: filtered.length,
-                    files: pkg.fileCount,
-                    size: formatBytes(pkg.bytes)
-                });
-                if (pkg.missingCount > 0) {
-                    message += tf("exportSuccessMissing", {
-                        missing: pkg.missingCount,
-                        fileName: t("exportMissingFileName")
-                    });
-                }
-                showMessage(message, 6000);
-            } else {
-                showMessage(t("exportCancelled"), 4000);
-            }
-            return true;
-        } catch (err) {
-            if (
-                signal.aborted ||
-                (err as { name?: string } | null)?.name === "AbortError"
-            ) {
-                showMessage(t("exportCancelled"), 4000);
-                return false;
-            }
-            showMessage(`${t("exportFailed")}: ${String(err)}`, 5000, "error");
-            return false;
+            return await exportRunner.submit(options, { signal, onProgress });
         } finally {
             exporting = false;
         }

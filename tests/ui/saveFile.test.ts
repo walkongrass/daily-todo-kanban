@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isElectron, saveBlobFile, saveTextFile } from "@/ui/saveFile";
+import { isElectron, saveBlobFile, saveBlobFileMobile, saveTextFile } from "@/ui/saveFile";
 
 const ORIGINAL_USER_AGENT = window.navigator.userAgent;
 
@@ -122,4 +122,92 @@ it("falls back to an anchor for zip blobs", async () => {
     const blob = new Blob([new Uint8Array([1])], { type: "application/zip" });
     await expect(saveBlobFile("a.zip", blob, { mimeType: "application/zip", extension: ".zip" })).resolves.toBe("saved");
     expect(clickSpy).toHaveBeenCalledTimes(1);
+});
+
+describe("saveBlobFileMobile", () => {
+    function deps(overrides: Record<string, unknown> = {}) {
+        return {
+            upload: vi.fn().mockResolvedValue("assets/导出-20261212-110000-abcd.zip"),
+            saveExport: vi.fn().mockResolvedValue("success"),
+            removeAsset: vi.fn().mockResolvedValue(undefined),
+            now: new Date(2026, 11, 12, 11, 0, 0),
+            random: () => 0.5,
+            ...overrides
+        };
+    }
+
+    it("uploads a uniquely named asset, bridges the relative uri and cleans up", async () => {
+        const d = deps();
+        const blob = new Blob(["zip"], { type: "application/zip" });
+
+        await expect(
+            saveBlobFileMobile("导出.zip", blob, d as any)
+        ).resolves.toBe("saved");
+
+        expect(d.upload).toHaveBeenCalledTimes(1);
+        const [assetName, uploaded] = d.upload.mock.calls[0];
+        expect(assetName).toMatch(/^导出-\d{8}-\d{6}-[a-z0-9]{4}\.zip$/);
+        expect(assetName).not.toBe("导出.zip");
+        expect(uploaded).toBe(blob);
+        expect(d.saveExport).toHaveBeenCalledWith(
+            "assets/导出-20261212-110000-abcd.zip"
+        );
+        expect(d.removeAsset).toHaveBeenCalledWith(
+            "assets/导出-20261212-110000-abcd.zip"
+        );
+    });
+
+    it("reports a cancel from the save bridge and still cleans up", async () => {
+        const d = deps({ saveExport: vi.fn().mockResolvedValue("canceled") });
+
+        await expect(
+            saveBlobFileMobile("a.zip", new Blob(["x"]), d as any)
+        ).resolves.toBe("cancelled");
+        expect(d.removeAsset).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports bridge failure as unavailable after cleaning up", async () => {
+        const d = deps({ saveExport: vi.fn().mockResolvedValue("error") });
+
+        await expect(
+            saveBlobFileMobile("a.zip", new Blob(["x"]), d as any)
+        ).resolves.toBe("unavailable");
+        expect(d.removeAsset).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports an upload failure without invoking the bridge", async () => {
+        const d = deps({ upload: vi.fn().mockRejectedValue(new Error("offline")) });
+
+        await expect(
+            saveBlobFileMobile("a.zip", new Blob(["x"]), d as any)
+        ).resolves.toBe("unavailable");
+        expect(d.saveExport).not.toHaveBeenCalled();
+        expect(d.removeAsset).not.toHaveBeenCalled();
+    });
+
+    it("still reports success when cleanup fails", async () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const d = deps({ removeAsset: vi.fn().mockRejectedValue(new Error("nope")) });
+
+        await expect(
+            saveBlobFileMobile("a.zip", new Blob(["x"]), d as any)
+        ).resolves.toBe("saved");
+        expect(warn).toHaveBeenCalled();
+        warn.mockRestore();
+    });
+
+    it("does not reuse a file name across rapid exports", async () => {
+        const names: string[] = [];
+        const d = deps({
+            upload: vi.fn().mockImplementation(async (name: string) => {
+                names.push(name);
+                return `assets/${name}`;
+            }),
+            random: () => Math.random()
+        });
+
+        await saveBlobFileMobile("导出.zip", new Blob(["1"]), d as any);
+        await saveBlobFileMobile("导出.zip", new Blob(["2"]), d as any);
+        expect(names[0]).not.toBe(names[1]);
+    });
 });

@@ -49,7 +49,8 @@ vi.mock("@/model/logs", () => ({
 
 vi.mock("@/ui/saveFile", () => ({
     saveTextFile: vi.fn(),
-    saveBlobFile: vi.fn()
+    saveBlobFile: vi.fn(),
+    saveBlobFileMobile: vi.fn()
 }));
 
 vi.mock("@/ui/assetTransport", () => ({

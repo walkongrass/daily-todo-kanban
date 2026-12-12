@@ -21,3 +21,7 @@ export function openTab(..._args: unknown[]): void {
 export function getFrontend(): "desktop" | "desktop-window" | "mobile" | "browser-desktop" | "browser-mobile" {
     return "desktop";
 }
+
+export function saveExportFile(..._args: unknown[]): Promise<unknown> {
+    return Promise.resolve();
+}
