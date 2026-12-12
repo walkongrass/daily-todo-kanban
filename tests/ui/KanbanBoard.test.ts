@@ -58,6 +58,8 @@ setMessages({
     meetingSyncNormal: "日历同步正常",
     meetingSyncNow: "立即同步",
     meetingPendingBanner: "过去 7 天有 {count} 场会议待补结论：{title}",
+    meetingPendingEntry: "今日待补 {count}",
+    meetingPendingHistory: "历史待补 {count}",
     meetingStatsMeetings: "会议",
     meetingStatsPending: "待补结论",
     meetingUntitled: "（无标题会议）",
@@ -964,9 +966,9 @@ describe("KanbanBoard meeting column", () => {
         expect(queryByTestId("board-stats")).toBeNull();
     });
 
-    it("renders the meeting column leftmost, a pending banner and separate stats", () => {
+    it("renders the meeting column leftmost, historical pending rows and separate stats", async () => {
         const onOpenMeeting = vi.fn();
-        const { getByTestId, container } = render(KanbanBoard, {
+        const { getByTestId, queryByTestId, container } = render(KanbanBoard, {
             props: {
                 ...baseProps([task("t1", "todo", "写周报")]),
                 calendarVisible: true,
@@ -981,10 +983,11 @@ describe("KanbanBoard meeting column", () => {
         expect(columns?.children[0].getAttribute("data-testid")).toBe("meeting-column");
         expect(getByTestId("meeting-column")).toBeTruthy();
         expect(getByTestId("column-todo")).toBeTruthy();
-        expect(getByTestId("meeting-pending-banner").textContent).toContain(
-            "过去 7 天有 1 场会议待补结论"
-        );
-        fireEvent.click(getByTestId("meeting-pending-banner").querySelector("button")!);
+        expect(queryByTestId("meeting-pending-banner")).toBeNull();
+        expect(getByTestId("meeting-pending-history").textContent).toContain("历史待补 1");
+        const row = getByTestId("meeting-pending-history-item");
+        expect(row.textContent).toContain("12-10");
+        await fireEvent.click(row);
         expect(onOpenMeeting).toHaveBeenCalledWith("c1");
         expect(getByTestId("board-stats").textContent).toContain("会议 1");
         expect(getByTestId("board-stats").textContent).toContain("待补结论 1");
@@ -1023,8 +1026,9 @@ describe("KanbanBoard meeting column", () => {
         expect(onCloseMeeting).toHaveBeenCalledTimes(1);
     });
 
-    it("does not treat meeting cards, the pending entry or the banner as blank", async () => {
+    it("does not treat meeting cards, the pending entry or a history row as blank", async () => {
         const onCloseMeeting = vi.fn();
+        const onOpenMeeting = vi.fn();
         const { getByTestId } = render(KanbanBoard, {
             props: {
                 ...baseProps([]),
@@ -1032,15 +1036,17 @@ describe("KanbanBoard meeting column", () => {
                 meetings: [
                     meeting({ date: "2026-12-09", start: "2026-12-09 10:00", end: "2026-12-09 11:00" })
                 ],
-                calendarPending: [{ blockId: "c1", date: "2026-12-10", title: "评审" }],
-                onCloseMeeting
+                calendarPending: [{ blockId: "h1", date: "2026-12-10", title: "评审" }],
+                onCloseMeeting,
+                onOpenMeeting
             }
         });
 
         await fireEvent.click(getByTestId("meeting-card-c1"));
         await fireEvent.click(getByTestId("meeting-pending-entry"));
-        await fireEvent.click(getByTestId("meeting-pending-banner").querySelector("button")!);
+        await fireEvent.click(getByTestId("meeting-pending-history-item"));
         expect(onCloseMeeting).not.toHaveBeenCalled();
+        expect(onOpenMeeting).toHaveBeenCalledWith("h1");
     });
 
     it("keeps the meeting panel open on a blank timeline click", async () => {

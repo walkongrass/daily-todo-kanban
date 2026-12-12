@@ -261,11 +261,12 @@
         if (!(event.target instanceof Element)) {
             return;
         }
-        // Meeting cards and their pending entry have their own open handlers;
-        // treating them as blank would close the panel the click is opening.
+        // Meeting cards, their pending entry and history rows have their own
+        // open handlers; treating them as blank would close the panel the
+        // click is opening.
         if (
             event.target.closest(
-                ".meeting-card, .meeting-pending-entry, .meeting-pending-banner"
+                ".meeting-card, .meeting-pending-entry, .meeting-pending-history-item"
             )
         ) {
             clearClickTimer();
@@ -524,20 +525,6 @@
     {/if}
 
     {#if view === "board"}
-        {#if calendarVisible && calendarPending.length > 0}
-            <div class="meeting-pending-banner" data-testid="meeting-pending-banner">
-                <button
-                    class="meeting-pending-banner-button"
-                    type="button"
-                    onclick={() => onOpenMeeting(calendarPending[0].blockId)}
-                >
-                    {tf("meetingPendingBanner", {
-                        count: calendarPending.length,
-                        title: calendarPending[0].title
-                    })}
-                </button>
-            </div>
-        {/if}
         <div
             class="kanban-columns"
             class:with-meetings={calendarVisible}
@@ -547,7 +534,7 @@
             <MeetingColumn
                 visible={calendarVisible}
                 {meetings}
-                pendingCount={calendarPending.length}
+                pending={calendarPending}
                 syncing={calendarSyncing}
                 failedAccountIds={calendarFailedAccountIds}
                 accountCount={calendarAccountCount}
