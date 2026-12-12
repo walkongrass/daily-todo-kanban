@@ -17,3 +17,7 @@ export function confirm(..._args: unknown[]): void {
 export function openTab(..._args: unknown[]): void {
     // no-op
 }
+
+export function getFrontend(): "desktop" | "desktop-window" | "mobile" | "browser-desktop" | "browser-mobile" {
+    return "desktop";
+}
