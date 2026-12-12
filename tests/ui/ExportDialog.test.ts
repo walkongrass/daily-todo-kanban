@@ -97,6 +97,7 @@ interface DialogProps {
         includeAuto: boolean;
     }) => Promise<boolean>;
     onCancel: () => void;
+    mobile?: boolean;
 }
 
 function baseProps(overrides: Partial<DialogProps> = {}): DialogProps {
@@ -340,4 +341,23 @@ it("aborts the running export from the cancel button", async () => {
     await fireEvent.click(getByTestId("export-cancel-button"));
     expect(hooks.signal.aborted).toBe(true);
     expect(onCancel).not.toHaveBeenCalled();
+});
+
+describe("ExportDialog mobile layout", () => {
+    it("uses a full-screen backdrop on mobile only", () => {
+        const desktop = render(ExportDialog, { props: baseProps() });
+        expect(
+            desktop.container
+                .querySelector(".export-dialog-backdrop")
+                ?.classList.contains("is-mobile")
+        ).toBe(false);
+        desktop.unmount();
+
+        const mobile = render(ExportDialog, { props: baseProps({ mobile: true }) });
+        expect(
+            mobile.container
+                .querySelector(".export-dialog-backdrop")
+                ?.classList.contains("is-mobile")
+        ).toBe(true);
+    });
 });

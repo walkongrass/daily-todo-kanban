@@ -104,6 +104,7 @@ interface DetailProps {
     onDelete: () => void;
     meetingLink?: { title: string; date: string } | null;
     onOpenMeeting?: () => void;
+    mobile?: boolean;
 }
 
 function task(overrides: Partial<Task> = {}): Task {
@@ -1458,5 +1459,20 @@ describe("meeting backlink", () => {
         expect(getByTestId("task-meeting-link").textContent).toContain("周会");
         fireEvent.click(getByTestId("task-open-meeting"));
         expect(onOpenMeeting).toHaveBeenCalled();
+    });
+});
+
+describe("TaskDetail mobile layout", () => {
+    it("renders full-screen on mobile and keeps the desktop drawer otherwise", () => {
+        const desktop = render(TaskDetail, { props: baseProps() });
+        expect(
+            desktop.container.querySelector(".task-detail")?.classList.contains("is-mobile")
+        ).toBe(false);
+        desktop.unmount();
+
+        const mobile = render(TaskDetail, { props: baseProps({ mobile: true }) });
+        expect(
+            mobile.container.querySelector(".task-detail")?.classList.contains("is-mobile")
+        ).toBe(true);
     });
 });

@@ -30,7 +30,8 @@
         today,
         onSubmit,
         onCancel,
-        onPlan
+        onPlan,
+        mobile = false
     }: {
         open: boolean;
         tasks: Task[];
@@ -44,6 +45,8 @@
         ): Promise<boolean>;
         onCancel(): void;
         onPlan?: (options: ExportOptions, signal: AbortSignal) => Promise<ExportPlanSummary>;
+        /** Full-screen dialog on the mobile frontend. */
+        mobile?: boolean;
     } = $props();
 
     const MONTHS: ReadonlyArray<string> = [
@@ -283,7 +286,7 @@
 
 {#if open}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="export-dialog-backdrop" onclick={handleBackdropClick}>
+    <div class="export-dialog-backdrop" class:is-mobile={mobile} onclick={handleBackdropClick}>
         <form
             class="export-dialog"
             data-testid="export-dialog"
@@ -523,6 +526,21 @@
 {/if}
 
 <style>
+    .export-dialog-backdrop.is-mobile {
+        align-items: stretch;
+        padding: 0;
+    }
+
+    .export-dialog-backdrop.is-mobile .export-dialog {
+        width: 100%;
+        max-width: none;
+        max-height: none;
+        height: 100%;
+        border-radius: 0;
+        padding: calc(16px + env(safe-area-inset-top)) 16px
+            calc(16px + env(safe-area-inset-bottom));
+    }
+
     .export-dialog-backdrop {
         position: fixed;
         inset: 0;

@@ -11,13 +11,16 @@
         today,
         defaultPriority,
         onSubmit,
-        onCancel
+        onCancel,
+        mobile = false
     }: {
         open: boolean;
         today: string;
         defaultPriority: Priority;
         onSubmit(input: CreateTaskInput): void;
         onCancel(): void;
+        /** Full-screen dialog on the mobile frontend. */
+        mobile?: boolean;
     } = $props();
 
     let title = $state("");
@@ -161,7 +164,7 @@
 </script>
 
 {#if open}
-    <div class="task-dialog-backdrop">
+    <div class="task-dialog-backdrop" class:is-mobile={mobile}>
         <form class="task-dialog" data-testid="create-task-form" onsubmit={handleSubmit}>
             <h2 class="task-dialog-title">{t("newTask")}</h2>
 
@@ -279,6 +282,22 @@
 {/if}
 
 <style>
+    .task-dialog-backdrop.is-mobile {
+        align-items: stretch;
+        padding: 0;
+    }
+
+    .task-dialog-backdrop.is-mobile .task-dialog {
+        width: 100%;
+        max-width: none;
+        height: 100%;
+        max-height: none;
+        border-radius: 0;
+        padding: calc(16px + env(safe-area-inset-top)) 16px
+            calc(16px + env(safe-area-inset-bottom));
+        overflow-y: auto;
+    }
+
     .task-dialog-backdrop {
         position: fixed;
         inset: 0;

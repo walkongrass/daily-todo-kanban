@@ -1274,6 +1274,7 @@
     onConvertAction={handleConvertAction}
     onToggleActionTask={handleToggleActionTask}
     onOpenSource={handleOpenMeetingSource}
+    mobile={mobile}
 />
 
 {#if selectedTask}
@@ -1284,6 +1285,7 @@
             task={selectedTask}
             {logs}
             {logsLoading}
+            mobile={mobile}
             meetingLink={taskMeetingLink}
             onOpenMeeting={() => {
                 if (selectedTask?.meetingId) {
@@ -1316,6 +1318,7 @@
     defaultPriority={settings.defaultPriority}
     onSubmit={handleCreateSubmit}
     onCancel={handleCancel}
+    mobile={mobile}
 />
 
 <ExportDialog
@@ -1325,6 +1328,7 @@
     onSubmit={handleExportSubmit}
     onPlan={handleExportPlan}
     onCancel={closeExportDialog}
+    mobile={mobile}
 />
 
 {#if mobile}

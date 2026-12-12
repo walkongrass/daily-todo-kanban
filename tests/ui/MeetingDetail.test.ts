@@ -199,3 +199,18 @@ describe("MeetingDetail", () => {
         expect(onOpenSource).toHaveBeenCalledWith("c1");
     });
 });
+
+describe("MeetingDetail mobile layout", () => {
+    it("renders full-screen on mobile and keeps the desktop drawer otherwise", () => {
+        const desktop = render(MeetingDetail, { props: props() });
+        expect(
+            desktop.container.querySelector(".meeting-detail")?.classList.contains("is-mobile")
+        ).toBe(false);
+        desktop.unmount();
+
+        const mobile = render(MeetingDetail, { props: props({ mobile: true }) });
+        expect(
+            mobile.container.querySelector(".meeting-detail")?.classList.contains("is-mobile")
+        ).toBe(true);
+    });
+});

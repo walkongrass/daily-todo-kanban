@@ -15,7 +15,8 @@
         onAddAction,
         onConvertAction,
         onToggleActionTask,
-        onOpenSource
+        onOpenSource,
+        mobile = false
     }: {
         open: boolean;
         meeting: StoredMeeting | null;
@@ -28,6 +29,8 @@
         onConvertAction(blockId: string, itemId: string): void | Promise<void>;
         onToggleActionTask?(itemId: string, done: boolean): void | Promise<void>;
         onOpenSource(blockId: string): void;
+        /** Full-screen page on the mobile frontend. */
+        mobile?: boolean;
     } = $props();
 
     let draft = $state("");
@@ -84,7 +87,7 @@
 </script>
 
 {#if open && meeting !== null}
-    <aside class="meeting-detail" data-testid="meeting-detail" aria-label={title}>
+    <aside class="meeting-detail" class:is-mobile={mobile} data-testid="meeting-detail" aria-label={title}>
         <header class="meeting-detail-header">
             <div>
                 <h2 class="meeting-detail-title">{title}</h2>
@@ -234,6 +237,15 @@
 {/if}
 
 <style>
+    .meeting-detail.is-mobile {
+        width: 100vw;
+        max-width: 100vw;
+        padding: calc(12px + env(safe-area-inset-top)) 16px
+            calc(16px + env(safe-area-inset-bottom));
+        border-left: 0;
+        box-shadow: none;
+    }
+
     .meeting-detail {
         position: fixed;
         top: 0;

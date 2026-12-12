@@ -720,6 +720,27 @@
     }
 }
 
+.calendar-accounts-dialog.is-mobile {
+    width: 100vw !important;
+    max-width: 100vw;
+    height: 100vh;
+    padding: 0;
+    border-radius: 0;
+}
+
+@supports (height: 100dvh) {
+    .calendar-accounts-dialog.is-mobile {
+        height: 100dvh !important;
+    }
+}
+
+.calendar-accounts-dialog.is-mobile .b3-dialog__body {
+    height: 100%;
+    padding: calc(12px + env(safe-area-inset-top)) 16px
+        calc(12px + env(safe-area-inset-bottom));
+    overflow: auto;
+}
+
 .calendar-accounts-panel {
     display: flex;
     flex-direction: column;

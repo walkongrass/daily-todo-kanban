@@ -11,6 +11,7 @@ interface DialogProps {
     defaultPriority: Priority;
     onSubmit: (input: CreateTaskInput) => void;
     onCancel: () => void;
+    mobile?: boolean;
 }
 
 function baseProps(overrides: Partial<DialogProps> = {}): DialogProps {
@@ -226,5 +227,24 @@ describe("CreateTaskDialog any-time reminder", () => {
         expect(
             (getByTestId("create-remind-custom") as HTMLInputElement).value
         ).toBe("2026-12-07T09:00");
+    });
+});
+
+describe("CreateTaskDialog mobile layout", () => {
+    it("uses a full-screen backdrop on mobile only", () => {
+        const desktop = render(CreateTaskDialog, { props: baseProps() });
+        expect(
+            desktop.container
+                .querySelector(".task-dialog-backdrop")
+                ?.classList.contains("is-mobile")
+        ).toBe(false);
+        desktop.unmount();
+
+        const mobile = render(CreateTaskDialog, { props: baseProps({ mobile: true }) });
+        expect(
+            mobile.container
+                .querySelector(".task-dialog-backdrop")
+                ?.classList.contains("is-mobile")
+        ).toBe(true);
     });
 });

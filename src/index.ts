@@ -1022,16 +1022,19 @@ export default class DailyTodoPlugin extends Plugin {
     }
 
     private openCalendarAccountsDialog(draft: Settings, refresh: () => void): void {
+        const mobile = isMobileFrontend();
         const dialog = new Dialog({
             title: t("settingsCalendarAccountsTitle"),
             content: "",
-            width: "760px",
-            height: "76vh",
+            width: mobile ? "100vw" : "760px",
+            height: mobile ? "100dvh" : "76vh",
             destroyCallback: () => refresh()
         });
-        dialog.element
-            .querySelector(".b3-dialog__container")
-            ?.classList.add("calendar-accounts-dialog");
+        const container = dialog.element.querySelector(".b3-dialog__container");
+        container?.classList.add("calendar-accounts-dialog");
+        if (mobile) {
+            container?.classList.add("is-mobile");
+        }
         const header = dialog.element.querySelector(".b3-dialog__header");
         const body = dialog.element.querySelector(".b3-dialog__body");
         if (body === null) {

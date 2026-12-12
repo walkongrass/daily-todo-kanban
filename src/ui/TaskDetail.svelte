@@ -39,7 +39,8 @@
         onDetach,
         onDelete,
         meetingLink = null,
-        onOpenMeeting = () => {}
+        onOpenMeeting = () => {},
+        mobile = false
     }: {
         task: Task;
         logs: LogEntry[];
@@ -67,6 +68,8 @@
         /** Meeting this task was converted from, when any. */
         meetingLink?: { title: string; date: string } | null;
         onOpenMeeting?(): void;
+        /** Full-screen page on the mobile frontend. */
+        mobile?: boolean;
     } = $props();
 
     // Editable copies of the task fields. The container owns persistence: it
@@ -788,7 +791,7 @@
     }
 </script>
 
-<aside class="task-detail">
+<aside class="task-detail" class:is-mobile={mobile}>
     <header class="task-detail-header">
         <h2 class="task-detail-heading">{t("taskDetail", "任务详情")}</h2>
         <button
@@ -1340,6 +1343,15 @@
 </aside>
 
 <style>
+    .task-detail.is-mobile {
+        width: 100vw;
+        max-width: 100vw;
+        padding: calc(12px + env(safe-area-inset-top)) 16px
+            calc(16px + env(safe-area-inset-bottom));
+        border-left: 0;
+        box-shadow: none;
+    }
+
     .task-detail {
         position: fixed;
         top: 0;
