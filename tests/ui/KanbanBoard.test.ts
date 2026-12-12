@@ -60,6 +60,8 @@ setMessages({
     meetingPendingBanner: "过去 7 天有 {count} 场会议待补结论：{title}",
     meetingPendingEntry: "今日待补 {count}",
     meetingPendingHistory: "历史待补 {count}",
+    cancelledStripCount: "已取消 {count}",
+    cancelledTasksAria: "已取消任务",
     meetingStatsMeetings: "会议",
     meetingStatsPending: "待补结论",
     meetingUntitled: "（无标题会议）",
@@ -162,8 +164,8 @@ describe("KanbanBoard", () => {
         ).toBe("紧急");
     });
 
-    it("renders four columns with counts and cards", () => {
-        const { getByTestId, getByText } = render(KanbanBoard, {
+    it("renders three columns and hides the empty cancelled bin", () => {
+        const { getByTestId, queryByTestId, getByText } = render(KanbanBoard, {
             props: baseProps([
                 task("t1", "todo", "写周报"),
                 task("t2", "doing", "评审")
@@ -172,9 +174,75 @@ describe("KanbanBoard", () => {
         expect(getByTestId("column-todo").textContent).toContain("1");
         expect(getByTestId("column-doing").textContent).toContain("1");
         expect(getByTestId("column-done").textContent).toContain("0");
-        expect(getByTestId("column-cancelled").textContent).toContain("0");
+        expect(queryByTestId("column-cancelled")).toBeNull();
+        expect(queryByTestId("cancelled-bin")).toBeNull();
         expect(getByText("写周报")).toBeTruthy();
         expect(getByText("评审")).toBeTruthy();
+    });
+
+    it("folds the cancelled column into a bin that expands and collapses", async () => {
+        const { getByTestId, queryByTestId } = render(KanbanBoard, {
+            props: baseProps([
+                task("c1", "cancelled", "取消一", { start: "2026-10-09" }),
+                task("c2", "cancelled", "取消二", { start: "2026-11-09" })
+            ])
+        });
+        const bin = getByTestId("cancelled-bin");
+        expect(bin.textContent).toContain("已取消 2");
+        expect(bin.getAttribute("aria-expanded")).toBe("false");
+        expect(queryByTestId("column-cancelled")).toBeNull();
+
+        await fireEvent.click(bin);
+        expect(queryByTestId("cancelled-bin")).toBeNull();
+        expect(getByTestId("column-cancelled")).toBeTruthy();
+        expect(getByTestId("cancelled-collapse").getAttribute("aria-expanded")).toBe("true");
+        expect(document.activeElement).toBe(getByTestId("cancelled-collapse"));
+        expect(getByTestId("month-cancelled-2026-10").textContent).toContain("取消一");
+
+        await fireEvent.keyDown(getByTestId("column-cancelled"), { key: "Escape" });
+        expect(queryByTestId("column-cancelled")).toBeNull();
+        expect(getByTestId("cancelled-bin")).toBeTruthy();
+        expect(document.activeElement).toBe(getByTestId("cancelled-bin"));
+    });
+
+    it("counts only the filtered cancelled tasks in the bin", () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([
+                    task("c1", "cancelled", "保留"),
+                    task("c2", "cancelled", "别的")
+                ]),
+                filter: { scope: "all", priority: "all", search: "保留", today: "2026-12-07" }
+            }
+        });
+        expect(getByTestId("cancelled-bin").textContent).toContain("已取消 1");
+    });
+
+    it("hides the bin when no cancelled task matches the filter", () => {
+        const { queryByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("c1", "cancelled", "保留")]),
+                filter: { scope: "all", priority: "all", search: "不存在", today: "2026-12-07" }
+            }
+        });
+        expect(queryByTestId("cancelled-bin")).toBeNull();
+        expect(queryByTestId("column-cancelled")).toBeNull();
+    });
+
+    it("does not accept a drop on the folded bin", async () => {
+        const onStatusChange = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([
+                    task("t1", "todo", "写周报"),
+                    task("c1", "cancelled", "取消的任务")
+                ]),
+                onStatusChange
+            }
+        });
+        await fireEvent.dragStart(getByTestId("task-t1"));
+        await fireEvent.drop(getByTestId("cancelled-bin"));
+        expect(onStatusChange).not.toHaveBeenCalled();
     });
 
     it("opens the detail only after the click delay", async () => {
@@ -476,9 +544,13 @@ describe("KanbanBoard", () => {
         expect(getByText("重试")).toBeTruthy();
     });
 
-    it("shows the empty state in every empty column", () => {
-        const { getAllByText } = render(KanbanBoard, { props: baseProps([]) });
-        expect(getAllByText("暂无任务")).toHaveLength(4);
+    it("shows the empty state in every rendered empty column", () => {
+        const { getAllByText, queryByTestId } = render(KanbanBoard, {
+            props: baseProps([])
+        });
+        expect(getAllByText("暂无任务")).toHaveLength(3);
+        expect(queryByTestId("column-cancelled")).toBeNull();
+        expect(queryByTestId("cancelled-bin")).toBeNull();
     });
 
     it("applies the priority filter to all columns", () => {
@@ -609,7 +681,7 @@ describe("KanbanBoard", () => {
         expect(getByTestId("task-t1").querySelector(".task-card-dates.overdue")).toBeTruthy();
     });
 
-    it("does not mark dates as overdue for finished tasks", () => {
+    it("does not mark dates as overdue for finished tasks", async () => {
         const { getByTestId } = render(KanbanBoard, {
             props: baseProps([
                 task("t1", "done", "已完成任务", {
@@ -622,6 +694,7 @@ describe("KanbanBoard", () => {
                 })
             ])
         });
+        await fireEvent.click(getByTestId("cancelled-bin"));
         expect(getByTestId("task-t1").querySelector(".task-card-dates.overdue")).toBeNull();
         expect(getByTestId("task-t2").querySelector(".task-card-dates.overdue")).toBeNull();
     });
@@ -674,12 +747,13 @@ describe("KanbanBoard", () => {
         expect(getByTestId("month-done-2026-11").textContent).toContain("十一月完成");
     });
 
-    it("groups cancelled tasks by start month as well", () => {
+    it("groups cancelled tasks by start month as well", async () => {
         const { getByTestId } = render(KanbanBoard, {
             props: baseProps([
                 task("cancelled", "cancelled", "取消的任务", { start: "2026-10-09" })
             ])
         });
+        await fireEvent.click(getByTestId("cancelled-bin"));
         expect(getByTestId("month-cancelled-2026-10").textContent).toContain("取消的任务");
     });
 

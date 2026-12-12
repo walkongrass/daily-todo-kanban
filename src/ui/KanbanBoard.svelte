@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onDestroy } from "svelte";
+    import { onDestroy, tick } from "svelte";
     import { formatMonthLabel, formatPriorityLabel, t, tf } from "@/i18n";
     import type { PendingMeeting } from "@/model/calendar/apply";
     import type { StoredMeeting } from "@/model/calendar/meetings";
@@ -109,6 +109,54 @@
             };
         });
     });
+
+    interface ColumnView {
+        status: TaskStatus;
+        label: string;
+        tasks: Task[];
+        grouped: boolean;
+        groups: ReturnType<typeof groupTasksByMonth>;
+    }
+
+    // The cancelled column starts folded into a narrow bin every time the
+    // board opens; expanding is a temporary view, not a saved preference.
+    let cancelledOpen = $state(false);
+    let cancelledBinEl = $state<HTMLButtonElement | null>(null);
+    let cancelledHeaderEl = $state<HTMLButtonElement | null>(null);
+
+    const cancelledTasks = $derived(visibleTasks.filter((task) => task.status === "cancelled"));
+    const cancelledExpanded = $derived(cancelledOpen && cancelledTasks.length > 0);
+
+    // The grid must reserve a narrow track for the folded bin and one full
+    // track fewer for the missing column (four layouts: meetings × folded).
+    const columnsTemplate = $derived.by(() => {
+        const wide = "minmax(200px, 1fr)";
+        const wideCount = 3 + (calendarVisible ? 1 : 0) + (cancelledExpanded ? 1 : 0);
+        const parts = Array.from({ length: wideCount }, () => wide);
+        if (!cancelledExpanded && cancelledTasks.length > 0) {
+            parts.push("40px");
+        }
+        return parts.join(" ");
+    });
+
+    async function expandCancelled(): Promise<void> {
+        cancelledOpen = true;
+        await tick();
+        cancelledHeaderEl?.focus();
+    }
+
+    async function collapseCancelled(): Promise<void> {
+        cancelledOpen = false;
+        await tick();
+        cancelledBinEl?.focus();
+    }
+
+    function handleCancelledKeydown(event: KeyboardEvent): void {
+        if (event.key === "Escape" && cancelledExpanded) {
+            event.stopPropagation();
+            void collapseCancelled();
+        }
+    }
 
     // Explicit expand/collapse choices, keyed by `status:month`. Months without
     // an entry default to expanded only when they are the newest group.
@@ -527,7 +575,7 @@
     {#if view === "board"}
         <div
             class="kanban-columns"
-            class:with-meetings={calendarVisible}
+            style:grid-template-columns={columnsTemplate}
             onclick={handleBoardClick}
         >
         {#if calendarVisible}
@@ -547,7 +595,7 @@
                 {onFixAccounts}
             />
         {/if}
-        {#each columns as column (column.status)}
+        {#snippet columnSection(column: ColumnView)}
             <!-- Card interactions are delegated per column: clicks open the
                  detail, drags start on a card and drops know their target. -->
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_element_interactions -->
@@ -563,13 +611,32 @@
                 ondragover={(event) => handleDragOver(event, column.status)}
                 ondragleave={(event) => handleDragLeave(event, column.status)}
                 ondrop={(event) => handleDrop(event, column.status)}
+                onkeydown={column.status === "cancelled" ? handleCancelledKeydown : undefined}
             >
                 <header class="kanban-column-header">
-                    <span class="kanban-column-title">{column.label}</span>
-                    <span
-                        class="kanban-column-count"
-                        class:is-flashing={flashKeys.includes(column.status)}
-                    >{column.tasks.length}</span>
+                    {#if column.status === "cancelled"}
+                        <button
+                            class="cancelled-collapse"
+                            type="button"
+                            data-testid="cancelled-collapse"
+                            aria-expanded="true"
+                            aria-label={t("cancelledTasksAria", "已取消任务")}
+                            bind:this={cancelledHeaderEl}
+                            onclick={() => void collapseCancelled()}
+                        >
+                            <span class="kanban-column-title">{column.label}</span>
+                            <span
+                                class="kanban-column-count"
+                                class:is-flashing={flashKeys.includes(column.status)}
+                            >{column.tasks.length}</span>
+                        </button>
+                    {:else}
+                        <span class="kanban-column-title">{column.label}</span>
+                        <span
+                            class="kanban-column-count"
+                            class:is-flashing={flashKeys.includes(column.status)}
+                        >{column.tasks.length}</span>
+                    {/if}
                 </header>
                 {#if column.grouped}
                     <div class="kanban-column-body kanban-column-body-monthly">
@@ -653,6 +720,34 @@
                     </div>
                 {/if}
             </section>
+        {/snippet}
+
+        {#each columns as column (column.status)}
+            {#if column.status === "cancelled"}
+                {#if cancelledExpanded}
+                    {@render columnSection(column)}
+                {:else if column.tasks.length > 0}
+                    <button
+                        class="cancelled-bin"
+                        type="button"
+                        data-testid="cancelled-bin"
+                        aria-expanded="false"
+                        aria-label={t("cancelledTasksAria", "已取消任务")}
+                        title={t("cancelledTasksAria", "已取消任务")}
+                        bind:this={cancelledBinEl}
+                        onclick={() => void expandCancelled()}
+                    >
+                        <span class="cancelled-bin-icon" aria-hidden="true">🗑</span>
+                        <span class="cancelled-bin-label"
+                            >{tf("cancelledStripCount", {
+                                count: column.tasks.length
+                            })}</span
+                        >
+                    </button>
+                {/if}
+            {:else}
+                {@render columnSection(column)}
+            {/if}
         {/each}
         </div>
         {#if calendarVisible}

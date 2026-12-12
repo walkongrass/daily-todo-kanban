@@ -142,10 +142,6 @@
     overflow: auto;
 }
 
-.kanban-columns.with-meetings {
-    grid-template-columns: repeat(5, minmax(200px, 1fr));
-}
-
 .board-stats {
     padding: 4px 2px 0;
     font-size: 0.75rem;
@@ -196,6 +192,50 @@
     color: var(--b3-theme-on-surface, #8a8f98);
     font-size: 12px;
     text-align: center;
+}
+
+/* Folded cancelled column: a narrow bin between the done column and the
+   board edge. Expanding swaps it for the full column. */
+.cancelled-bin {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 10px 4px;
+    border: 1px dashed var(--b3-border-color, #d7dae0);
+    border-radius: 8px;
+    background: var(--b3-theme-surface, #f2f3f5);
+    color: var(--b3-theme-on-surface-light, #6b7280);
+    font: inherit;
+    cursor: pointer;
+}
+
+.cancelled-bin:hover {
+    background: var(--b3-theme-surface-lighter, #eef0f3);
+}
+
+.cancelled-bin-icon {
+    font-size: 15px;
+    line-height: 1;
+}
+
+.cancelled-bin-label {
+    writing-mode: vertical-rl;
+    font-size: 12px;
+    letter-spacing: 1px;
+}
+
+.cancelled-collapse {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
 }
 
 /* Finished columns: one collapsible stack per start month */
