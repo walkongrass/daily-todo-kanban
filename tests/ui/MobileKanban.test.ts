@@ -30,6 +30,8 @@ setMessages(
         meetingEmpty: "今天没有会议",
         meetingPendingBanner: "过去 7 天有 {count} 场会议待补结论：{title}",
         meetingPending: "待补结论",
+        meetingPendingEntry: "今日待补 {count}",
+        meetingPendingHistory: "历史待补 {count}",
         filterToday: "今天",
         meetingSyncNormal: "日历同步正常",
         meetingSyncFailed: "{count} 个账号同步失败",
@@ -220,7 +222,7 @@ describe("MobileKanban grouped layout (B)", () => {
         expect(document.querySelector('[data-testid="meeting-sync-bar"]')).toBeNull();
     });
 
-    it("shows the sync bar and opens the first pending meeting from the banner", async () => {
+    it("lists historical pending meetings in the meeting group and opens one", async () => {
         const onOpenMeeting = vi.fn();
         render(MobileKanban, {
             props: props({
@@ -235,10 +237,24 @@ describe("MobileKanban grouped layout (B)", () => {
         expect(
             document.querySelector('[data-testid="meeting-sync-bar"]')
         ).not.toBeNull();
-        const banner = document.querySelector('[data-testid="mobile-pending-banner"]');
-        expect(banner?.textContent).toContain("过去 7 天有 1 场会议待补结论");
-        await fireEvent.click(banner as Element);
+        expect(document.querySelector('[data-testid="mobile-pending-banner"]')).toBeNull();
+        const group = document.querySelector('[data-testid="mobile-group-meeting"]');
+        const section = group?.querySelector('[data-testid="meeting-pending-history"]');
+        expect(section?.textContent).toContain("历史待补 1");
+        const row = section?.querySelector('[data-testid="meeting-pending-history-item"]');
+        expect(row?.textContent).toContain("12-10");
+        expect(row?.textContent).toContain("昨天的会");
+        await fireEvent.click(row as Element);
         expect(onOpenMeeting).toHaveBeenCalledWith("p1");
+    });
+
+    it("hides the historical section when nothing is pending", () => {
+        render(MobileKanban, {
+            props: props({ calendarVisible: true, meetings: [meeting()] })
+        });
+        expect(
+            document.querySelector('[data-testid="meeting-pending-history"]')
+        ).toBeNull();
     });
 
     it("wires card taps, completion toggles and long-press through to callbacks", async () => {
@@ -329,6 +345,29 @@ describe("MobileKanban paged layout (A)", () => {
             "mobile-pill-cancelled"
         ]);
         expect(document.querySelector('[data-testid="mobile-page-meeting"]')).not.toBeNull();
+    });
+
+    it("shows the historical pending section on the meeting page", async () => {
+        localStorage.setItem("daily-todo-mobile-layout", "paged");
+        const onOpenMeeting = vi.fn();
+        render(MobileKanban, {
+            props: props({
+                calendarVisible: true,
+                meetings: [meeting()],
+                calendarPending: [pending({ blockId: "p1", title: "昨天的会" })],
+                onOpenMeeting,
+                calendarAccountCount: 1
+            })
+        });
+
+        expect(document.querySelector('[data-testid="mobile-pending-banner"]')).toBeNull();
+        const page = document.querySelector('[data-testid="mobile-page-meeting"]');
+        const section = page?.querySelector('[data-testid="meeting-pending-history"]');
+        expect(section?.textContent).toContain("历史待补 1");
+        const row = section?.querySelector('[data-testid="meeting-pending-history-item"]');
+        expect(row?.textContent).toContain("12-10");
+        await fireEvent.click(row as Element);
+        expect(onOpenMeeting).toHaveBeenCalledWith("p1");
     });
 
     it("marks the tapped pill active and keeps the meeting page free when hidden", async () => {

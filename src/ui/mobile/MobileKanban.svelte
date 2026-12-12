@@ -7,6 +7,7 @@
     import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
     import { nowStore } from "@/stores/nowStore";
     import MeetingCard from "@/ui/MeetingCard.svelte";
+    import MeetingPendingRow from "@/ui/MeetingPendingRow.svelte";
     import MeetingSyncBar from "@/ui/MeetingSyncBar.svelte";
     import TaskCard from "@/ui/TaskCard.svelte";
     import {
@@ -253,20 +254,6 @@
                 >{t("retry")}</button>
             </div>
         {:else}
-            {#if calendarVisible && calendarPending.length > 0}
-                <button
-                    class="meeting-pending-banner-button mobile-pending-banner"
-                    type="button"
-                    data-testid="mobile-pending-banner"
-                    onclick={() => onOpenMeeting(calendarPending[0].blockId)}
-                >
-                    {tf("meetingPendingBanner", {
-                        count: calendarPending.length,
-                        title: calendarPending[0].title
-                    })}
-                </button>
-            {/if}
-
             {#if layout === "grouped"}
                 {#if calendarVisible}
                     <section class="mobile-group" data-testid="mobile-group-meeting">
@@ -285,6 +272,21 @@
                             {onFixAccounts}
                         />
                         <div class="mobile-group-body">
+                            {#if calendarPending.length > 0}
+                                <section
+                                    class="meeting-pending-history"
+                                    data-testid="meeting-pending-history"
+                                >
+                                    <div class="meeting-pending-history-heading">
+                                        {tf("meetingPendingHistory", {
+                                            count: calendarPending.length
+                                        })}
+                                    </div>
+                                    {#each calendarPending as entry (entry.blockId)}
+                                        <MeetingPendingRow {entry} onOpen={onOpenMeeting} />
+                                    {/each}
+                                </section>
+                            {/if}
                             {#each sortedMeetings as meeting (meeting.blockId)}
                                 <MeetingCard
                                     {meeting}
@@ -297,7 +299,7 @@
                                     {onOpenMeeting}
                                 />
                             {/each}
-                            {#if sortedMeetings.length === 0}
+                            {#if sortedMeetings.length === 0 && calendarPending.length === 0}
                                 <div class="mobile-group-empty">{t("meetingEmpty", "今天没有会议")}</div>
                             {/if}
                         </div>
@@ -380,17 +382,19 @@
                                     {onFixAccounts}
                                 />
                                 {#if calendarPending.length > 0}
-                                    <div class="mobile-page-section-title">
-                                        {t("meetingPending", "待补结论")}
-                                    </div>
-                                    {#each calendarPending as item (item.blockId)}
-                                        <button
-                                            class="mobile-pending-item"
-                                            type="button"
-                                            data-testid="mobile-pending-{item.blockId}"
-                                            onclick={() => onOpenMeeting(item.blockId)}
-                                        >{item.title}</button>
-                                    {/each}
+                                    <section
+                                        class="meeting-pending-history"
+                                        data-testid="meeting-pending-history"
+                                    >
+                                        <div class="meeting-pending-history-heading">
+                                            {tf("meetingPendingHistory", {
+                                                count: calendarPending.length
+                                            })}
+                                        </div>
+                                        {#each calendarPending as entry (entry.blockId)}
+                                            <MeetingPendingRow {entry} onOpen={onOpenMeeting} />
+                                        {/each}
+                                    </section>
                                 {/if}
                                 <div class="mobile-page-section-title">{t("filterToday", "今天")}</div>
                                 {#each sortedMeetings as meeting (meeting.blockId)}
@@ -560,11 +564,6 @@
         font-size: 12px;
     }
 
-    .mobile-pending-banner {
-        width: 100%;
-        margin: 4px 0 10px;
-    }
-
     .mobile-group {
         margin-bottom: 14px;
     }
@@ -600,6 +599,19 @@
     .mobile-group-empty {
         padding: 10px 2px;
         font-size: 12px;
+        color: var(--b3-theme-on-surface-light, #6b7280);
+    }
+
+    .meeting-pending-history {
+        margin-bottom: 8px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--b3-border-color, #e5e7eb);
+    }
+
+    .meeting-pending-history-heading {
+        padding: 2px 8px 4px;
+        font-size: 12px;
+        font-weight: 600;
         color: var(--b3-theme-on-surface-light, #6b7280);
     }
 
@@ -661,21 +673,6 @@
         font-size: 12px;
         font-weight: 600;
         color: var(--b3-theme-on-surface-light, #6b7280);
-    }
-
-    .mobile-pending-item {
-        display: block;
-        width: 100%;
-        min-height: 44px;
-        margin-bottom: 6px;
-        padding: 0 12px;
-        border: 1px solid var(--b3-border-color, #e5e7eb);
-        border-radius: 8px;
-        background: var(--b3-theme-background, #fff);
-        color: inherit;
-        font: inherit;
-        font-size: 13px;
-        text-align: left;
     }
 
     .mobile-fab {
