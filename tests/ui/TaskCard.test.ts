@@ -1,5 +1,5 @@
 import { fireEvent, render } from "@testing-library/svelte";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { writable } from "svelte/store";
 import { setMessages } from "@/i18n";
 import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
@@ -189,5 +189,120 @@ describe("TaskCard reminder bell", () => {
             props: { task: task({ remind: "2026-12-08 18:00" }) }
         });
         expect(queryByTestId("card-reminder-t1")).toBeNull();
+    });
+});
+
+describe("TaskCard mobile interactions", () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it("renders the completion circle only on mobile and keeps desktop cards unchanged", () => {
+        const desktop = render(TaskCard, { props: { task: task() } });
+        const desktopCard = desktop.container.querySelector(".task-card") as HTMLElement;
+        expect(desktop.container.querySelector('[data-testid="card-done-t1"]')).toBeNull();
+        expect(desktopCard.getAttribute("draggable")).toBe("true");
+
+        const mobile = render(TaskCard, { props: { task: task(), mobile: true } });
+        const mobileCard = mobile.container.querySelector(".task-card") as HTMLElement;
+        expect(
+            mobile.container.querySelector('[data-testid="card-done-t1"]')
+        ).not.toBeNull();
+        expect(mobileCard.getAttribute("draggable")).toBeNull();
+    });
+
+    it("toggles completion from the circle without opening the detail", async () => {
+        const onToggleDone = vi.fn();
+        const onOpenDetail = vi.fn();
+        const { getByTestId } = render(TaskCard, {
+            props: { task: task(), mobile: true, onToggleDone, onOpenDetail }
+        });
+
+        await fireEvent.click(getByTestId("card-done-t1"));
+        expect(onToggleDone).toHaveBeenCalledWith("t1", true);
+        expect(onOpenDetail).not.toHaveBeenCalled();
+    });
+
+    it("asks to restore the task when the circle is tapped on a done card", async () => {
+        const onToggleDone = vi.fn();
+        const { getByTestId } = render(TaskCard, {
+            props: {
+                task: task({ status: "done" }),
+                mobile: true,
+                onToggleDone
+            }
+        });
+
+        await fireEvent.click(getByTestId("card-done-t1"));
+        expect(onToggleDone).toHaveBeenCalledWith("t1", false);
+    });
+
+    it("opens the detail on a mobile tap", async () => {
+        const onOpenDetail = vi.fn();
+        const { getByTestId } = render(TaskCard, {
+            props: { task: task(), mobile: true, onOpenDetail }
+        });
+
+        await fireEvent.click(getByTestId("task-t1"));
+        expect(onOpenDetail).toHaveBeenCalledWith("t1");
+    });
+
+    it("fires the long-press callback after 500ms and suppresses the follow-up click", async () => {
+        const onLongPress = vi.fn();
+        const onOpenDetail = vi.fn();
+        const { getByTestId } = render(TaskCard, {
+            props: { task: task(), mobile: true, onLongPress, onOpenDetail }
+        });
+        const card = getByTestId("task-t1");
+
+        await fireEvent.pointerDown(card, { clientX: 10, clientY: 10 });
+        vi.advanceTimersByTime(500);
+        expect(onLongPress).toHaveBeenCalledWith("t1");
+
+        await fireEvent.click(card);
+        expect(onOpenDetail).not.toHaveBeenCalled();
+    });
+
+    it("does not long-press when the finger moves more than 10px", async () => {
+        const onLongPress = vi.fn();
+        const onOpenDetail = vi.fn();
+        const { getByTestId } = render(TaskCard, {
+            props: { task: task(), mobile: true, onLongPress, onOpenDetail }
+        });
+        const card = getByTestId("task-t1");
+
+        await fireEvent.pointerDown(card, { clientX: 10, clientY: 10 });
+        await fireEvent.pointerMove(card, { clientX: 30, clientY: 10 });
+        vi.advanceTimersByTime(500);
+        expect(onLongPress).not.toHaveBeenCalled();
+
+        await fireEvent.click(card);
+        expect(onOpenDetail).toHaveBeenCalledWith("t1");
+    });
+
+    it("cancels the press when the board scrolls", async () => {
+        const onLongPress = vi.fn();
+        const { getByTestId } = render(TaskCard, {
+            props: { task: task(), mobile: true, onLongPress }
+        });
+
+        await fireEvent.pointerDown(getByTestId("task-t1"), { clientX: 10, clientY: 10 });
+        await fireEvent.scroll(window);
+        vi.advanceTimersByTime(500);
+        expect(onLongPress).not.toHaveBeenCalled();
+    });
+
+    it("keeps desktop clicks on the delegated path", async () => {
+        const onOpenDetail = vi.fn();
+        const { getByTestId } = render(TaskCard, {
+            props: { task: task(), onOpenDetail }
+        });
+
+        await fireEvent.click(getByTestId("task-t1"));
+        expect(onOpenDetail).not.toHaveBeenCalled();
     });
 });

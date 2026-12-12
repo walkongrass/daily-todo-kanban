@@ -393,5 +393,10 @@
   "settingsCalendarDefaultDingTalkName": "My DingTalk calendar",
   "settingsCalendarFocusServer": "Enter the server address",
   "settingsCalendarFocusUsername": "Enter the username",
-  "settingsCalendarFocusPassword": "Enter the password"
+  "settingsCalendarFocusPassword": "Enter the password",
+  "mobileMarkDone": "Mark as done",
+  "mobileMarkUndone": "Mark as not done",
+  "mobileCurrentStatus": "Current",
+  "mobileEditDates": "Edit dates",
+  "mobileSaveDates": "Save dates"
 }

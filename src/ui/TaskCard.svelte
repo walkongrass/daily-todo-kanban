@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { onDestroy, onMount } from "svelte";
     import { formatPriorityLabel, t, tf } from "@/i18n";
     import { formatMmDd, isOverdueRange, todayStr } from "@/model/dates";
     import {
@@ -10,8 +11,80 @@
     import { settingsStore } from "@/model/settings";
     import type { Task } from "@/model/tasks";
     import { nowStore } from "@/stores/nowStore";
+    import { createLongPressController } from "@/ui/mobile/longPress";
 
-    let { task }: { task: Task } = $props();
+    let {
+        task,
+        mobile = false,
+        onOpenDetail,
+        onToggleDone,
+        onLongPress
+    }: {
+        task: Task;
+        /** Enables the touch affordances; desktop keeps the delegated board behavior. */
+        mobile?: boolean;
+        onOpenDetail?(taskId: string): void;
+        onToggleDone?(taskId: string, done: boolean): void;
+        onLongPress?(taskId: string): void;
+    } = $props();
+
+    let pressing = $state(false);
+
+    // The mobile card owns its tap and long-press because the desktop board's
+    // delegated click/drag handlers are not mounted on the mobile surface.
+    const longPress = createLongPressController({
+        onTrigger: () => onLongPress?.(task.id),
+        onPressChange: (value) => {
+            pressing = value;
+        }
+    });
+
+    function handlePointerDown(event: PointerEvent): void {
+        if (!(event.target instanceof Element)) {
+            return;
+        }
+        // The completion circle keeps its own tap; buttons elsewhere in the
+        // card keep their behavior too.
+        if (event.target.closest("button") !== null) {
+            return;
+        }
+        longPress.pointerDown({ clientX: event.clientX, clientY: event.clientY });
+    }
+
+    function handlePointerMove(event: PointerEvent): void {
+        longPress.pointerMove({ clientX: event.clientX, clientY: event.clientY });
+    }
+
+    function handleClick(): void {
+        if (longPress.consumeClickSuppression()) {
+            return;
+        }
+        onOpenDetail?.(task.id);
+    }
+
+    function toggleDone(event: MouseEvent): void {
+        event.stopPropagation();
+        onToggleDone?.(task.id, task.status !== "done");
+    }
+
+    // A scroll gesture is not a press: cancel it so the sheet does not open
+    // while the list moves under the finger.
+    const cancelPressOnScroll = (): void => longPress.cancel();
+
+    onMount(() => {
+        if (!mobile) {
+            return;
+        }
+        window.addEventListener("scroll", cancelPressOnScroll, true);
+    });
+
+    onDestroy(() => {
+        if (!mobile) {
+            return;
+        }
+        window.removeEventListener("scroll", cancelPressOnScroll, true);
+        longPress.cancel();
+    });
 
     // The card preview shows the description text without its standalone image
     // lines (those would surface as raw Markdown) and up to three thumbnails
@@ -48,10 +121,44 @@
 
 <div
     class="task-card priority-{task.priority}"
+    class:is-mobile={mobile}
+    class:is-pressing={pressing}
     data-testid="task-{task.id}"
-    draggable="true"
+    draggable={mobile ? undefined : "true"}
+    onclick={mobile ? handleClick : undefined}
+    onpointerdown={mobile ? handlePointerDown : undefined}
+    onpointermove={mobile ? handlePointerMove : undefined}
+    onpointerup={mobile ? () => longPress.pointerUp() : undefined}
+    onpointercancel={mobile ? () => longPress.pointerCancel() : undefined}
+    onpointerleave={mobile ? () => longPress.pointerLeave() : undefined}
+    oncontextmenu={mobile ? (event) => event.preventDefault() : undefined}
 >
     <span class="task-card-priority-bar" aria-hidden="true"></span>
+    {#if mobile}
+        <button
+            class="task-mobile-done"
+            class:is-done={task.status === "done"}
+            type="button"
+            data-testid="card-done-{task.id}"
+            aria-label={task.status === "done" ? t("mobileMarkUndone") : t("mobileMarkDone")}
+            aria-pressed={task.status === "done"}
+            onclick={toggleDone}
+        >
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
+                <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="1.6" />
+                {#if task.status === "done"}
+                    <path
+                        d="M6 10.5l2.5 2.5L14 7.5"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                    />
+                {/if}
+            </svg>
+        </button>
+    {/if}
     <div class="task-card-content">
         <div class="task-card-heading">
             <span class="task-card-priority-label">{priorityText}</span>

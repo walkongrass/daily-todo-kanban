@@ -362,6 +362,29 @@
     cursor: pointer;
 }
 
+.task-card.is-mobile {
+    align-items: stretch;
+}
+
+.task-card.is-mobile.is-pressing {
+    background: var(--b3-theme-surface, #f2f3f5);
+}
+
+.task-mobile-done {
+    display: flex;
+    flex: 0 0 44px;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    background: transparent;
+    color: var(--b3-theme-on-surface, #6b7280);
+    cursor: pointer;
+}
+
+.task-mobile-done.is-done {
+    color: var(--daily-todo-accent);
+}
+
 .task-card-priority-bar {
     flex: 0 0 4px;
     width: 4px;

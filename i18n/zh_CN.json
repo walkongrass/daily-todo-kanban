@@ -393,5 +393,10 @@
   "settingsCalendarDefaultDingTalkName": "我的钉钉日历",
   "settingsCalendarFocusServer": "请填写服务器地址",
   "settingsCalendarFocusUsername": "请填写账号",
-  "settingsCalendarFocusPassword": "请输入密码"
+  "settingsCalendarFocusPassword": "请输入密码",
+  "mobileMarkDone": "标记完成",
+  "mobileMarkUndone": "标记未完成",
+  "mobileCurrentStatus": "当前",
+  "mobileEditDates": "编辑日期",
+  "mobileSaveDates": "保存日期"
 }
