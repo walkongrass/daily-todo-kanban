@@ -519,6 +519,43 @@ describe("MobileKanban paged layout (A)", () => {
         expect(pill?.textContent).toContain("2");
     });
 
+    it("cycles grouped → paged → timeline → grouped and remembers the timeline", async () => {
+        render(MobileKanban, { props: props() });
+        const root = document.querySelector('[data-testid="mobile-kanban"]');
+        const toggle = document.querySelector('[data-testid="mobile-layout-toggle"]') as Element;
+        expect(root?.getAttribute("data-layout")).toBe("grouped");
+        await fireEvent.click(toggle);
+        expect(root?.getAttribute("data-layout")).toBe("paged");
+        await fireEvent.click(toggle);
+        expect(root?.getAttribute("data-layout")).toBe("timeline");
+        expect(document.querySelector('[data-testid="mobile-timeline"]')).not.toBeNull();
+        expect(localStorage.getItem("daily-todo-mobile-layout")).toBe("timeline");
+        await fireEvent.click(toggle);
+        expect(root?.getAttribute("data-layout")).toBe("grouped");
+        expect(localStorage.getItem("daily-todo-mobile-layout")).toBe("grouped");
+    });
+
+    it("restores the timeline layout and lists meetings before tasks", async () => {
+        localStorage.setItem("daily-todo-mobile-layout", "timeline");
+        const onOpenMeeting = vi.fn();
+        render(MobileKanban, {
+            props: props({
+                tasks: [task("t1", "todo", { start: "2026-12-11" })],
+                calendarVisible: true,
+                meetings: [meeting()],
+                onOpenMeeting
+            })
+        });
+        const timeline = document.querySelector('[data-testid="mobile-timeline"]');
+        expect(timeline).not.toBeNull();
+        const day = timeline?.querySelector('[data-testid="mobile-timeline-day-2026-12-11"]');
+        const items = [...(day?.querySelectorAll(".timeline-meeting-item, [data-testid^='task-']") ?? [])];
+        expect(items[0]?.getAttribute("data-testid")).toBe("timeline-meeting-c1");
+        expect(items[1]?.getAttribute("data-testid")).toBe("task-t1");
+        await fireEvent.click(document.querySelector('[data-testid="timeline-meeting-c1"]') as Element);
+        expect(onOpenMeeting).toHaveBeenCalledWith("c1");
+    });
+
     it("marks the tapped pill active and keeps the meeting page free when hidden", async () => {
         localStorage.setItem("daily-todo-mobile-layout", "paged");
         render(MobileKanban, { props: props({ tasks: [task("t3", "done")] }) });

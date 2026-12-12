@@ -14,9 +14,11 @@
     import TaskCard from "@/ui/TaskCard.svelte";
     import {
         loadMobileLayout,
+        nextMobileLayout,
         saveMobileLayout,
         type MobileLayout
     } from "@/ui/mobile/layoutPreference";
+    import MobileTimeline from "@/ui/mobile/MobileTimeline.svelte";
 
     let {
         tasks,
@@ -154,7 +156,7 @@
     });
 
     function toggleLayout(): void {
-        layout = layout === "grouped" ? "paged" : "grouped";
+        layout = nextMobileLayout(layout);
         saveMobileLayout(layout);
     }
 
@@ -242,7 +244,7 @@
             type="button"
             data-testid="mobile-layout-toggle"
             aria-label={t("mobileLayoutSwitch", "切换版式")}
-            aria-pressed={layout === "paged"}
+            aria-pressed={layout !== "grouped"}
             onclick={toggleLayout}
         >
             {#if layout === "grouped"}
@@ -251,10 +253,24 @@
                     <rect x="3" y="8.5" width="14" height="3.5" rx="1" fill="currentColor" opacity="0.7" />
                     <rect x="3" y="14" width="14" height="3.5" rx="1" fill="currentColor" opacity="0.4" />
                 </svg>
-            {:else}
+            {:else if layout === "paged"}
                 <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
                     <rect x="3" y="4" width="6" height="12" rx="1" fill="currentColor" />
                     <rect x="11" y="4" width="6" height="12" rx="1" fill="currentColor" opacity="0.4" />
+                </svg>
+            {:else}
+                <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+                    <path
+                        d="M6 3v14"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        stroke-linecap="round"
+                    />
+                    <circle cx="6" cy="6" r="1.8" fill="currentColor" />
+                    <circle cx="6" cy="12" r="1.8" fill="currentColor" opacity="0.7" />
+                    <rect x="10" y="4.6" width="7" height="2.8" rx="1" fill="currentColor" opacity="0.8" />
+                    <rect x="10" y="10.6" width="7" height="2.8" rx="1" fill="currentColor" opacity="0.5" />
                 </svg>
             {/if}
         </button>
@@ -471,7 +487,7 @@
                         {@render statusGroup(group)}
                     {/if}
                 {/each}
-            {:else}
+            {:else if layout === "paged"}
                 <div class="mobile-pills" data-testid="mobile-pills">
                     {#each pageKeys as key (key)}
                         <button
@@ -600,6 +616,17 @@
                         </section>
                     {/each}
                 </div>
+            {:else}
+                <MobileTimeline
+                    tasks={visibleTasks}
+                    {meetings}
+                    {calendarVisible}
+                    {onOpenDetail}
+                    {onOpenMeeting}
+                    {onToggleDone}
+                    {onLongPress}
+                    now={current}
+                />
             {/if}
         {/if}
     </div>
