@@ -11,7 +11,7 @@ import {
     applySyncToStore,
     calendarStore,
     EMPTY_CALENDAR_VIEW,
-    loadTodayMeetings,
+    loadWindowMeetings,
     meetingCardStatus,
     meetingStatusKey
 } from "@/stores/calendarStore";
@@ -62,8 +62,8 @@ function stored(overrides: Partial<StoredMeeting> = {}): StoredMeeting {
     };
 }
 
-function config(accounts: unknown[] = []) {
-    return normalizeCalendarConfig({ accounts });
+function config(accounts: unknown[] = [], overrides: Record<string, unknown> = {}) {
+    return normalizeCalendarConfig({ accounts, ...overrides });
 }
 
 function account(id: string, selected = true) {
@@ -120,16 +120,80 @@ describe("meetingStatusKey", () => {
     });
 });
 
-describe("loadTodayMeetings", () => {
-    it("returns the day's meeting blocks, or nothing without a note", async () => {
+describe("loadWindowMeetings", () => {
+    it("merges the meeting blocks of every day in the configured window", async () => {
+        mockedFind.mockImplementation(async (_notebook, date) => {
+            if (date === "2026-12-11") {
+                return "doc-11";
+            }
+            if (date === "2026-12-13") {
+                return "doc-13";
+            }
+            return null;
+        });
+        mockedList.mockImplementation(async (docId) => {
+            if (docId === "doc-11") {
+                return [
+                    stored({
+                        event: event({ calendarHref: "https://cal.example/dav/a1/" })
+                    })
+                ];
+            }
+            return [
+                stored({
+                    blockId: "c-future",
+                    docId: "doc-13",
+                    event: event({
+                        uid: "future",
+                        calendarHref: "https://cal.example/dav/a1/",
+                        date: "2026-12-13",
+                        start: "2026-12-13 09:00",
+                        end: "2026-12-13 10:00"
+                    })
+                })
+            ];
+        });
+        const meetings = await loadWindowMeetings(
+            "nb",
+            "2026-12-11",
+            config([account("a1")], { backfillDays: 2, forwardDays: 2 })
+        );
+        expect(meetings.map((meeting) => meeting.blockId)).toEqual(["c1", "c-future"]);
+        expect(mockedFind).toHaveBeenCalledTimes(5);
+        expect(mockedFind).toHaveBeenCalledWith("nb", "2026-12-09");
+        expect(mockedFind).toHaveBeenCalledWith("nb", "2026-12-13");
+    });
+
+    it("loads only today when no configuration is passed", async () => {
         mockedFind.mockResolvedValueOnce("doc-1");
         mockedList.mockResolvedValueOnce([stored()]);
-        await expect(loadTodayMeetings("nb", "2026-12-11")).resolves.toEqual([stored()]);
-        expect(mockedList).toHaveBeenCalledWith("doc-1");
-
-        mockedFind.mockResolvedValueOnce(null);
-        await expect(loadTodayMeetings("nb", "2026-12-11")).resolves.toEqual([]);
+        await expect(loadWindowMeetings("nb", "2026-12-11")).resolves.toEqual([stored()]);
+        expect(mockedFind).toHaveBeenCalledTimes(1);
+        expect(mockedFind).toHaveBeenCalledWith("nb", "2026-12-11");
     });
+
+    it("skips a day without a note without listing blocks", async () => {
+        mockedFind.mockResolvedValue(null);
+        await expect(
+            loadWindowMeetings(
+                "nb",
+                "2026-12-11",
+                config([account("a1")], { backfillDays: 0, forwardDays: 0 })
+            )
+        ).resolves.toEqual([]);
+        expect(mockedList).not.toHaveBeenCalled();
+    });
+
+    it("issues one lookup per day for a 91-day window", async () => {
+        mockedFind.mockResolvedValue(null);
+        await loadWindowMeetings(
+            "nb",
+            "2026-12-11",
+            config([account("a1")], { backfillDays: 90, forwardDays: 0 })
+        );
+        expect(mockedFind).toHaveBeenCalledTimes(91);
+    });
+
 });
 
 describe("applySyncToStore", () => {
@@ -146,13 +210,18 @@ describe("applySyncToStore", () => {
             skipped: 0,
             pending: [{ blockId: "p1", date: "2026-12-10", title: "待补会议" }]
         };
-        applySyncToStore(summary, [stored()], config([account("a1"), account("a2")]));
+        applySyncToStore(
+            summary,
+            [stored()],
+            config([account("a1"), account("a2")], { backfillDays: 7, forwardDays: 2 })
+        );
         const state = get(calendarStore);
         expect(state.visible).toBe(true);
         expect(state.meetings).toEqual([stored()]);
         expect(state.pendingCount).toBe(1);
         expect(state.failedAccountIds).toEqual(["a2"]);
         expect(state.accountCount).toBe(2);
+        expect(state.forwardDays).toBe(2);
         expect(state.lastSyncAt).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
     });
 
@@ -198,12 +267,14 @@ describe("applySyncToStore", () => {
 
 describe("configuration-driven visibility and filtering", () => {
     it("updates visibility from configuration without waiting for a sync", () => {
-        applyCalendarVisibility(config([account("a1")]));
+        applyCalendarVisibility(config([account("a1")], { forwardDays: 3 }));
         expect(get(calendarStore).visible).toBe(true);
         expect(get(calendarStore).accountCount).toBe(1);
+        expect(get(calendarStore).forwardDays).toBe(3);
         applyCalendarVisibility(config([]));
         expect(get(calendarStore).visible).toBe(false);
         expect(get(calendarStore).accountCount).toBe(0);
+        expect(get(calendarStore).forwardDays).toBe(0);
     });
 
     it("drops meetings from disabled accounts and unselected calendars", async () => {
@@ -215,7 +286,7 @@ describe("configuration-driven visibility and filtering", () => {
         });
         mockedFind.mockResolvedValueOnce("doc-1");
         mockedList.mockResolvedValueOnce([kept, meeting]);
-        const only = await loadTodayMeetings("nb", "2026-12-11", config([account("a1")]));
+        const only = await loadWindowMeetings("nb", "2026-12-11", config([account("a1")]));
         expect(only).toHaveLength(1);
         expect(only[0].event.accountId).toBe("a1");
     });

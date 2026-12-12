@@ -58,7 +58,7 @@
         applyCalendarVisibility,
         calendarStore,
         EMPTY_CALENDAR_VIEW,
-        loadTodayMeetings,
+        loadWindowMeetings,
         type CalendarViewState
     } from "@/stores/calendarStore";
     import CreateTaskDialog from "@/ui/CreateTaskDialog.svelte";
@@ -226,7 +226,7 @@
         if (!settings.dailyNoteNotebook) {
             return;
         }
-        const meetings = await loadTodayMeetings(
+        const meetings = await loadWindowMeetings(
             settings.dailyNoteNotebook,
             todayStr(),
             settings.calendar

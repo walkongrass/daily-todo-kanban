@@ -96,7 +96,7 @@ vi.mock("@/model/calendar/runtime", () => ({
 // need the store wiring, so keep that read empty.
 vi.mock("@/stores/calendarStore", async (importOriginal) => {
     const actual = await importOriginal<typeof import("@/stores/calendarStore")>();
-    return { ...actual, loadTodayMeetings: vi.fn(async () => []) };
+    return { ...actual, loadWindowMeetings: vi.fn(async () => []) };
 });
 
 import { configureAssetUpload } from "@/api";

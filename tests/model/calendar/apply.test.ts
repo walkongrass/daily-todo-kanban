@@ -191,6 +191,67 @@ describe("applyMeetings", () => {
         expect(result.skipped).toBe(1);
     });
 
+    it("skips a future day without a note when auto-create is off", async () => {
+        const { deps } = harness();
+        const future = event({
+            uid: "future",
+            date: "2026-12-13",
+            start: "2026-12-13 09:00",
+            end: "2026-12-13 10:00"
+        });
+        const result = await applyMeetings(
+            "nb",
+            new Map([["2026-12-13", [future]]]),
+            options({ autoCreateDailyNote: false, dates: ["2026-12-13"] }),
+            deps
+        );
+        expect(deps.ensureDailyNote).not.toHaveBeenCalled();
+        expect(deps.insertMeeting).not.toHaveBeenCalled();
+        expect(result.skipped).toBe(1);
+    });
+
+    it("writes a future meeting into an existing note with auto-create off", async () => {
+        const { deps, docs } = harness();
+        docs.set("2026-12-13", "doc-13");
+        const future = event({
+            uid: "future-kept",
+            date: "2026-12-13",
+            start: "2026-12-13 09:00",
+            end: "2026-12-13 10:00"
+        });
+        const result = await applyMeetings(
+            "nb",
+            new Map([["2026-12-13", [future]]]),
+            options({ autoCreateDailyNote: false, dates: ["2026-12-13"] }),
+            deps
+        );
+        expect(deps.ensureDailyNote).not.toHaveBeenCalled();
+        expect(deps.insertMeeting).toHaveBeenCalledWith("doc-13", expect.objectContaining({ uid: "future-kept" }));
+        expect(result).toMatchObject({ created: 1, skipped: 0 });
+    });
+
+    it("creates a future daily note when auto-create is on", async () => {
+        const { deps } = harness();
+        const future = event({
+            uid: "future-created",
+            date: "2026-12-13",
+            start: "2026-12-13 09:00",
+            end: "2026-12-13 10:00"
+        });
+        const result = await applyMeetings(
+            "nb",
+            new Map([["2026-12-13", [future]]]),
+            options({ dates: ["2026-12-13"] }),
+            deps
+        );
+        expect(deps.ensureDailyNote).toHaveBeenCalledWith("nb", "2026-12-13");
+        expect(deps.insertMeeting).toHaveBeenCalledWith(
+            "doc-2026-12-13",
+            expect.objectContaining({ uid: "future-created" })
+        );
+        expect(result.created).toBe(1);
+    });
+
     it("caps one day at 50 meetings", async () => {
         const { deps, docs } = harness();
         docs.set("2026-12-11", "doc-d1");

@@ -5,7 +5,31 @@ import { findDailyNote } from "@/model/dailyNote";
 import { localDateTime } from "@/model/calendar/ical";
 import { listMeetingBlocks, type StoredMeeting } from "@/model/calendar/meetings";
 import type { PendingMeeting } from "@/model/calendar/apply";
-import type { AccountSyncResult, SyncSummary } from "@/model/calendar/sync";
+import { syncWindow, type AccountSyncResult, type SyncSummary } from "@/model/calendar/sync";
+
+/** Read concurrency for kernel requests; keeps a 91-day window from flooding the kernel. */
+const LOAD_CONCURRENCY = 8;
+
+async function mapLimit<T, R>(
+    items: T[],
+    limit: number,
+    fn: (item: T) => Promise<R>
+): Promise<R[]> {
+    const results = new Array<R>(items.length);
+    let next = 0;
+    const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+        for (;;) {
+            const index = next;
+            next += 1;
+            if (index >= items.length) {
+                return;
+            }
+            results[index] = await fn(items[index]);
+        }
+    });
+    await Promise.all(workers);
+    return results;
+}
 
 export type MeetingCardStatus = "upcoming" | "ongoing" | "pending" | "recorded" | "cancelled";
 
@@ -22,10 +46,13 @@ export interface CalendarSyncStatus {
 
 export interface CalendarViewState extends CalendarSyncStatus {
     visible: boolean;
+    /** Meetings across the sync window, sorted by start. */
     meetings: StoredMeeting[];
     pending: PendingMeeting[];
     pendingCount: number;
     accountCount: number;
+    /** Configured forward days; 0 hides the future groups. */
+    forwardDays: number;
 }
 
 export const EMPTY_CALENDAR_VIEW: CalendarViewState = {
@@ -37,7 +64,8 @@ export const EMPTY_CALENDAR_VIEW: CalendarViewState = {
     failedAccountIds: [],
     lastSyncAt: "",
     accountCount: 0,
-    accountStatuses: {}
+    accountStatuses: {},
+    forwardDays: 0
 };
 
 export const calendarStore = writable<CalendarViewState>({
@@ -110,28 +138,40 @@ export function applyCalendarVisibility(config: CalendarConfig): void {
     calendarStore.update((state) => ({
         ...state,
         visible: calendarVisible(config),
-        accountCount: config.accounts.length
+        accountCount: config.accounts.length,
+        forwardDays: config.forwardDays
     }));
 }
 
 /**
- * Today's meeting blocks for the column; an absent note is an empty day.
- * With a config, meetings from disabled accounts or unselected calendars
- * are dropped (spec: disabled/removed accounts disappear from the board).
+ * Every meeting block in the sync window (`today − past … today + future`);
+ * an absent note is an empty day. Reads only existing notes and never creates
+ * one, so with `autoCreateDailyNote` off a meeting-only future day simply has
+ * no block to show. With a config, meetings from disabled accounts or
+ * unselected calendars are dropped.
  */
-export async function loadTodayMeetings(
+export async function loadWindowMeetings(
     notebook: string,
     today: string,
     config?: CalendarConfig
 ): Promise<StoredMeeting[]> {
-    const docId = await findDailyNote(notebook, today);
-    if (docId === null) {
-        return [];
-    }
-    const meetings = await listMeetingBlocks(docId);
-    return config === undefined
-        ? meetings
-        : meetings.filter((meeting) => isMeetingConfigured(meeting.event, config));
+    const dates =
+        config === undefined
+            ? [today]
+            : syncWindow(today, config.backfillDays, config.forwardDays).dates;
+    const docIds = await mapLimit(dates, LOAD_CONCURRENCY, (date) =>
+        findDailyNote(notebook, date)
+    );
+    const present = docIds.filter((docId): docId is string => docId !== null);
+    const perDoc = await mapLimit(present, LOAD_CONCURRENCY, (docId) =>
+        listMeetingBlocks(docId)
+    );
+    const meetings = perDoc.flat();
+    const filtered =
+        config === undefined
+            ? meetings
+            : meetings.filter((meeting) => isMeetingConfigured(meeting.event, config));
+    return filtered.sort((left, right) => left.event.start.localeCompare(right.event.start));
 }
 
 /** Publishes one sync result to the board. */
@@ -152,6 +192,7 @@ export function applySyncToStore(
             .map((account) => account.accountId),
         lastSyncAt: localDateTime(now).stamp,
         accountCount: config.accounts.length,
+        forwardDays: config.forwardDays,
         accountStatuses: Object.fromEntries(
             summary.perAccount.map((account) => [account.accountId, account.status])
         )

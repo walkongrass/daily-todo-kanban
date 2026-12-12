@@ -23,7 +23,7 @@ import { settingsStore } from "@/model/settings";
 import {
     applyCalendarVisibility,
     applySyncToStore,
-    loadTodayMeetings,
+    loadWindowMeetings,
     setCalendarSyncing
 } from "@/stores/calendarStore";
 
@@ -86,7 +86,7 @@ export async function runCalendarSync(reason: string): Promise<SyncSummary | nul
     try {
         const today = todayStr();
         const summary = await syncCalendar(notebook, config, today, buildSyncDeps(config));
-        const meetings = await loadTodayMeetings(notebook, today, config);
+        const meetings = await loadWindowMeetings(notebook, today, config);
         applySyncToStore(summary, meetings, config);
         return summary;
     } catch (error) {
