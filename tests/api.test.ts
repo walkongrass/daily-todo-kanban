@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
     ApiError, configureApi, appendBlock, createDocWithMd, createDailyNote,
-    getHPathByID, getNotebookConf, lsNotebooks, setTaskMarker, batchSetTaskMarker, sql,
+    getHPathByID, getNotebookConf, getBlockRootId, lsNotebooks, setTaskMarker, batchSetTaskMarker, sql,
     forwardProxy
 } from "@/api";
 
@@ -103,4 +103,22 @@ it("forwards CalDAV bodies as base64 and passes headers", async () => {
     expect(body.redirect).toBe(false);
     expect(res.status).toBe(207);
     expect(res.headers.Dav).toEqual(["1"]);
+});
+
+it("resolves a task block to its document root with an explicit field", async () => {
+    responder = (url) =>
+        url === "/api/query/sql"
+            ? { code: 0, msg: "", data: [{ root_id: "doc-9" }] }
+            : { code: 0, msg: "", data: null };
+
+    expect(await getBlockRootId("b1")).toBe("doc-9");
+    expect(calls[0].body.stmt).toContain("select root_id");
+    expect(calls[0].body.stmt).not.toContain("*");
+});
+
+it("escapes quotes in the block id and returns an empty root when unknown", async () => {
+    responder = () => ({ code: 0, msg: "", data: null });
+
+    expect(await getBlockRootId("a'b")).toBe("");
+    expect(calls[0].body.stmt).toContain("a''b");
 });

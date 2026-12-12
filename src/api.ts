@@ -151,6 +151,18 @@ export async function sql<T = any>(stmt: string): Promise<T[]> {
     return rows ?? [];
 }
 
+/**
+ * Resolves the document id of a block (read-only). The mobile app opens
+ * documents by root id via `openMobileFileById`; an unknown block yields "".
+ */
+export async function getBlockRootId(id: string): Promise<string> {
+    const escaped = id.replace(/'/g, "''");
+    const rows = await sql<{ root_id: string }>(
+        `select root_id from blocks where id = '${escaped}'`
+    );
+    return rows[0]?.root_id ?? "";
+}
+
 export async function lsNotebooks(): Promise<Notebook[]> {
     const data = await post<{ notebooks: Notebook[] }>("/api/notebook/lsNotebooks", {});
     return data.notebooks;

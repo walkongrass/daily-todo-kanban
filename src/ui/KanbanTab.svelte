@@ -1,9 +1,9 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { get } from "svelte/store";
-    import { confirm, openTab, showMessage } from "siyuan";
+    import { confirm, openMobileFileById, openTab, showMessage } from "siyuan";
     import type { App } from "siyuan";
-    import { setTaskMarker } from "@/api";
+    import { getBlockRootId, setTaskMarker } from "@/api";
     import { t, tf } from "@/i18n";
     import {
         addActionItem,
@@ -65,6 +65,8 @@
         type CalendarViewState
     } from "@/stores/calendarStore";
     import CreateTaskDialog from "@/ui/CreateTaskDialog.svelte";
+    import MobileKanban from "@/ui/mobile/MobileKanban.svelte";
+    import MobileMoveSheet from "@/ui/MobileMoveSheet.svelte";
     import ExportDialog from "@/ui/ExportDialog.svelte";
     import MeetingDetail from "@/ui/MeetingDetail.svelte";
     import KanbanBoard from "@/ui/KanbanBoard.svelte";
@@ -80,7 +82,18 @@
         cancelled: "columnCancelled"
     };
 
-    let { app, onOpenSettings }: { app: App; onOpenSettings: () => void } = $props();
+    let {
+        app,
+        onOpenSettings,
+        mobile = false,
+        onClose = () => undefined
+    }: {
+        app: App;
+        onOpenSettings: () => void;
+        /** Mobile frontend: render the full-screen mobile board instead of the desktop tab. */
+        mobile?: boolean;
+        onClose?(): void;
+    } = $props();
 
     let settings = $state(get(settingsStore));
     let board = $state(get(taskState));
@@ -106,6 +119,7 @@
         pending: []
     });
     let meetingDetail = $state<StoredMeeting | null>(null);
+    let moveSheetTaskId = $state<string | null>(null);
     let meetingConclusion = $state("");
     let meetingSource = $state("");
     let taskMeetingLink = $state<{ title: string; date: string } | null>(null);
@@ -140,6 +154,12 @@
         selectedTaskId === null
             ? null
             : board.tasks.find((task) => task.id === selectedTaskId) ?? null
+    );
+
+    const moveSheetTask = $derived(
+        moveSheetTaskId === null
+            ? null
+            : board.tasks.find((task) => task.id === moveSheetTaskId) ?? null
     );
 
     onMount(() => {
@@ -272,6 +292,14 @@
 
     function handleOpenMeetingSource(): void {
         if (meetingDetail === null) {
+            return;
+        }
+        if (mobile) {
+            try {
+                openMobileFileById(app, meetingDetail.docId, ["cb-get-focus"]);
+            } catch (err) {
+                showMessage(`${t("openSourceFailed")}: ${String(err)}`, 5000, "error");
+            }
             return;
         }
         void openTab({
@@ -852,8 +880,16 @@
 
     async function handleChangeDates(start: string, end: string): Promise<void> {
         const task = selectedTask;
+        if (!task) {
+            return;
+        }
+        await changeTaskDates(task, start, end);
+    }
+
+    /** Date editing shared by the detail drawer and the mobile move sheet. */
+    async function changeTaskDates(task: Task, start: string, end: string): Promise<void> {
         const notebook = settings.dailyNoteNotebook;
-        if (!task || !notebook) {
+        if (!notebook) {
             return;
         }
         if (!isDateStr(start)) {
@@ -879,6 +915,32 @@
         } catch (err) {
             showMessage(`${t("updateDatesFailed")}: ${String(err)}`, 5000, "error");
         }
+    }
+
+    function handleLongPressTask(taskId: string): void {
+        moveSheetTaskId = taskId;
+    }
+
+    function handleSheetSelectStatus(taskId: string, status: TaskStatus): void {
+        moveSheetTaskId = null;
+        void handleStatusChange(taskId, status);
+    }
+
+    async function handleSheetChangeDates(
+        taskId: string,
+        start: string,
+        end: string
+    ): Promise<void> {
+        const task = board.tasks.find((item) => item.id === taskId) ?? null;
+        moveSheetTaskId = null;
+        if (task === null) {
+            return;
+        }
+        await changeTaskDates(task, start, end);
+    }
+
+    function handleToggleDone(taskId: string, done: boolean): void {
+        void handleStatusChange(taskId, done ? "done" : "todo");
     }
 
     /** Persists the one-shot reminder stamp (`""` clears it). */
@@ -1058,9 +1120,37 @@
         if (!task) {
             return;
         }
+        if (mobile) {
+            openSourceMobile(task.id);
+            return;
+        }
         void openTab({ app, doc: { id: task.id, action: ["cb-get-focus"] } }).catch((err) => {
             showMessage(`${t("openSourceFailed")}: ${String(err)}`, 5000, "error");
         });
+    }
+
+    /**
+     * The mobile app has no custom tabs and replaces `openTab` with a no-op.
+     * Documents are opened by root id; the task block id is resolved first,
+     * falling back to the block id when the query returns nothing.
+     */
+    function openSourceMobile(taskId: string): void {
+        void (async () => {
+            let rootId = taskId;
+            try {
+                const resolved = await getBlockRootId(taskId);
+                if (resolved !== "") {
+                    rootId = resolved;
+                }
+            } catch {
+                // Fall back to the block id: the app opens its document.
+            }
+            try {
+                openMobileFileById(app, rootId, ["cb-get-focus"]);
+            } catch (err) {
+                showMessage(`${t("openSourceFailed")}: ${String(err)}`, 5000, "error");
+            }
+        })();
     }
 
     function handleOpenSource(): void {
@@ -1112,37 +1202,66 @@
     }
 </script>
 
-<KanbanBoard
-    tasks={board.tasks}
-    {filter}
-    loading={board.loading}
-    error={settings.dailyNoteNotebook ? board.error : ""}
-    notebookConfigured={!!settings.dailyNoteNotebook}
-    onFilterChange={handleFilterChange}
-    onCreate={handleCreate}
-    onOpenDetail={handleOpenDetail}
-    onCloseDetail={closeDetail}
-    onCloseMeeting={closeMeeting}
-    onOpenSource={openSource}
-    onStatusChange={handleStatusChange}
-    onUndoStatusChange={(taskId, status, start, end, progress) =>
-        void handleUndoStatusChange(taskId, status, start, end, progress)}
-    onRefresh={handleRefresh}
-    onExport={handleExportOpen}
-    onOpenSettings={onOpenSettings}
-    meetings={calendarState.meetings}
-    calendarVisible={calendarState.visible}
-    calendarPending={calendarState.pending}
-    calendarSyncing={calendarState.syncing}
-    calendarFailedAccountIds={calendarState.failedAccountIds}
-    calendarAccountCount={calendarState.accountCount}
-    calendarLastSyncAt={calendarState.lastSyncAt}
-    calendarAccountNames={calendarAccountNames}
-    calendarCalendarNames={calendarCalendarNames}
-    onOpenMeeting={(blockId) => void openMeeting(blockId)}
-    onSyncNow={handleCalendarSyncNow}
-    onFixAccounts={onOpenSettings}
-/>
+{#if mobile}
+    <MobileKanban
+        tasks={board.tasks}
+        {filter}
+        loading={board.loading}
+        error={settings.dailyNoteNotebook ? board.error : ""}
+        notebookConfigured={!!settings.dailyNoteNotebook}
+        calendarVisible={calendarState.visible}
+        meetings={calendarState.meetings}
+        calendarPending={calendarState.pending}
+        calendarSyncing={calendarState.syncing}
+        calendarFailedAccountIds={calendarState.failedAccountIds}
+        calendarAccountCount={calendarState.accountCount}
+        calendarLastSyncAt={calendarState.lastSyncAt}
+        calendarAccountNames={calendarAccountNames}
+        calendarCalendarNames={calendarCalendarNames}
+        onClose={onClose}
+        onOpenSettings={onOpenSettings}
+        onOpenDetail={handleOpenDetail}
+        onOpenMeeting={(blockId) => void openMeeting(blockId)}
+        onCreate={handleCreate}
+        onToggleDone={handleToggleDone}
+        onLongPress={handleLongPressTask}
+        onSyncNow={handleCalendarSyncNow}
+        onFixAccounts={onOpenSettings}
+        onRefresh={handleRefresh}
+    />
+{:else}
+    <KanbanBoard
+        tasks={board.tasks}
+        {filter}
+        loading={board.loading}
+        error={settings.dailyNoteNotebook ? board.error : ""}
+        notebookConfigured={!!settings.dailyNoteNotebook}
+        onFilterChange={handleFilterChange}
+        onCreate={handleCreate}
+        onOpenDetail={handleOpenDetail}
+        onCloseDetail={closeDetail}
+        onCloseMeeting={closeMeeting}
+        onOpenSource={openSource}
+        onStatusChange={handleStatusChange}
+        onUndoStatusChange={(taskId, status, start, end, progress) =>
+            void handleUndoStatusChange(taskId, status, start, end, progress)}
+        onRefresh={handleRefresh}
+        onExport={handleExportOpen}
+        onOpenSettings={onOpenSettings}
+        meetings={calendarState.meetings}
+        calendarVisible={calendarState.visible}
+        calendarPending={calendarState.pending}
+        calendarSyncing={calendarState.syncing}
+        calendarFailedAccountIds={calendarState.failedAccountIds}
+        calendarAccountCount={calendarState.accountCount}
+        calendarLastSyncAt={calendarState.lastSyncAt}
+        calendarAccountNames={calendarAccountNames}
+        calendarCalendarNames={calendarCalendarNames}
+        onOpenMeeting={(blockId) => void openMeeting(blockId)}
+        onSyncNow={handleCalendarSyncNow}
+        onFixAccounts={onOpenSettings}
+    />
+{/if}
 
 <MeetingDetail
     open={meetingDetail !== null}
@@ -1207,3 +1326,16 @@
     onPlan={handleExportPlan}
     onCancel={closeExportDialog}
 />
+
+{#if mobile}
+    <MobileMoveSheet
+        open={moveSheetTask !== null}
+        task={moveSheetTask}
+        onSelectStatus={handleSheetSelectStatus}
+        onChangeDates={(taskId, start, end) =>
+            void handleSheetChangeDates(taskId, start, end)}
+        onCancel={() => {
+            moveSheetTaskId = null;
+        }}
+    />
+{/if}

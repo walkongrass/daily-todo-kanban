@@ -5,16 +5,24 @@ import { tick } from "svelte";
 import { todayStr } from "@/model/dates";
 import type { LogEntry } from "@/model/logs";
 import type { Task } from "@/model/tasks";
-import { confirm, openTab, showMessage } from "siyuan";
+import { confirm, openMobileFileById, openTab, showMessage } from "siyuan";
 import type { App } from "siyuan";
+import { getBlockRootId } from "@/api";
 
 // The kernel-facing modules are mocked; the container wiring (store updates,
 // id handoff and log reloading) is what this test verifies.
 vi.mock("siyuan", () => ({
     showMessage: vi.fn(),
     confirm: vi.fn(),
-    openTab: vi.fn()
+    openTab: vi.fn(),
+    openMobileFileById: vi.fn(),
+    getFrontend: () => "desktop"
 }));
+
+vi.mock("@/api", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@/api")>();
+    return { ...actual, getBlockRootId: vi.fn() };
+});
 
 vi.mock("@/model/tasks", async (importOriginal) => {
     const actual = await importOriginal<typeof import("@/model/tasks")>();
@@ -1280,5 +1288,84 @@ describe("meeting detail and task detail exclusivity", () => {
         await fireEvent.click(getByTestId("timeline-task-t1"));
         await waitFor(() => expect(getByTestId("detail-description-input")).toBeTruthy());
         expect(queryByTestId("meeting-detail")).toBeNull();
+    });
+});
+
+function renderMobileTab(onClose = vi.fn()) {
+    return render(KanbanTab, {
+        props: { app: APP, onOpenSettings: vi.fn(), mobile: true, onClose }
+    });
+}
+
+describe("KanbanTab mobile", () => {
+    it("renders the mobile board instead of the desktop board", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+        const { getByTestId, queryByTestId, container } = renderMobileTab();
+
+        await waitFor(() => expect(getByTestId("mobile-kanban")).toBeTruthy());
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        expect(container.querySelector(".kanban-topbar")).toBeNull();
+        expect(queryByTestId("column-todo")).toBeNull();
+        expect(queryByTestId("mobile-fab")).not.toBeNull();
+    });
+
+    it("closes the mobile board from the header", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([]);
+        const onClose = vi.fn();
+        const { getByTestId } = renderMobileTab(onClose);
+
+        await waitFor(() => expect(getByTestId("mobile-back")).toBeTruthy());
+        await fireEvent.click(getByTestId("mobile-back"));
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("opens the task detail from a mobile card tap", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+        const { getByTestId } = renderMobileTab();
+
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-description-input")).toBeTruthy());
+    });
+
+    it("moves a task through the long-press sheet", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+        const { getByTestId, queryByTestId } = renderMobileTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+
+        vi.useFakeTimers();
+        await fireEvent.pointerDown(getByTestId("task-t1"), { clientX: 5, clientY: 5 });
+        vi.advanceTimersByTime(500);
+        vi.useRealTimers();
+
+        await waitFor(() => expect(getByTestId("mobile-move-sheet")).toBeTruthy());
+        await fireEvent.click(getByTestId("move-status-done"));
+        await waitFor(() => expect(setTaskStatus).toHaveBeenCalled());
+        expect(vi.mocked(setTaskStatus).mock.calls[0][1]).toBe("done");
+        await waitFor(() => expect(queryByTestId("mobile-move-sheet")).toBeNull());
+    });
+
+    it("completes a task from the mobile completion circle", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+        const { getByTestId } = renderMobileTab();
+
+        await waitFor(() => expect(getByTestId("card-done-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("card-done-t1"));
+        await waitFor(() => expect(setTaskStatus).toHaveBeenCalled());
+        expect(vi.mocked(setTaskStatus).mock.calls[0][1]).toBe("done");
+    });
+
+    it("opens the source note through openMobileFileById on mobile", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+        vi.mocked(getBlockRootId).mockResolvedValue("doc-9");
+        const { getByTestId } = renderMobileTab();
+
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("open-source-button")).toBeTruthy());
+        await fireEvent.click(getByTestId("open-source-button"));
+        await waitFor(() => expect(openMobileFileById).toHaveBeenCalled());
+        expect(vi.mocked(openMobileFileById).mock.calls[0][1]).toBe("doc-9");
+        expect(openTab).not.toHaveBeenCalled();
     });
 });

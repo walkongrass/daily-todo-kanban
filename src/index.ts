@@ -5,6 +5,7 @@ import {
     Plugin,
     Setting,
     fetchSyncPost,
+    openMobileFileById,
     openTab,
     showMessage,
     type Custom,
@@ -15,12 +16,14 @@ import "./index.scss";
 import {
     configureApi,
     configureAssetUpload,
+    getBlockRootId,
     lsNotebooks,
     parseAssetUploadResponse,
     sql
 } from "@/api";
 import type { Notebook } from "@/api";
 import { formatPriorityLabel, setMessages, t, tf } from "@/i18n";
+import { isMobileFrontend } from "@/platform";
 import { CalDavError, listCalendars } from "@/model/calendar/caldav";
 import {
     calendarVisible,
@@ -152,6 +155,9 @@ export default class DailyTodoPlugin extends Plugin {
     /** Minute tick that fires due reminders while the plugin runs. */
     private reminderTimer: ReturnType<typeof setInterval> | null = null;
     private calendarRuntimeStop: (() => void) | null = null;
+    /** Full-screen mobile board; one instance at a time (spec §4.2). */
+    private mobileKanbanDialog: Dialog | null = null;
+    private mobileKanbanComponent: Record<string, any> | null = null;
     private unloaded = false;
 
     private readonly onProtyle = (event: CustomEvent<{ protyle: IProtyle }>): void => {
@@ -235,6 +241,8 @@ export default class DailyTodoPlugin extends Plugin {
 
     onunload(): void {
         this.unloaded = true;
+        this.mobileKanbanDialog?.destroy();
+        this.mobileKanbanDialog = null;
         if (this.reminderTimer !== null) {
             clearInterval(this.reminderTimer);
             this.reminderTimer = null;
@@ -300,6 +308,10 @@ export default class DailyTodoPlugin extends Plugin {
     }
 
     private openKanban(): void {
+        if (isMobileFrontend()) {
+            this.openKanbanMobile();
+            return;
+        }
         void openTab({
             app: this.app,
             custom: {
@@ -309,6 +321,52 @@ export default class DailyTodoPlugin extends Plugin {
             }
         }).catch((error) => {
             console.error("[daily-todo] failed to open kanban tab", error);
+        });
+    }
+
+    /**
+     * The mobile app has no tabs and its `openTab` is a no-op, so the board is
+     * mounted in a full-screen Dialog instead. The Dialog omits `title` (its
+     * default header stays hidden) and the kanban header owns the close action.
+     */
+    private openKanbanMobile(): void {
+        if (this.mobileKanbanDialog !== null) {
+            const surface = this.mobileKanbanDialog.element.firstElementChild;
+            if (surface instanceof HTMLElement && typeof window !== "undefined" && window.siyuan) {
+                surface.style.zIndex = String(++window.siyuan.zIndex);
+            }
+            return;
+        }
+        const dialog = new Dialog({
+            content: "",
+            width: "100vw",
+            height: "100dvh",
+            hideCloseIcon: true,
+            destroyCallback: () => {
+                this.mobileKanbanDialog = null;
+                if (this.mobileKanbanComponent !== null) {
+                    void unmount(this.mobileKanbanComponent);
+                    this.mobileKanbanComponent = null;
+                }
+            }
+        });
+        dialog.element
+            .querySelector(".b3-dialog__container")
+            ?.classList.add("mobile-kanban-dialog");
+        const body = dialog.element.querySelector<HTMLElement>(".b3-dialog__body");
+        if (body === null) {
+            dialog.destroy();
+            return;
+        }
+        this.mobileKanbanDialog = dialog;
+        this.mobileKanbanComponent = mount(KanbanTab, {
+            target: body,
+            props: {
+                app: this.app,
+                onOpenSettings: () => this.openSetting(),
+                mobile: true,
+                onClose: () => dialog.destroy()
+            }
         });
     }
 
@@ -518,11 +576,33 @@ export default class DailyTodoPlugin extends Plugin {
     }
 
     private async openTaskBlock(taskId: string): Promise<void> {
+        if (isMobileFrontend()) {
+            await this.openMobileBlock(taskId);
+            return;
+        }
         try {
             await openTab({
                 app: this.app,
                 doc: { id: taskId, action: ["cb-get-focus"] }
             });
+        } catch (error) {
+            showMessage(`${t("openSourceFailed")}: ${String(error)}`, 5000, "error");
+        }
+    }
+
+    /** Opens a block's document through the mobile-app API, resolving the root id first. */
+    private async openMobileBlock(blockId: string): Promise<void> {
+        let rootId = blockId;
+        try {
+            const resolved = await getBlockRootId(blockId);
+            if (resolved !== "") {
+                rootId = resolved;
+            }
+        } catch {
+            // Fall back to the block id: the app opens its document.
+        }
+        try {
+            openMobileFileById(this.app, rootId, ["cb-get-focus"]);
         } catch (error) {
             showMessage(`${t("openSourceFailed")}: ${String(error)}`, 5000, "error");
         }
@@ -557,6 +637,10 @@ export default class DailyTodoPlugin extends Plugin {
             }
 
             const monthDocId = await updateMonthNote(settings.dailyNoteNotebook, month);
+            if (isMobileFrontend()) {
+                openMobileFileById(this.app, monthDocId, ["cb-get-focus"]);
+                return;
+            }
             await openTab({
                 app: this.app,
                 doc: { id: monthDocId, action: ["cb-get-focus"] }

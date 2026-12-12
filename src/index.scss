@@ -1120,3 +1120,23 @@
     color: var(--b3-theme-on-surface-light, #6b7280);
     font-size: 11.5px;
 }
+
+/* Mobile board: a full-screen SiYuan dialog without its default chrome. */
+.mobile-kanban-dialog {
+    padding: 0;
+    border-radius: 0;
+    max-width: 100vw;
+    height: 100vh;
+}
+
+@supports (height: 100dvh) {
+    .mobile-kanban-dialog {
+        height: 100dvh !important;
+    }
+}
+
+.mobile-kanban-dialog .b3-dialog__body {
+    height: 100%;
+    padding: 0;
+    overflow: hidden;
+}
