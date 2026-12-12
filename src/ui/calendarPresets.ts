@@ -107,6 +107,7 @@ export function calendarConfigChanged(draft: CalendarConfig, saved: CalendarConf
         draft.autoSyncOnOpen !== saved.autoSyncOnOpen ||
         draft.syncInterval !== saved.syncInterval ||
         draft.backfillDays !== saved.backfillDays ||
+        draft.forwardDays !== saved.forwardDays ||
         draft.includeAllDay !== saved.includeAllDay ||
         draft.autoCreateDailyNote !== saved.autoCreateDailyNote
     ) {

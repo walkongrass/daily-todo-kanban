@@ -67,16 +67,44 @@ describe("normalizeCalendarConfig", () => {
             autoCreateDailyNote: false
         });
         expect(config.syncInterval).toBe("30min");
-        expect(config.backfillDays).toBe(7);
+        expect(config.backfillDays).toBe(10);
         expect(config.autoSyncOnOpen).toBe(true);
         expect(config.includeAllDay).toBe(true);
         expect(config.autoCreateDailyNote).toBe(false);
         expect(config.accounts[0].calendars).toHaveLength(1);
     });
 
-    it("accepts the documented backfill values", () => {
+    it("accepts the old 14/30 backfill choices as the past window", () => {
         expect(normalizeCalendarConfig({ backfillDays: 14 }).backfillDays).toBe(14);
         expect(normalizeCalendarConfig({ backfillDays: 30 }).backfillDays).toBe(30);
+        expect(normalizeCalendarConfig({ backfillDays: 30 }).forwardDays).toBe(0);
+    });
+
+    it("keeps any integer past window from 0 to 90", () => {
+        expect(normalizeCalendarConfig({ backfillDays: 0 }).backfillDays).toBe(0);
+        expect(normalizeCalendarConfig({ backfillDays: 10 }).backfillDays).toBe(10);
+        expect(normalizeCalendarConfig({ backfillDays: 90 }).backfillDays).toBe(90);
+    });
+
+    it("clamps out-of-range and non-integer past values", () => {
+        expect(normalizeCalendarConfig({ backfillDays: -3 }).backfillDays).toBe(0);
+        expect(normalizeCalendarConfig({ backfillDays: 120 }).backfillDays).toBe(90);
+        expect(normalizeCalendarConfig({ backfillDays: 7.9 }).backfillDays).toBe(7);
+    });
+
+    it("defaults an invalid past window to 7", () => {
+        expect(normalizeCalendarConfig({}).backfillDays).toBe(7);
+        expect(normalizeCalendarConfig({ backfillDays: "14" }).backfillDays).toBe(7);
+        expect(normalizeCalendarConfig({ backfillDays: Number.NaN }).backfillDays).toBe(7);
+    });
+
+    it("defaults the future window to 0 and clamps it", () => {
+        expect(normalizeCalendarConfig({}).forwardDays).toBe(0);
+        expect(normalizeCalendarConfig({ forwardDays: 5 }).forwardDays).toBe(5);
+        expect(normalizeCalendarConfig({ forwardDays: -1 }).forwardDays).toBe(0);
+        expect(normalizeCalendarConfig({ forwardDays: 120 }).forwardDays).toBe(90);
+        expect(normalizeCalendarConfig({ forwardDays: 2.5 }).forwardDays).toBe(2);
+        expect(normalizeCalendarConfig({ forwardDays: "3" }).forwardDays).toBe(0);
     });
 });
 

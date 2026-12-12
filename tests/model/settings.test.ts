@@ -37,6 +37,7 @@ const EXPECTED_DEFAULTS: Settings = {
         autoSyncOnOpen: true,
         syncInterval: "30min",
         backfillDays: 7,
+        forwardDays: 0,
         includeAllDay: false,
         autoCreateDailyNote: true
     }
@@ -154,6 +155,7 @@ describe("normalizeSettings", () => {
                 autoSyncOnOpen: true,
                 syncInterval: "30min",
                 backfillDays: 7,
+                forwardDays: 0,
                 includeAllDay: false,
                 autoCreateDailyNote: true
             }

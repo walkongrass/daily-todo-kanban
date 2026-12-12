@@ -8,19 +8,33 @@ export interface CalendarConfig {
     accounts: CalendarAccount[];
     autoSyncOnOpen: boolean;
     syncInterval: SyncInterval;
-    backfillDays: 7 | 14 | 30;
+    /** Past days to sync; 0 means today only. Clamped to 0–90. */
+    backfillDays: number;
+    /** Future days to sync; 0 means no future daily notes. Clamped to 0–90. */
+    forwardDays: number;
     includeAllDay: boolean;
     autoCreateDailyNote: boolean;
 }
+
+export const MAX_SYNC_DAYS = 90;
 
 export const DEFAULT_CALENDAR_CONFIG: CalendarConfig = {
     accounts: [],
     autoSyncOnOpen: true,
     syncInterval: "30min",
     backfillDays: 7,
+    forwardDays: 0,
     includeAllDay: false,
     autoCreateDailyNote: true
 };
+
+/** Integer day count clamped to 0–90; invalid input falls back. */
+function normalizeDays(value: unknown, fallback: number): number {
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+        return fallback;
+    }
+    return Math.min(MAX_SYNC_DAYS, Math.max(0, Math.trunc(value)));
+}
 
 /** Local-only stable account id; never derived from the server. */
 export function newAccountId(now: Date = new Date()): string {
@@ -98,8 +112,6 @@ export function normalizeCalendarConfig(raw: unknown): CalendarConfig {
         source.syncInterval === "open" || source.syncInterval === "manual"
             ? source.syncInterval
             : "30min";
-    const backfillDays =
-        source.backfillDays === 14 || source.backfillDays === 30 ? source.backfillDays : 7;
     return {
         accounts,
         autoSyncOnOpen:
@@ -107,7 +119,14 @@ export function normalizeCalendarConfig(raw: unknown): CalendarConfig {
                 ? source.autoSyncOnOpen
                 : DEFAULT_CALENDAR_CONFIG.autoSyncOnOpen,
         syncInterval,
-        backfillDays,
+        backfillDays: normalizeDays(
+            source.backfillDays,
+            DEFAULT_CALENDAR_CONFIG.backfillDays
+        ),
+        forwardDays: normalizeDays(
+            source.forwardDays,
+            DEFAULT_CALENDAR_CONFIG.forwardDays
+        ),
         includeAllDay: source.includeAllDay === true,
         autoCreateDailyNote:
             typeof source.autoCreateDailyNote === "boolean"

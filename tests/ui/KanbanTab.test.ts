@@ -300,6 +300,7 @@ function arrangeCalendar(meetings: StoredMeeting[]): void {
             autoSyncOnOpen: false,
             syncInterval: "30min",
             backfillDays: 7,
+            forwardDays: 0,
             includeAllDay: false,
             autoCreateDailyNote: true
         }

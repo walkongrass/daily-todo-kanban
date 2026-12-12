@@ -172,6 +172,7 @@ describe("calendarConfigChanged", () => {
             { autoSyncOnOpen: !DEFAULT_CALENDAR_CONFIG.autoSyncOnOpen },
             { syncInterval: "manual" },
             { backfillDays: 14 },
+            { forwardDays: 1 },
             { includeAllDay: !DEFAULT_CALENDAR_CONFIG.includeAllDay },
             { autoCreateDailyNote: !DEFAULT_CALENDAR_CONFIG.autoCreateDailyNote }
         ];
