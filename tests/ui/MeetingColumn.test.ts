@@ -24,7 +24,8 @@ setMessages(
         meetingFixAccounts: "去修复",
         meetingSyncNow: "立即同步",
         meetingSyncing: "同步中…",
-        meetingPendingEntry: "待补结论 {count}",
+        meetingPendingEntry: "今日待补 {count}",
+        meetingPendingHistory: "历史待补 {count}",
         meetingRescheduled: "已改期",
         meetingRecurring: "循环",
         meetingAttendeesCount: "{count} 人",
@@ -73,7 +74,7 @@ function props(overrides: Record<string, unknown> = {}) {
     return {
         visible: true,
         meetings: [stored()],
-        pendingCount: 0,
+        pending: [],
         syncing: false,
         failedAccountIds: [],
         accountCount: 1,
@@ -202,9 +203,51 @@ describe("MeetingColumn", () => {
         const { getByTestId } = render(MeetingColumn, {
             props: props({ meetings: [late, early], onOpenMeeting })
         });
-        expect(getByTestId("meeting-pending-entry").textContent).toContain("待补结论 2");
+        expect(getByTestId("meeting-pending-entry").textContent).toContain("今日待补 2");
         fireEvent.click(getByTestId("meeting-pending-entry"));
         expect(onOpenMeeting).toHaveBeenCalledWith("early");
+    });
+
+    it("lists historical pending meetings above today's cards and opens one", async () => {
+        const onOpenMeeting = vi.fn();
+        const { getByTestId, getAllByTestId } = render(MeetingColumn, {
+            props: props({
+                pending: [
+                    { blockId: "h1", date: "2026-12-08", title: "客户会" },
+                    { blockId: "h2", date: "2026-12-10", title: "评审" }
+                ],
+                onOpenMeeting
+            })
+        });
+        expect(getByTestId("meeting-pending-history").textContent).toContain("历史待补 2");
+        const rows = getAllByTestId("meeting-pending-history-item");
+        expect(rows).toHaveLength(2);
+        expect(rows[0].textContent).toContain("12-08");
+        expect(rows[0].textContent).toContain("客户会");
+        const card = getByTestId("meeting-card-c1");
+        expect(
+            rows[0].compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+        await fireEvent.click(rows[1]);
+        expect(onOpenMeeting).toHaveBeenCalledWith("h2");
+    });
+
+    it("hides the historical section when nothing is pending", () => {
+        const { queryByTestId } = render(MeetingColumn, {
+            props: props({ pending: [] })
+        });
+        expect(queryByTestId("meeting-pending-history")).toBeNull();
+    });
+
+    it("keeps today's list without the empty state when only history is pending", () => {
+        const { queryByTestId, getByTestId } = render(MeetingColumn, {
+            props: props({
+                meetings: [],
+                pending: [{ blockId: "h1", date: "2026-12-10", title: "评审" }]
+            })
+        });
+        expect(queryByTestId("meeting-empty")).toBeNull();
+        expect(getByTestId("meeting-pending-history")).toBeTruthy();
     });
 
     it("marks the bar as syncing and disables the manual button", () => {

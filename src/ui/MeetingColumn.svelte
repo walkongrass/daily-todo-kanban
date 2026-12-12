@@ -1,15 +1,17 @@
 <script lang="ts">
     import { t, tf } from "@/i18n";
+    import type { PendingMeeting } from "@/model/calendar/apply";
     import type { StoredMeeting } from "@/model/calendar/meetings";
     import { meetingCardStatus } from "@/stores/calendarStore";
     import { nowStore } from "@/stores/nowStore";
     import MeetingCard from "@/ui/MeetingCard.svelte";
+    import MeetingPendingRow from "@/ui/MeetingPendingRow.svelte";
     import MeetingSyncBar from "@/ui/MeetingSyncBar.svelte";
 
     let {
         visible,
         meetings,
-        pendingCount,
+        pending,
         syncing,
         failedAccountIds,
         accountCount,
@@ -24,7 +26,7 @@
     }: {
         visible: boolean;
         meetings: StoredMeeting[];
-        pendingCount: number;
+        pending: PendingMeeting[];
         syncing: boolean;
         failedAccountIds: string[];
         accountCount: number;
@@ -93,6 +95,16 @@
         />
 
         <div class="kanban-column-body meeting-column-body">
+            {#if pending.length > 0}
+                <section class="meeting-pending-history" data-testid="meeting-pending-history">
+                    <div class="meeting-pending-history-heading">
+                        {tf("meetingPendingHistory", { count: pending.length })}
+                    </div>
+                    {#each pending as entry (entry.blockId)}
+                        <MeetingPendingRow {entry} onOpen={onOpenMeeting} />
+                    {/each}
+                </section>
+            {/if}
             {#each visibleMeetings as meeting (meeting.blockId)}
                 <MeetingCard
                     {meeting}
@@ -103,7 +115,7 @@
                     {onOpenMeeting}
                 />
             {/each}
-            {#if visibleMeetings.length === 0}
+            {#if visibleMeetings.length === 0 && pending.length === 0}
                 <div class="kanban-column-empty" data-testid="meeting-empty">
                     {t("meetingEmpty", "今天没有会议")}
                 </div>
@@ -135,5 +147,18 @@
         cursor: pointer;
         padding: 0;
         font-size: 0.78rem;
+    }
+
+    .meeting-pending-history {
+        margin-bottom: 8px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--b3-border-color, #e5e7eb);
+    }
+
+    .meeting-pending-history-heading {
+        padding: 2px 8px 4px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--b3-theme-on-surface-light, #6b7280);
     }
 </style>
