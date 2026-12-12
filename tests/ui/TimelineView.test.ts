@@ -31,6 +31,9 @@ setMessages(
         monthCurrent: "本月",
         timelineCloseDay: "关闭任务展开层",
         timelineOpenDay: "展开 {date} 的 {count} 项任务",
+        meetingPending: "待补结论",
+        meetingAllDay: "全天",
+        meetingUntitled: "（无标题会议）",
         reminderDueIcon: "提醒时间到了"
     },
     "zh_CN"
@@ -58,6 +61,39 @@ function task(id: string, start: string, overrides: Partial<Task> = {}): Task {
         marker: " ",
         progress: 0,
         description: "",
+        ...overrides
+    };
+}
+
+function meetingEvent(overrides: Partial<import("@/model/calendar/types").MeetingEvent> = {}) {
+    return {
+        accountId: "a1",
+        calendarHref: "https://cal.example/dav/c1/",
+        uid: "uid-1",
+        recurrenceId: "",
+        href: "https://cal.example/dav/c1/e1.ics",
+        date: "2026-12-07",
+        start: "2026-12-07 13:30",
+        end: "2026-12-07 15:30",
+        allDay: false,
+        title: "周会",
+        location: "Room 1",
+        attendees: [],
+        status: "confirmed" as const,
+        rrule: "",
+        ...overrides
+    };
+}
+
+function meeting(overrides: Partial<import("@/model/calendar/meetings").StoredMeeting> = {}) {
+    return {
+        blockId: "m1",
+        docId: "doc-1",
+        titleBlockId: null,
+        event: meetingEvent(),
+        hasConclusion: false,
+        reschedulePending: false,
+        actionItems: [],
         ...overrides
     };
 }
@@ -308,5 +344,120 @@ describe("TimelineView", () => {
 
         expect(queryByTestId("timeline-reminder-a")).toBeNull();
         expect(queryByTestId("timeline-reminder-b")).toBeNull();
+    });
+
+    it("renders a meeting-only day and opens its detail", async () => {
+        const onOpenMeeting = vi.fn();
+        const { getByTestId } = render(TimelineView, {
+            props: {
+                tasks: [],
+                meetings: [meeting()],
+                filter,
+                onOpenDetail: vi.fn(),
+                onOpenMeeting
+            }
+        });
+        const item = getByTestId("timeline-meeting-m1");
+        expect(item.textContent).toContain("13:30–15:30");
+        expect(item.textContent).toContain("周会");
+        await fireEvent.click(item);
+        expect(onOpenMeeting).toHaveBeenCalledWith("m1");
+    });
+
+    it("lists meetings before tasks on a same-day card", () => {
+        const { getByTestId } = render(TimelineView, {
+            props: {
+                tasks: [task("a", "2026-12-07")],
+                meetings: [meeting()],
+                filter,
+                onOpenDetail: vi.fn(),
+                onOpenMeeting: vi.fn()
+            }
+        });
+        const card = getByTestId("timeline-day-2026-12-07");
+        expect(card.textContent).toContain("同日 2 项");
+        const rows = [...card.querySelectorAll(".day-title-list li")].map((row) =>
+            row.textContent?.trim()
+        );
+        expect(rows[0]).toContain("周会");
+        expect(rows[1]).toContain("Task a");
+    });
+
+    it("opens a meeting from the day popover", async () => {
+        const onOpenMeeting = vi.fn();
+        const { getByTestId, getByRole } = render(TimelineView, {
+            props: {
+                tasks: [task("a", "2026-12-07"), task("b", "2026-12-07")],
+                meetings: [meeting()],
+                filter,
+                onOpenDetail: vi.fn(),
+                onOpenMeeting
+            }
+        });
+        await fireEvent.click(getByTestId("timeline-day-2026-12-07"));
+        const dialog = getByRole("dialog");
+        expect(dialog.textContent).toContain("3 项");
+        const meetingButton = dialog.querySelector(
+            '[data-testid="timeline-meeting-m1"]'
+        ) as HTMLElement;
+        expect(meetingButton.textContent).toContain("周会");
+        await fireEvent.click(meetingButton);
+        expect(onOpenMeeting).toHaveBeenCalledWith("m1");
+    });
+
+    it("keeps meetings visible when task filters hide every task", () => {
+        const { getByTestId } = render(TimelineView, {
+            props: {
+                tasks: [],
+                meetings: [meeting()],
+                filter: { ...filter, search: "no-such-task" },
+                onOpenDetail: vi.fn(),
+                onOpenMeeting: vi.fn()
+            }
+        });
+        expect(getByTestId("timeline-meeting-m1")).toBeTruthy();
+    });
+
+    it("applies the rail period filter to meetings", async () => {
+        const { getByTestId, getByText, queryByText } = render(TimelineView, {
+            props: {
+                tasks: [],
+                meetings: [
+                    meeting(),
+                    meeting({
+                        blockId: "jan",
+                        event: meetingEvent({
+                            uid: "jan",
+                            date: "2027-01-04",
+                            start: "2027-01-04 09:00",
+                            end: "2027-01-04 10:00",
+                            title: "一月会"
+                        })
+                    })
+                ],
+                filter,
+                onOpenDetail: vi.fn(),
+                onOpenMeeting: vi.fn()
+            }
+        });
+        expect(getByText("一月会", { selector: ".tm-title" })).toBeTruthy();
+        await fireEvent.click(getByTestId("rail-month-2026-12"));
+        expect(getByText("周会", { selector: ".tm-title" })).toBeTruthy();
+        expect(queryByText("一月会", { selector: ".tm-title" })).toBeNull();
+    });
+
+    it("counts meetings in the timeline stats and year rail", () => {
+        const { getByTestId } = render(TimelineView, {
+            props: {
+                tasks: [task("a", "2026-12-07")],
+                meetings: [meeting()],
+                filter,
+                onOpenDetail: vi.fn(),
+                onOpenMeeting: vi.fn()
+            }
+        });
+        const stats = getByTestId("timeline-stats");
+        expect(stats.textContent).toContain("2 项");
+        expect(getByTestId("rail-year-2026").textContent).toContain("2");
     });
 });

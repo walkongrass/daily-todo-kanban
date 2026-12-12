@@ -762,7 +762,13 @@
             </div>
         {/if}
     {:else}
-        <TimelineView tasks={visibleTasks} {filter} onOpenDetail={onOpenDetail} />
+        <TimelineView
+            tasks={visibleTasks}
+            {filter}
+            onOpenDetail={onOpenDetail}
+            {meetings}
+            {onOpenMeeting}
+        />
     {/if}
 
     {#if lastMove !== null}

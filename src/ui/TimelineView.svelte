@@ -7,30 +7,36 @@
         t,
         tf
     } from "@/i18n";
-    import { formatMmDd } from "@/model/dates";
+    import type { StoredMeeting } from "@/model/calendar/meetings";
+    import { formatMmDd, type DateStr } from "@/model/dates";
     import { reminderUnseen } from "@/model/reminders";
     import { settingsStore } from "@/model/settings";
     import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
     import { nowStore } from "@/stores/nowStore";
     import {
+        buildTimelineDays,
         buildTimelineRows,
         buildTimelineSpine,
-        groupTasksByDay,
         groupTasksByYear,
         type TimelineDayGroup,
         type TimelineRowLayout,
         type TimelineSpine
     } from "@/model/timeline";
     import TimelineDayPopover from "@/ui/TimelineDayPopover.svelte";
+    import TimelineMeetingItem from "@/ui/TimelineMeetingItem.svelte";
 
     let {
         tasks,
         filter,
-        onOpenDetail
+        onOpenDetail,
+        meetings = [],
+        onOpenMeeting = () => undefined
     }: {
         tasks: Task[];
         filter: TaskFilter;
         onOpenDetail(taskId: string): void;
+        meetings?: StoredMeeting[];
+        onOpenMeeting?(blockId: string): void;
     } = $props();
 
     let period = $state("all");
@@ -38,9 +44,20 @@
     const periodTasks = $derived(
         period === "all" ? tasks : tasks.filter((task) => task.start.startsWith(period))
     );
-    const days = $derived(groupTasksByDay(periodTasks));
+    const periodMeetings = $derived(
+        period === "all"
+            ? meetings
+            : meetings.filter((meeting) => meeting.event.date.startsWith(period))
+    );
+    const days = $derived(buildTimelineDays(periodTasks, periodMeetings));
     const rows = $derived(buildTimelineRows(days));
-    const years = $derived(groupTasksByYear(tasks));
+    const itemCount = $derived(periodTasks.length + periodMeetings.length);
+    const years = $derived(
+        groupTasksByYear([
+            ...tasks,
+            ...meetings.map((meeting) => ({ start: meeting.event.date as DateStr }))
+        ])
+    );
     const periodLabel = $derived(
         period === "all"
             ? t("filterAll")
@@ -188,7 +205,7 @@
             <span class="timeline-filter" data-testid="timeline-filter">{periodLabel}</span>
             <span class="timeline-order">{t("timelineRecentFirst")}</span>
             <div class="timeline-stats" data-testid="timeline-stats">
-                <span>{tf("timelineItemCount", { count: periodTasks.length })}</span>
+                <span>{tf("timelineItemCount", { count: itemCount })}</span>
                 <span>{tf("timelineDayCount", { count: days.length })}</span>
                 <span>{tf("timelineRowCount", { count: rows.length })}</span>
             </div>
@@ -281,8 +298,26 @@
                     <div class="timeline-row-inner">
                         {#each row.days as group (group.date)}
                             {@const top = group.tasks[0]}
+                            {@const total = group.tasks.length + group.meetings.length}
+                            {@const singleMeeting =
+                                total === 1 && group.meetings.length === 1
+                                    ? group.meetings[0]
+                                    : null}
                             {@const isToday = group.date === filter.today}
-                            {@const isStack = group.tasks.length > 1}
+                            {@const isStack = total > 1}
+                            {@const dotStatus = top === undefined ? "meeting" : top.status}
+                            {@const preview = [
+                                ...group.meetings.map((entry) => ({
+                                    kind: "meeting" as const,
+                                    key: `m:${entry.blockId}`,
+                                    entry
+                                })),
+                                ...group.tasks.map((entry) => ({
+                                    kind: "task" as const,
+                                    key: `t:${entry.id}`,
+                                    entry
+                                }))
+                            ]}
                             <div
                                 class="timeline-node"
                                 class:is-today={isToday}
@@ -294,7 +329,7 @@
                                 </span>
                                 <span class="node-dot-wrap">
                                     <span
-                                        class="node-dot status-{top.status}"
+                                        class="node-dot status-{dotStatus}"
                                         class:is-stack={isStack}
                                         class:is-today={isToday}
                                     ></span>
@@ -313,14 +348,14 @@
                                             : undefined}
                                         aria-label={tf("timelineOpenDay", {
                                             date: dayLabel(group),
-                                            count: group.tasks.length
+                                            count: total
                                         })}
                                         onclick={(event) => openDayCard(event, group)}
                                         onkeydown={(event) => handleDayKeydown(event, group)}
                                     >
                                         <span class="day-card-head">
                                             <span class="day-card-count">
-                                                {tf("timelineSameDay", { count: group.tasks.length })}
+                                                {tf("timelineSameDay", { count: total })}
                                             </span>
                                             <span class="day-card-hint">
                                                 {t("timelineExpand")}
@@ -328,31 +363,63 @@
                                             </span>
                                         </span>
                                         <ul class="day-title-list">
-                                            {#each group.tasks.slice(0, 3) as item (item.id)}
+                                            {#each preview.slice(0, 3) as item (item.key)}
                                                 <li>
-                                                    <span class="day-title-dot status-{item.status}"></span>
-                                                    <span class="day-title-text" title={item.title}>
-                                                        {item.title}
-                                                    </span>
-                                                    <span class="day-title-prio prio-{item.priority}">
-                                                        {formatPriorityLabel(
-                                                            item.priority,
-                                                            $settingsStore.priorityLabels[item.priority],
-                                                            `P${item.priority}`
-                                                        )}
-                                                    </span>
+                                                    {#if item.kind === "meeting"}
+                                                        <span class="day-title-icon" aria-hidden="true">📅</span>
+                                                        <span
+                                                            class="day-title-text"
+                                                            title={item.entry.event.title}
+                                                        >
+                                                            {item.entry.event.title}
+                                                        </span>
+                                                        <span class="day-title-time">
+                                                            {item.entry.event.allDay
+                                                                ? t("meetingAllDay", "全天")
+                                                                : item.entry.event.start.slice(11)}
+                                                        </span>
+                                                    {:else}
+                                                        <span
+                                                            class="day-title-dot status-{item.entry.status}"
+                                                        ></span>
+                                                        <span
+                                                            class="day-title-text"
+                                                            title={item.entry.title}
+                                                        >
+                                                            {item.entry.title}
+                                                        </span>
+                                                        <span
+                                                            class="day-title-prio prio-{item.entry.priority}"
+                                                        >
+                                                            {formatPriorityLabel(
+                                                                item.entry.priority,
+                                                                $settingsStore.priorityLabels[
+                                                                    item.entry.priority
+                                                                ],
+                                                                `P${item.entry.priority}`
+                                                            )}
+                                                        </span>
+                                                    {/if}
                                                 </li>
                                             {/each}
-                                            {#if group.tasks.length > 3}
+                                            {#if preview.length > 3}
                                                 <li class="day-title-more">
                                                     {tf("timelineMore", {
-                                                        count: group.tasks.length - 3
+                                                        count: preview.length - 3
                                                     })}
                                                 </li>
                                             {/if}
                                         </ul>
                                     </div>
-                                {:else}
+                                {:else if singleMeeting !== null}
+                                    <div class="node-card meeting-node-card">
+                                        <TimelineMeetingItem
+                                            meeting={singleMeeting}
+                                            current={$nowStore}
+                                            onOpen={onOpenMeeting}
+                                        />
+                                    </div>
+                                {:else if top !== undefined}
                                     <div
                                         class="node-card status-{top.status} prio-{top.priority}"
                                         role="button"
@@ -437,7 +504,7 @@
         <aside class="year-rail" aria-label={t("timelineIndex")}>
             <div class="rail-head">
                 <span>{t("timelineIndex")}</span>
-                <span class="rail-total">{tf("timelineItemCount", { count: tasks.length })}</span>
+                <span class="rail-total">{tf("timelineItemCount", { count: tasks.length + meetings.length })}</span>
             </div>
             <div class="rail-body">
                 <div class="rail-tree">
@@ -451,7 +518,7 @@
                     >
                         <span class="rail-node"></span>
                         <span class="rail-label">{t("filterAll")}</span>
-                        <span class="rail-count">{tasks.length}</span>
+                        <span class="rail-count">{tasks.length + meetings.length}</span>
                     </button>
                     {#each years as group (group.year)}
                         <div
@@ -507,6 +574,11 @@
                 openDay = null;
                 triggerEl = null;
                 onOpenDetail(taskId);
+            }}
+            onOpenMeeting={(blockId) => {
+                openDay = null;
+                triggerEl = null;
+                onOpenMeeting(blockId);
             }}
         />
     {/if}
@@ -910,6 +982,34 @@
         transition:
             transform 0.16s ease,
             box-shadow 0.16s ease;
+    }
+
+    .node-card.meeting-node-card {
+        height: auto;
+        padding: 0;
+        border: none;
+        background: transparent;
+        box-shadow: none;
+    }
+
+    .node-card.meeting-node-card::before {
+        display: none;
+    }
+
+    .node-dot.status-meeting {
+        --dot-color: var(--timeline-thread);
+    }
+
+    .day-title-icon {
+        flex: 0 0 auto;
+        font-size: 10px;
+    }
+
+    .day-title-time {
+        flex: 0 0 auto;
+        color: var(--timeline-faint);
+        font-size: 9px;
+        font-variant-numeric: tabular-nums;
     }
 
     .node-card::before {

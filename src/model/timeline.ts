@@ -79,7 +79,9 @@ export interface TimelineYearGroup {
     months: TimelineMonthBucket[];
 }
 
-export function groupTasksByYear(tasks: Task[]): TimelineYearGroup[] {
+export function groupTasksByYear(
+    tasks: Array<Pick<Task, "start">>
+): TimelineYearGroup[] {
     const years = new Map<string, { count: number; months: Map<string, number> }>();
     for (const task of tasks) {
         const year = task.start.slice(0, 4);

@@ -5,13 +5,16 @@
     import { settingsStore } from "@/model/settings";
     import type { TaskStatus } from "@/model/tasks";
     import type { TimelineDayGroup } from "@/model/timeline";
+    import { nowStore } from "@/stores/nowStore";
+    import TimelineMeetingItem from "@/ui/TimelineMeetingItem.svelte";
 
     let {
         group,
         today,
         anchor,
         onClose,
-        onOpenTask
+        onOpenTask,
+        onOpenMeeting = () => undefined
     }: {
         group: TimelineDayGroup;
         today: DateStr;
@@ -19,6 +22,7 @@
         anchor: { left: number; top: number; bottom: number };
         onClose(): void;
         onOpenTask(taskId: string): void;
+        onOpenMeeting?(blockId: string): void;
     } = $props();
 
     const PANEL_WIDTH = 304;
@@ -100,7 +104,11 @@
                 {/if}
                 {formatMonthDayLabel(group.date)}
             </div>
-            <div class="pop-count">{tf("timelineItemCount", { count: group.tasks.length })}</div>
+            <div class="pop-count">
+                {tf("timelineItemCount", {
+                    count: group.tasks.length + group.meetings.length
+                })}
+            </div>
         </div>
         <button
             class="pop-close"
@@ -111,6 +119,17 @@
         >×</button>
     </header>
     <div class="pop-list">
+        {#each group.meetings as meeting (meeting.blockId)}
+            <TimelineMeetingItem
+                compact
+                {meeting}
+                current={$nowStore}
+                onOpen={(blockId) => {
+                    onClose();
+                    onOpenMeeting(blockId);
+                }}
+            />
+        {/each}
         {#each group.tasks as item (item.id)}
             <button class="pop-task" type="button" onclick={() => onOpenTask(item.id)}>
                 <span class="pop-task-node status-{item.status}"></span>
