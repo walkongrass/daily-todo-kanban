@@ -242,6 +242,8 @@
   "meetingAllDay": "All day",
   "meetingColumnTitle": "Meetings",
   "meetingColumnSubtitle": "Today · by time · not counted as tasks",
+  "meetingColumnSubtitleFuture": "Today and the next {count} days · by time · not counted as tasks",
+  "meetingTomorrow": "Tomorrow",
   "meetingEmpty": "No meetings today",
   "meetingUpcoming": "Upcoming",
   "meetingOngoing": "In progress",

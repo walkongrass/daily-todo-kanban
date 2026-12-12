@@ -157,3 +157,14 @@ describe("cancelled bin labels", () => {
         expect(en.cancelledTasksAria).toBe("Cancelled tasks");
     });
 });
+
+describe("future meeting labels", () => {
+    it("localizes the forward-window subtitle and tomorrow label", () => {
+        const zh = loadLocale("zh_CN.json");
+        const en = loadLocale("en_US.json");
+        expect(zh.meetingColumnSubtitleFuture).toContain("{count}");
+        expect(en.meetingColumnSubtitleFuture).toContain("{count}");
+        expect(zh.meetingTomorrow).toBe("明天");
+        expect(en.meetingTomorrow).toBe("Tomorrow");
+    });
+});

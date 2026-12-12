@@ -242,6 +242,8 @@
   "meetingAllDay": "全天",
   "meetingColumnTitle": "会议",
   "meetingColumnSubtitle": "今日 · 按时间 · 不计入任务统计",
+  "meetingColumnSubtitleFuture": "今天与未来 {count} 天 · 按时间 · 不计入任务统计",
+  "meetingTomorrow": "明天",
   "meetingEmpty": "今天没有会议",
   "meetingUpcoming": "未开始",
   "meetingOngoing": "进行中",
