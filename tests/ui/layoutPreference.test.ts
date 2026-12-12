@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
     MOBILE_LAYOUT_STORAGE_KEY,
     loadMobileLayout,
+    nextMobileLayout,
     saveMobileLayout
 } from "@/ui/mobile/layoutPreference";
 
@@ -14,6 +15,16 @@ describe("mobile layout preference", () => {
         expect(loadMobileLayout({ getItem: () => "paged" })).toBe("paged");
     });
 
+    it("restores the timeline layout from storage", () => {
+        expect(loadMobileLayout({ getItem: () => "timeline" })).toBe("timeline");
+    });
+
+    it("cycles grouped to paged to timeline and back", () => {
+        expect(nextMobileLayout("grouped")).toBe("paged");
+        expect(nextMobileLayout("paged")).toBe("timeline");
+        expect(nextMobileLayout("timeline")).toBe("grouped");
+    });
+
     it("falls back to grouped for unknown stored values", () => {
         expect(loadMobileLayout({ getItem: () => "grid" })).toBe("grouped");
     });
@@ -22,6 +33,8 @@ describe("mobile layout preference", () => {
         const setItem = vi.fn();
         saveMobileLayout("paged", { setItem });
         expect(setItem).toHaveBeenCalledWith(MOBILE_LAYOUT_STORAGE_KEY, "paged");
+        saveMobileLayout("timeline", { setItem });
+        expect(setItem).toHaveBeenCalledWith(MOBILE_LAYOUT_STORAGE_KEY, "timeline");
     });
 
     it("survives storage that throws", () => {

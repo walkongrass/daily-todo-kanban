@@ -4,7 +4,19 @@
  * The preference is presentational, so it lives in localStorage rather than
  * the synced plugin settings: another device may want a different layout.
  */
-export type MobileLayout = "grouped" | "paged";
+export type MobileLayout = "grouped" | "paged" | "timeline";
+
+/** The layout toggle's three-state cycle: grouped → paged → timeline. */
+export function nextMobileLayout(layout: MobileLayout): MobileLayout {
+    switch (layout) {
+        case "grouped":
+            return "paged";
+        case "paged":
+            return "timeline";
+        default:
+            return "grouped";
+    }
+}
 
 export const MOBILE_LAYOUT_STORAGE_KEY = "daily-todo-mobile-layout";
 
@@ -30,7 +42,7 @@ function defaultStorage(): ReadableStorage & WritableStorage {
 }
 
 export function parseMobileLayout(value: string | null): MobileLayout {
-    return value === "paged" ? "paged" : "grouped";
+    return value === "paged" || value === "timeline" ? value : "grouped";
 }
 
 export function loadMobileLayout(
