@@ -342,8 +342,10 @@
                 {/if}
 
                 {#snippet statusGroup(group: StatusGroup)}
+                    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
                     <section
                         class="mobile-group"
+                        role="group"
                         data-testid="mobile-group-{group.status}"
                         onkeydown={group.status === "cancelled"
                             ? handleCancelledKeydown
