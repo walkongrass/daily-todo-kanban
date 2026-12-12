@@ -184,6 +184,7 @@
 
     .mobile-sheet-panel {
         position: relative;
+        box-sizing: border-box;
         width: 100%;
         max-height: 80vh;
         overflow: auto;

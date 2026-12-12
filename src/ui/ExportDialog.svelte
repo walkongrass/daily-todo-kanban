@@ -532,6 +532,7 @@
     }
 
     .export-dialog-backdrop.is-mobile .export-dialog {
+        box-sizing: border-box;
         width: 100%;
         max-width: none;
         max-height: none;

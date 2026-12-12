@@ -288,6 +288,7 @@
     }
 
     .task-dialog-backdrop.is-mobile .task-dialog {
+        box-sizing: border-box;
         width: 100%;
         max-width: none;
         height: 100%;

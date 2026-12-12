@@ -238,6 +238,7 @@
 
 <style>
     .meeting-detail.is-mobile {
+        box-sizing: border-box;
         width: 100vw;
         max-width: 100vw;
         padding: calc(12px + env(safe-area-inset-top)) 16px
