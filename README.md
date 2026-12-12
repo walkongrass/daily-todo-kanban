@@ -1,6 +1,6 @@
 # Daily Todo Kanban
 
-**Version 1.5.0** · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
+**Version 1.5.1** · Requires SiYuan 3.8.3 or later (desktop / browser desktop / mobile app)
 
 Gathers the native task checkboxes scattered across your daily notes into one
 kanban board. Tasks stay `- [ ]` list items in their daily notes; descriptions
@@ -10,6 +10,15 @@ without the plugin.
 > Install: **Settings → Marketplace → Plugins**, search for **Daily Todo Kanban**, install and enable it; choose your daily-note notebook in the plugin settings on first use.
 >
 > **Open it**: after enabling, click the **Daily Todo Kanban** icon at the right end of the top bar; or search **Open task kanban** in the command palette (Alt+Shift+P; Option+Shift+P on macOS).
+
+## Mobile app (Android / iOS)
+
+The plugin also runs in the SiYuan mobile app. Install it from the mobile plugin marketplace and enable it; the **Daily Todo Kanban** entry appears in the main menu's plugin section and opens a full-screen board.
+
+- **Two layouts**: the grouped view (default) lists the meeting group, then To do / In progress / Done / Cancelled with month subheadings inside a status; the paged view swipes between the same groups. The choice is remembered on the device.
+- **Touch actions**: tap a card for details, tap the circle to complete or restore, long-press a card to move it to another status or edit its dates, and use the floating + button to create a task.
+- **Meetings**: the meeting group keeps the sync status line and the "Sync now" action.
+- **Platform limits**: reminders only appear in-app while the app is open, system notifications are unavailable, and there is no background sync — the board syncs when you open it. Export opens the system save/share panel; when that bridge is unavailable, the Markdown is copied to the clipboard instead.
 
 ## Core features
 
@@ -59,6 +68,7 @@ Native tasks in a daily note and the cross-day strip.
 
 | Version | Date | Highlights |
 | --- | --- | --- |
+| 1.5.1 | 2026-12-12 | Mobile app support: full-screen board with grouped and paged layouts, touch long-press actions, full-screen details/dialogs and export through the system save/share bridge |
 | 1.5.0 | 2026-12-11 | Read-only CalDAV meeting sync: today's meetings in a dedicated column, meeting records in daily notes, conclusions and action items (convertible to tasks) |
 | 1.4.3 | 2026-12-11 | Export packages images and file attachments with a shareable HTML page; missing files listed |
 | 1.4.2 | 2026-12-10 | Due-reminder bell on kanban cards, the cross-day strip and timeline cards until the task is opened; reminder state checked immediately when the board opens |

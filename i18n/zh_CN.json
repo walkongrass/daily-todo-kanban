@@ -403,5 +403,8 @@
   "mobileBack": "返回",
   "mobileLayoutSwitch": "切换版式",
   "mobileLayoutGrouped": "分组",
-  "mobileLayoutPaged": "分页"
+  "mobileLayoutPaged": "分页",
+  "settingsMobileExport": "导出任务",
+  "settingsMobileExportDesc": "导出任务与附件（手机端经系统保存/分享）",
+  "settingsNotificationMobileNote": "手机端仅在应用打开时提醒；系统通知不可用。"
 }

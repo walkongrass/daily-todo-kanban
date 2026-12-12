@@ -403,5 +403,8 @@
   "mobileBack": "Back",
   "mobileLayoutSwitch": "Switch layout",
   "mobileLayoutGrouped": "Grouped",
-  "mobileLayoutPaged": "Paged"
+  "mobileLayoutPaged": "Paged",
+  "settingsMobileExport": "Export tasks",
+  "settingsMobileExportDesc": "Export tasks and attachments (saved or shared through the system on mobile)",
+  "settingsNotificationMobileNote": "On mobile the plugin only reminds you while the app is open; system notifications are unavailable."
 }

@@ -4,6 +4,7 @@ import {
     Dialog,
     Plugin,
     Setting,
+    confirm,
     fetchSyncPost,
     openMobileFileById,
     openTab,
@@ -35,6 +36,7 @@ import { runCalendarSync, startCalendarRuntime } from "@/model/calendar/runtime"
 import { getDocBox, listNotebooksWithDailyNotes } from "@/model/dailyNote";
 import type { NotebookInfo } from "@/model/dailyNote";
 import { todayStr } from "@/model/dates";
+import type { ExportOptions, ExportProgress } from "@/model/export";
 import { getMonthNoteInfo, monthOfDate, updateMonthNote } from "@/model/monthNote";
 import { parseTaskTitle } from "@/model/tasks";
 import type { Priority, Task } from "@/model/tasks";
@@ -74,6 +76,9 @@ import {
     showSystemNotification
 } from "@/ui/notifications";
 import KanbanTab from "@/ui/KanbanTab.svelte";
+import ExportDialog from "@/ui/ExportDialog.svelte";
+import { createExportRunner } from "@/ui/exportRunner";
+import { mobileExportSetting, systemNotificationAvailable } from "@/ui/mobileSettings";
 import {
     buildCalendarAccountsPanel,
     type CalendarAccountsHandlers
@@ -874,6 +879,16 @@ export default class DailyTodoPlugin extends Plugin {
             const container = document.createElement("div");
             container.style.cssText =
                 "display:flex;flex-direction:column;gap:8px;align-items:flex-start;";
+            if (!systemNotificationAvailable(isMobileFrontend())) {
+                const note = document.createElement("span");
+                note.style.cssText = "color:var(--b3-theme-on-surface-light);";
+                note.textContent = t(
+                    "settingsNotificationMobileNote",
+                    "手机端仅在应用打开时提醒；系统通知不可用。"
+                );
+                container.appendChild(note);
+                return container;
+            }
             const status = document.createElement("span");
             status.style.cssText = "color:var(--b3-theme-on-surface-light);";
             const refreshStatus = (): void => {
@@ -1013,6 +1028,21 @@ export default class DailyTodoPlugin extends Plugin {
         for (const item of buildCalendarOptionItems(draft.calendar)) {
             setting.addItem(item);
         }
+        const exportItem = mobileExportSetting(isMobileFrontend(), t("export"));
+        if (exportItem !== null) {
+            setting.addItem({
+                title: exportItem.title,
+                description: exportItem.description,
+                createActionElement: () => {
+                    const button = document.createElement("button");
+                    button.type = "button";
+                    button.className = "b3-button b3-button--outline";
+                    button.textContent = exportItem.actionLabel;
+                    button.addEventListener("click", () => void this.openMobileExportDialog());
+                    return button;
+                }
+            });
+        }
         setting.addItem({
             title: "",
             description: t("settingsCalendarCredentialWarning")
@@ -1080,5 +1110,68 @@ export default class DailyTodoPlugin extends Plugin {
             onClose: () => dialog.destroy()
         };
         body.appendChild(buildCalendarAccountsPanel(draft.calendar, handlers).element);
+    }
+
+    /**
+     * Mobile-only export entry: the settings button mounts the same export
+     * dialog full-screen, backed by the shared runner. Tasks are refreshed
+     * first so the range preview is current even when the board was never
+     * opened on this device.
+     */
+    private async openMobileExportDialog(): Promise<void> {
+        if (!isMobileFrontend()) {
+            return;
+        }
+        const settings = get(settingsStore);
+        if (settings.dailyNoteNotebook === "") {
+            showMessage(t("notebookNotConfigured"), 4000, "error");
+            return;
+        }
+        try {
+            await refreshTasks(settings.dailyNoteNotebook);
+        } catch (error) {
+            console.error("[daily-todo] failed to refresh tasks for export", error);
+        }
+
+        const host = document.createElement("div");
+        document.body.appendChild(host);
+        let component: Record<string, any> | null = null;
+        const close = (): void => {
+            if (component !== null) {
+                void unmount(component);
+                component = null;
+            }
+            host.remove();
+        };
+        const runner = createExportRunner({
+            getTasks: () => get(taskState).tasks,
+            getToday: () => todayStr(),
+            getPriorityLabels: () => get(settingsStore).priorityLabels,
+            isMobile: () => true,
+            close,
+            confirmLarge: (title, text) =>
+                new Promise((resolve) => {
+                    confirm(title, text, () => resolve(true), () => resolve(false));
+                })
+        });
+        component = mount(ExportDialog, {
+            target: host,
+            props: {
+                open: true,
+                tasks: get(taskState).tasks,
+                today: todayStr(),
+                mobile: true,
+                onSubmit: (
+                    options: ExportOptions,
+                    hooks: {
+                        signal: AbortSignal;
+                        onProgress(progress: ExportProgress): void;
+                    }
+                ) => runner.submit(options, hooks),
+                onPlan: (options: ExportOptions, signal: AbortSignal) =>
+                    runner.plan(options, signal),
+                onCancel: close
+            }
+        });
     }
 }

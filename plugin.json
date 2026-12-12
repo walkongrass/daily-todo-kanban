@@ -25,8 +25,8 @@
     "zh-CN": "日记任务看板"
   },
   "description": {
-    "default": "A daily-note-native task kanban with four columns, timeline, automatic progress updates and Markdown export.",
-    "zh-CN": "把日记里的原生任务汇总为四列看板，支持时间线、自动进展动态与 Markdown 导出。"
+    "default": "A daily-note-native task kanban with four columns, timeline, automatic progress updates and Markdown export. Runs on desktop and the SiYuan mobile app.",
+    "zh-CN": "把日记里的原生任务汇总为四列看板，支持时间线、自动进展动态与 Markdown 导出；支持桌面与思源手机 App。"
   },
   "readme": {
     "default": "README.md",
