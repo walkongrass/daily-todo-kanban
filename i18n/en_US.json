@@ -19,6 +19,8 @@
   "columnDoing": "In progress",
   "columnDone": "Done",
   "columnCancelled": "Cancelled",
+  "cancelledStripCount": "{count} cancelled",
+  "cancelledTasksAria": "Cancelled tasks",
   "moveNotice": "Moved \"{title}\" to \"{column} · {month}\"",
   "undo": "Undo",
   "monthCurrent": "This month",

@@ -19,6 +19,8 @@
   "columnDoing": "进行中",
   "columnDone": "已完成",
   "columnCancelled": "已取消",
+  "cancelledStripCount": "已取消 {count}",
+  "cancelledTasksAria": "已取消任务",
   "moveNotice": "已把「{title}」移入「{column} · {month}」",
   "undo": "撤销",
   "monthCurrent": "本月",

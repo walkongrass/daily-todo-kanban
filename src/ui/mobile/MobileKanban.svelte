@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount } from "svelte";
+    import { onMount, tick } from "svelte";
     import { formatMonthLabel, t, tf } from "@/i18n";
     import type { PendingMeeting } from "@/model/calendar/apply";
     import type { StoredMeeting } from "@/model/calendar/meetings";
@@ -97,6 +97,41 @@
     const sortedMeetings = $derived(
         [...meetings].sort((left, right) => left.event.start.localeCompare(right.event.start))
     );
+
+    interface StatusGroup {
+        status: TaskStatus;
+        labelKey: string;
+        tasks: Task[];
+        months: ReturnType<typeof groupTasksByMonth>;
+    }
+
+    // The cancelled group starts folded into one row each time the board
+    // opens; expanding is a temporary view, not a saved preference.
+    let cancelledOpen = $state(false);
+    let cancelledRowEl = $state<HTMLButtonElement | null>(null);
+    let cancelledHeaderEl = $state<HTMLButtonElement | null>(null);
+
+    const cancelledTasks = $derived(visibleTasks.filter((task) => task.status === "cancelled"));
+    const cancelledExpanded = $derived(cancelledOpen && cancelledTasks.length > 0);
+
+    async function expandCancelled(): Promise<void> {
+        cancelledOpen = true;
+        await tick();
+        cancelledHeaderEl?.focus();
+    }
+
+    async function collapseCancelled(): Promise<void> {
+        cancelledOpen = false;
+        await tick();
+        cancelledRowEl?.focus();
+    }
+
+    function handleCancelledKeydown(event: KeyboardEvent): void {
+        if (event.key === "Escape" && cancelledExpanded) {
+            event.stopPropagation();
+            void collapseCancelled();
+        }
+    }
 
     // The preference is device-local; it is read after mount so the component
     // also renders in a plain test environment.
@@ -306,13 +341,34 @@
                     </section>
                 {/if}
 
-                {#each statusGroups as group (group.status)}
-                    <section class="mobile-group" data-testid="mobile-group-{group.status}">
+                {#snippet statusGroup(group: StatusGroup)}
+                    <section
+                        class="mobile-group"
+                        data-testid="mobile-group-{group.status}"
+                        onkeydown={group.status === "cancelled"
+                            ? handleCancelledKeydown
+                            : undefined}
+                    >
                         <header class="mobile-group-header">
-                            <span class="mobile-group-title">
-                                {t(group.labelKey)}
-                                <span class="mobile-group-count">{group.tasks.length}</span>
-                            </span>
+                            {#if group.status === "cancelled"}
+                                <button
+                                    class="mobile-group-title mobile-cancelled-toggle"
+                                    type="button"
+                                    data-testid="mobile-cancelled-collapse"
+                                    aria-expanded="true"
+                                    aria-label={t("cancelledTasksAria", "已取消任务")}
+                                    bind:this={cancelledHeaderEl}
+                                    onclick={() => void collapseCancelled()}
+                                >
+                                    {t(group.labelKey)}
+                                    <span class="mobile-group-count">{group.tasks.length}</span>
+                                </button>
+                            {:else}
+                                <span class="mobile-group-title">
+                                    {t(group.labelKey)}
+                                    <span class="mobile-group-count">{group.tasks.length}</span>
+                                </span>
+                            {/if}
                         </header>
                         <div class="mobile-group-body">
                             {#if group.months.length > 1}
@@ -349,6 +405,31 @@
                             {/if}
                         </div>
                     </section>
+                {/snippet}
+
+                {#each statusGroups as group (group.status)}
+                    {#if group.status === "cancelled"}
+                        {#if cancelledExpanded}
+                            {@render statusGroup(group)}
+                        {:else if group.tasks.length > 0}
+                            <button
+                                class="mobile-cancelled-row"
+                                type="button"
+                                data-testid="mobile-cancelled-row"
+                                aria-expanded="false"
+                                aria-label={t("cancelledTasksAria", "已取消任务")}
+                                bind:this={cancelledRowEl}
+                                onclick={() => void expandCancelled()}
+                            >
+                                <span aria-hidden="true">🗑</span>
+                                <span>{tf("cancelledStripCount", {
+                                    count: group.tasks.length
+                                })}</span>
+                            </button>
+                        {/if}
+                    {:else}
+                        {@render statusGroup(group)}
+                    {/if}
                 {/each}
             {:else}
                 <div class="mobile-pills" data-testid="mobile-pills">
@@ -566,6 +647,34 @@
 
     .mobile-group {
         margin-bottom: 14px;
+    }
+
+    .mobile-cancelled-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+        margin-bottom: 14px;
+        padding: 10px 12px;
+        border: 1px dashed var(--b3-border-color, #d7dae0);
+        border-radius: 8px;
+        background: var(--b3-theme-surface, #f2f3f5);
+        color: var(--b3-theme-on-surface-light, #6b7280);
+        font: inherit;
+        font-size: 13px;
+        text-align: left;
+    }
+
+    .mobile-cancelled-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
     }
 
     .mobile-group-header {

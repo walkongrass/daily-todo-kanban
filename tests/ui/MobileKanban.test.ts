@@ -32,6 +32,8 @@ setMessages(
         meetingPending: "待补结论",
         meetingPendingEntry: "今日待补 {count}",
         meetingPendingHistory: "历史待补 {count}",
+        cancelledStripCount: "已取消 {count}",
+        cancelledTasksAria: "已取消任务",
         filterToday: "今天",
         meetingSyncNormal: "日历同步正常",
         meetingSyncFailed: "{count} 个账号同步失败",
@@ -184,12 +186,14 @@ describe("MobileKanban grouped layout (B)", () => {
             "mobile-group-meeting",
             "mobile-group-todo",
             "mobile-group-doing",
-            "mobile-group-done",
-            "mobile-group-cancelled"
+            "mobile-group-done"
         ]);
         expect(document.querySelector('[data-testid="mobile-group-todo"]')?.textContent).toContain(
             "未开始"
         );
+        expect(
+            document.querySelector('[data-testid="mobile-cancelled-row"]')?.textContent
+        ).toContain("已取消 1");
     });
 
     it("adds month subheadings when a status spans months", () => {
@@ -216,10 +220,61 @@ describe("MobileKanban grouped layout (B)", () => {
         expect(groupIds()).toEqual([
             "mobile-group-todo",
             "mobile-group-doing",
-            "mobile-group-done",
-            "mobile-group-cancelled"
+            "mobile-group-done"
         ]);
         expect(document.querySelector('[data-testid="meeting-sync-bar"]')).toBeNull();
+    });
+
+    it("folds the cancelled group into a row that expands and collapses", async () => {
+        const onOpenDetail = vi.fn();
+        render(MobileKanban, {
+            props: props({
+                tasks: [task("c1", "cancelled", { title: "取消的任务", start: "2026-12-05" })],
+                onOpenDetail
+            })
+        });
+        const row = document.querySelector('[data-testid="mobile-cancelled-row"]');
+        expect(row?.textContent).toContain("已取消 1");
+        expect(row?.getAttribute("aria-expanded")).toBe("false");
+        expect(document.querySelector('[data-testid="mobile-group-cancelled"]')).toBeNull();
+
+        await fireEvent.click(row as Element);
+        expect(document.querySelector('[data-testid="mobile-cancelled-row"]')).toBeNull();
+        const group = document.querySelector('[data-testid="mobile-group-cancelled"]');
+        expect(group).not.toBeNull();
+        const collapse = group?.querySelector('[data-testid="mobile-cancelled-collapse"]');
+        expect(collapse?.getAttribute("aria-expanded")).toBe("true");
+        expect(document.activeElement).toBe(collapse);
+        await fireEvent.click(document.querySelector('[data-testid="task-c1"]') as Element);
+        expect(onOpenDetail).toHaveBeenCalledWith("c1");
+
+        await fireEvent.keyDown(group as Element, { key: "Escape" });
+        expect(document.querySelector('[data-testid="mobile-group-cancelled"]')).toBeNull();
+        expect(document.querySelector('[data-testid="mobile-cancelled-row"]')).toBeTruthy();
+        expect(document.activeElement).toBe(
+            document.querySelector('[data-testid="mobile-cancelled-row"]')
+        );
+    });
+
+    it("hides the cancelled row when nothing is cancelled", () => {
+        render(MobileKanban, { props: props({ tasks: [task("t1", "todo")] }) });
+        expect(document.querySelector('[data-testid="mobile-cancelled-row"]')).toBeNull();
+        expect(document.querySelector('[data-testid="mobile-group-cancelled"]')).toBeNull();
+    });
+
+    it("counts only the filtered cancelled tasks in the row", () => {
+        render(MobileKanban, {
+            props: props({
+                tasks: [
+                    task("c1", "cancelled", { title: "保留" }),
+                    task("c2", "cancelled", { title: "别的" })
+                ],
+                filter: { scope: "all", priority: "all", search: "保留", today: "2026-12-11" }
+            })
+        });
+        expect(
+            document.querySelector('[data-testid="mobile-cancelled-row"]')?.textContent
+        ).toContain("已取消 1");
     });
 
     it("lists historical pending meetings in the meeting group and opens one", async () => {

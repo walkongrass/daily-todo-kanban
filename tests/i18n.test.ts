@@ -146,3 +146,14 @@ describe("historical pending meeting labels", () => {
         expect(en.meetingPendingHistory).toBe("{count} pending earlier days");
     });
 });
+
+describe("cancelled bin labels", () => {
+    it("carries the count placeholder and the accessible name in every locale", () => {
+        const zh = loadLocale("zh_CN.json");
+        const en = loadLocale("en_US.json");
+        expect(zh.cancelledStripCount).toBe("已取消 {count}");
+        expect(en.cancelledStripCount).toBe("{count} cancelled");
+        expect(zh.cancelledTasksAria).toBe("已取消任务");
+        expect(en.cancelledTasksAria).toBe("Cancelled tasks");
+    });
+});
