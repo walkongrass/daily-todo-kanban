@@ -1141,4 +1141,31 @@ describe("KanbanBoard meeting column", () => {
         await fireEvent.click(getByTestId("timeline-view"));
         expect(onCloseMeeting).not.toHaveBeenCalled();
     });
+
+    it("opens the plugin settings from the gear button in the filter bar", async () => {
+        const onOpenSettings = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: { ...baseProps([task("t1", "todo", "写周报")]), onOpenSettings }
+        });
+
+        const button = getByTestId("open-settings");
+        expect(button.tagName).toBe("BUTTON");
+        expect(button.getAttribute("aria-label")).toBe("打开设置");
+        expect(button.getAttribute("title")).toBe("打开设置");
+
+        // Sits at the start of the shared filter bar, before the scope dropdown.
+        expect(button.closest(".kanban-filters")?.firstElementChild).toBe(button);
+        expect(
+            button.compareDocumentPosition(getByTestId("filter-scope")) &
+                Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+
+        await fireEvent.click(button);
+        expect(onOpenSettings).toHaveBeenCalledTimes(1);
+
+        // The topbar is shared by both views: the gear stays in the timeline.
+        await fireEvent.click(getByTestId("view-timeline"));
+        await fireEvent.click(getByTestId("open-settings"));
+        expect(onOpenSettings).toHaveBeenCalledTimes(2);
+    });
 });

@@ -462,6 +462,32 @@
             </nav>
         </div>
         <div class="kanban-filters">
+            <button
+                class="kanban-button kanban-icon-button"
+                data-testid="open-settings"
+                type="button"
+                aria-label={t("openSettings")}
+                title={t("openSettings")}
+                onclick={onOpenSettings}
+            >
+                <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true">
+                    <circle
+                        cx="10"
+                        cy="10"
+                        r="2.6"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                    />
+                    <path
+                        d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.4"
+                        stroke-linecap="round"
+                    />
+                </svg>
+            </button>
             <select
                 class="kanban-select"
                 data-testid="filter-scope"
@@ -795,6 +821,15 @@
         display: inline-flex;
         align-items: center;
         gap: 4px;
+    }
+
+    .kanban-icon-button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        padding: 0;
+        flex: 0 0 auto;
     }
 
     .kanban-button-icon {
