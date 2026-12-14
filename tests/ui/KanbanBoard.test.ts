@@ -1168,4 +1168,16 @@ describe("KanbanBoard meeting column", () => {
         await fireEvent.click(getByTestId("open-settings"));
         expect(onOpenSettings).toHaveBeenCalledTimes(2);
     });
+
+    it("draws a traditional gear, not the old sun-like glyph", () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: { ...baseProps([task("t1", "todo", "写周报")]), onOpenSettings: vi.fn() }
+        });
+
+        const svg = getByTestId("open-settings").querySelector("svg");
+        expect(svg?.getAttribute("data-icon")).toBe("settings-gear");
+        // The ring + eight short rays glyph reads as a small sun.
+        expect(svg?.innerHTML).not.toContain("M10 2.5v2");
+        expect(svg?.querySelector("path")?.getAttribute("d")).toBeTruthy();
+    });
 });

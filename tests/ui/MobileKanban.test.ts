@@ -429,6 +429,10 @@ describe("MobileKanban grouped layout (B)", () => {
             document.querySelector('[data-testid="mobile-settings"]') as Element
         );
         expect(onOpenSettings).toHaveBeenCalledTimes(1);
+
+        const gear = document.querySelector('[data-testid="mobile-settings"] svg');
+        expect(gear?.getAttribute("data-icon")).toBe("settings-gear");
+        expect(gear?.innerHTML).not.toContain("M10 2.5v2");
     });
 });
 
