@@ -222,10 +222,11 @@
         padding: 2px 2px 4px;
         font-size: 0.75rem;
         font-weight: 600;
-        color: var(--b3-theme-on-surface-light, #6b7280);
+        color: var(--b3-theme-on-background, #1f2328);
     }
 
     .meeting-future-count {
         font-weight: 400;
+        color: var(--b3-theme-on-surface-light, #6b7280);
     }
 </style>
