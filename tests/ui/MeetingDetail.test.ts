@@ -193,7 +193,11 @@ describe("MeetingDetail", () => {
         const { getByTestId } = render(MeetingDetail, {
             props: props({ onClose, onOpenSource })
         });
-        fireEvent.click(getByTestId("meeting-close"));
+        const close = getByTestId("meeting-close");
+        // Same wording as the task detail close button.
+        expect(close.textContent?.trim()).toBe("关闭");
+        expect(close.getAttribute("aria-label")).toBe("关闭");
+        fireEvent.click(close);
         expect(onClose).toHaveBeenCalled();
         fireEvent.click(getByTestId("meeting-open-source"));
         expect(onOpenSource).toHaveBeenCalledWith("c1");

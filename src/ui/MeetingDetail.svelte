@@ -99,8 +99,9 @@
                 class="meeting-detail-close"
                 type="button"
                 data-testid="meeting-close"
+                aria-label={t("close", "关闭")}
                 onclick={onClose}
-            >×</button>
+            >{t("close", "关闭")}</button>
         </header>
 
         {#if meeting.event.status === "removed"}
@@ -238,6 +239,7 @@
 
 <style>
     .meeting-detail.is-mobile {
+        position: fixed;
         box-sizing: border-box;
         width: 100vw;
         max-width: 100vw;
@@ -248,7 +250,9 @@
     }
 
     .meeting-detail {
-        position: fixed;
+        /* Absolute against the plugin tab content, below SiYuan's tab bar
+           (the tab element opts in via position: relative in registerTab). */
+        position: absolute;
         top: 0;
         right: 0;
         bottom: 0;
@@ -280,11 +284,13 @@
     }
 
     .meeting-detail-close {
+        padding: 2px 8px;
         border: none;
-        background: transparent;
-        font-size: 1.2rem;
+        border-radius: 4px;
+        background: none;
+        color: inherit;
+        font-size: 12px;
         cursor: pointer;
-        color: var(--b3-theme-on-surface-light, #6b7280);
     }
 
     .meeting-note,

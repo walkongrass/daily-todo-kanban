@@ -1344,6 +1344,7 @@
 
 <style>
     .task-detail.is-mobile {
+        position: fixed;
         box-sizing: border-box;
         width: 100vw;
         max-width: 100vw;
@@ -1354,7 +1355,9 @@
     }
 
     .task-detail {
-        position: fixed;
+        /* Absolute against the plugin tab content, below SiYuan's tab bar
+           (the tab element opts in via position: relative in registerTab). */
+        position: absolute;
         top: 0;
         right: 0;
         bottom: 0;

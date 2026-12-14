@@ -380,6 +380,9 @@ export default class DailyTodoPlugin extends Plugin {
         this.addTab({
             type: TAB_TYPE,
             init(custom: Custom) {
+                // Detail drawers are absolutely positioned against this element,
+                // so they can never cover SiYuan's tab bar / window controls.
+                (custom.element as HTMLElement).style.position = "relative";
                 const component = mount(KanbanTab, {
                     target: custom.element,
                     props: {
