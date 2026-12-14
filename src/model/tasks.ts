@@ -354,6 +354,78 @@ export function groupTasksByMonth(tasks: Task[]): TaskMonthGroup[] {
         .map(([month, monthTasks]) => ({ month, tasks: sortTasks(monthTasks) }));
 }
 
+/** Display mode selectable per todo/doing column. */
+export type ColumnViewMode = "flat" | "priority" | "start" | "due";
+
+/** A display group inside a todo/doing column; labels are rendered by the UI. */
+export type TaskColumnGroup =
+    | { kind: "priority"; priority: Priority; tasks: Task[] }
+    | { kind: "start"; date: DateStr; tasks: Task[] }
+    | { kind: "due"; date: DateStr; tasks: Task[] }
+    | { kind: "noDue"; tasks: Task[] };
+
+const PRIORITY_ORDER: Priority[] = ["0", "1", "2"];
+
+/** Groups by priority (P0→P2), hiding empty groups; each group keeps sortTasks order. */
+export function groupTasksByPriority(tasks: Task[]): TaskColumnGroup[] {
+    return PRIORITY_ORDER.map((priority) => ({
+        kind: "priority" as const,
+        priority,
+        tasks: sortTasks(tasks.filter((task) => task.priority === priority))
+    })).filter((group) => group.tasks.length > 0);
+}
+
+/** Groups by start date, ascending (past first); each group keeps sortTasks order. */
+export function groupTasksByStartDate(tasks: Task[]): TaskColumnGroup[] {
+    const groups = new Map<string, Task[]>();
+    for (const task of tasks) {
+        const bucket = groups.get(task.start);
+        if (bucket === undefined) {
+            groups.set(task.start, [task]);
+        } else {
+            bucket.push(task);
+        }
+    }
+    return [...groups.entries()]
+        .sort(([left], [right]) => compareDates(left as DateStr, right as DateStr))
+        .map(([date, groupTasks]) => ({
+            kind: "start" as const,
+            date: date as DateStr,
+            tasks: sortTasks(groupTasks)
+        }));
+}
+
+/**
+ * Groups by due date, ascending, with tasks that have no due date in a final
+ * `noDue` group (never hidden); each group keeps sortTasks order.
+ */
+export function groupTasksByDueDate(tasks: Task[]): TaskColumnGroup[] {
+    const groups = new Map<string, Task[]>();
+    const noDue: Task[] = [];
+    for (const task of tasks) {
+        if (task.end === "") {
+            noDue.push(task);
+            continue;
+        }
+        const bucket = groups.get(task.end);
+        if (bucket === undefined) {
+            groups.set(task.end, [task]);
+        } else {
+            bucket.push(task);
+        }
+    }
+    const dated: TaskColumnGroup[] = [...groups.entries()]
+        .sort(([left], [right]) => compareDates(left as DateStr, right as DateStr))
+        .map(([date, groupTasks]) => ({
+            kind: "due" as const,
+            date: date as DateStr,
+            tasks: sortTasks(groupTasks)
+        }));
+    return noDue.length === 0
+        ? dated
+        : [...dated, { kind: "noDue" as const, tasks: sortTasks(noDue) }];
+}
+
 /**
  * Cross-day tasks shown in the strip for `docId`/`docDate`: started before
  * this note but ending on or after it, excluding tasks that live in this

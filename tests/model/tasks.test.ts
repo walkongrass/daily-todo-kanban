@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
     filterStripTasks,
     filterTasks,
+    groupTasksByDueDate,
     groupTasksByMonth,
+    groupTasksByPriority,
+    groupTasksByStartDate,
     normalizeTask,
     parseTaskTitle,
     sortTasks,
@@ -453,5 +456,75 @@ describe("meeting isolation", () => {
                 docDate: "2026-12-11"
             })
         ).toBeNull();
+    });
+});
+
+describe("column display grouping", () => {
+    function task(id: string, overrides: Partial<Task> = {}): Task {
+        return {
+            id,
+            title: id,
+            start: "2026-12-07",
+            end: "",
+            status: "todo",
+            priority: "1",
+            created: "2026-12-07 10:00",
+            docId: `doc-${id}`,
+            docDate: "2026-12-07",
+            logCount: 0,
+            marker: " ",
+            progress: 0,
+            description: "",
+            ...overrides
+        };
+    }
+
+    it("groups by priority in P0→P2 order, hiding empty priorities", () => {
+        const groups = groupTasksByPriority([
+            task("p2a", { priority: "2", start: "2026-12-09" }),
+            task("p0", { priority: "0", start: "2026-12-10" }),
+            task("p2b", { priority: "2", start: "2026-12-08" })
+        ]);
+        expect(groups.map((group) => (group.kind === "priority" ? group.priority : "?"))).toEqual([
+            "0",
+            "2"
+        ]);
+        expect(groups[0].tasks.map((entry) => entry.id)).toEqual(["p0"]);
+        // Within a priority: start date, then creation time.
+        expect(groups[1].tasks.map((entry) => entry.id)).toEqual(["p2b", "p2a"]);
+    });
+
+    it("groups by start date ascending, past first", () => {
+        const groups = groupTasksByStartDate([
+            task("later", { start: "2026-12-20", priority: "2" }),
+            task("earlier-p2", { start: "2026-12-01", priority: "2", created: "2026-12-02" }),
+            task("earlier-p0", { start: "2026-12-01", priority: "0", created: "2026-12-01" })
+        ]);
+        expect(groups.map((group) => (group.kind === "start" ? group.date : "?"))).toEqual([
+            "2026-12-01",
+            "2026-12-20"
+        ]);
+        // Within a date: priority, then creation time.
+        expect(groups[0].tasks.map((entry) => entry.id)).toEqual(["earlier-p0", "earlier-p2"]);
+    });
+
+    it("groups by due date ascending and puts tasks without a due date last", () => {
+        const groups = groupTasksByDueDate([
+            task("none-a", { end: "", priority: "2" }),
+            task("due-late", { end: "2026-12-31", priority: "2" }),
+            task("due-early", { end: "2026-12-05", priority: "0" }),
+            task("none-b", { end: "", priority: "0", start: "2026-12-01" })
+        ]);
+        expect(
+            groups.map((group) => (group.kind === "due" ? group.date : group.kind))
+        ).toEqual(["2026-12-05", "2026-12-31", "noDue"]);
+        // Within a due group: priority, start, created.
+        expect(groups[2].tasks.map((entry) => entry.id)).toEqual(["none-b", "none-a"]);
+    });
+
+    it("returns no groups for an empty list", () => {
+        expect(groupTasksByPriority([])).toEqual([]);
+        expect(groupTasksByStartDate([])).toEqual([]);
+        expect(groupTasksByDueDate([])).toEqual([]);
     });
 });

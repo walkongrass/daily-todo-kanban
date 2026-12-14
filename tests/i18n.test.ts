@@ -63,6 +63,23 @@ describe("locale files", () => {
         expect(en_US.noLogs).toBe("No updates yet");
         expect(en_US.addLog).toBe("Add update");
     });
+
+    it("defines the column display-mode messages in every locale", () => {
+        const zh = loadLocale("zh_CN.json");
+        const en = loadLocale("en_US.json");
+        expect(zh.columnViewAll).toBe("全部展示");
+        expect(en.columnViewAll).toBe("All");
+        expect(zh.columnViewPriority).toBe("按优先级");
+        expect(en.columnViewPriority).toBe("By priority");
+        expect(zh.columnViewStart).toBe("按开始日期");
+        expect(en.columnViewStart).toBe("By start date");
+        expect(zh.columnViewDue).toBe("按到期日期");
+        expect(en.columnViewDue).toBe("By due date");
+        expect(zh.columnViewNoDue).toBe("无到期日");
+        expect(en.columnViewNoDue).toBe("No due date");
+        expect(zh.columnViewAria).toBe("显示方式");
+        expect(en.columnViewAria).toBe("Display mode");
+    });
 });
 
 describe("i18n", () => {

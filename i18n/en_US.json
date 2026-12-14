@@ -410,5 +410,11 @@
   "mobileLayoutPaged": "Paged",
   "settingsMobileExport": "Export tasks",
   "settingsMobileExportDesc": "Export tasks and attachments (saved or shared through the system on mobile)",
-  "settingsNotificationMobileNote": "On mobile the plugin only reminds you while the app is open; system notifications are unavailable."
+  "settingsNotificationMobileNote": "On mobile the plugin only reminds you while the app is open; system notifications are unavailable.",
+  "columnViewAll": "All",
+  "columnViewPriority": "By priority",
+  "columnViewStart": "By start date",
+  "columnViewDue": "By due date",
+  "columnViewNoDue": "No due date",
+  "columnViewAria": "Display mode"
 }

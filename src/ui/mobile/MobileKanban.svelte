@@ -1,13 +1,29 @@
 <script lang="ts">
     import { onMount, tick } from "svelte";
-    import { formatMonthLabel, t, tf } from "@/i18n";
+    import { formatMonthLabel, formatPriorityLabel, t, tf } from "@/i18n";
     import type { PendingMeeting } from "@/model/calendar/apply";
     import { localDateTime } from "@/model/calendar/ical";
     import type { StoredMeeting } from "@/model/calendar/meetings";
     import { meetingDayLabel, splitMeetingDays } from "@/model/calendar/meetingDays";
-    import { filterTasks, groupTasksByMonth, sortTasks } from "@/model/tasks";
-    import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
+    import { settingsStore } from "@/model/settings";
+    import {
+        filterTasks,
+        groupTasksByDueDate,
+        groupTasksByMonth,
+        groupTasksByPriority,
+        groupTasksByStartDate,
+        sortTasks
+    } from "@/model/tasks";
+    import type {
+        ColumnViewMode,
+        Task,
+        TaskColumnGroup,
+        TaskFilter,
+        TaskStatus
+    } from "@/model/tasks";
+    import { columnViewStore, setColumnViewMode } from "@/stores/columnViewStore";
     import { nowStore } from "@/stores/nowStore";
+    import ColumnViewMenu from "@/ui/ColumnViewMenu.svelte";
     import MeetingCard from "@/ui/MeetingCard.svelte";
     import MeetingPendingRow from "@/ui/MeetingPendingRow.svelte";
     import MeetingSyncBar from "@/ui/MeetingSyncBar.svelte";
@@ -86,19 +102,68 @@
     ];
 
     const visibleTasks = $derived(filterTasks(tasks, filter));
+    const columnViewPrefs = $derived($columnViewStore);
+
+    function groupsForMode(mode: ColumnViewMode, statusTasks: Task[]): TaskColumnGroup[] {
+        switch (mode) {
+            case "priority":
+                return groupTasksByPriority(statusTasks);
+            case "start":
+                return groupTasksByStartDate(statusTasks);
+            case "due":
+                return groupTasksByDueDate(statusTasks);
+            default:
+                return [];
+        }
+    }
 
     const statusGroups = $derived(
         STATUS_DEFS.map((definition) => {
             const statusTasks = sortTasks(
                 visibleTasks.filter((task) => task.status === definition.status)
             );
+            const viewMode: ColumnViewMode =
+                definition.status === "todo" || definition.status === "doing"
+                    ? columnViewPrefs[definition.status]
+                    : "flat";
             return {
                 ...definition,
                 tasks: statusTasks,
-                months: groupTasksByMonth(statusTasks)
+                months: groupTasksByMonth(statusTasks),
+                viewMode,
+                viewGroups:
+                    viewMode !== "flat" ? groupsForMode(viewMode, statusTasks) : []
             };
         })
     );
+
+    function groupKey(group: TaskColumnGroup): string {
+        switch (group.kind) {
+            case "priority":
+                return `p${group.priority}`;
+            case "start":
+                return `start-${group.date}`;
+            case "due":
+                return `due-${group.date}`;
+            default:
+                return "no-due";
+        }
+    }
+
+    function groupLabel(group: TaskColumnGroup): string {
+        switch (group.kind) {
+            case "priority":
+                return formatPriorityLabel(
+                    group.priority,
+                    $settingsStore.priorityLabels[group.priority]
+                );
+            case "start":
+            case "due":
+                return meetingDayLabel(group.date, todayDate);
+            default:
+                return t("columnViewNoDue", "无到期日");
+        }
+    }
 
     const sortedMeetings = $derived(
         [...meetings].sort((left, right) => left.event.start.localeCompare(right.event.start))
@@ -118,6 +183,8 @@
         labelKey: string;
         tasks: Task[];
         months: ReturnType<typeof groupTasksByMonth>;
+        viewMode: ColumnViewMode;
+        viewGroups: TaskColumnGroup[];
     }
 
     // The cancelled group starts folded into one row each time the board
@@ -427,10 +494,59 @@
                                     {t(group.labelKey)}
                                     <span class="mobile-group-count">{group.tasks.length}</span>
                                 </span>
+                                {#if group.status === "todo" || group.status === "doing"}
+                                    <ColumnViewMenu
+                                        mode={group.viewMode}
+                                        onChange={(mode) =>
+                                            setColumnViewMode(
+                                                group.status === "todo" ? "todo" : "doing",
+                                                mode
+                                            )}
+                                    />
+                                {/if}
                             {/if}
                         </header>
                         <div class="mobile-group-body">
-                            {#if group.months.length > 1}
+                            {#if group.viewMode !== "flat"}
+                                {#each group.viewGroups as viewGroup (groupKey(viewGroup))}
+                                    {@const key = groupKey(viewGroup)}
+                                    <section
+                                        class="mobile-task-group"
+                                        data-testid="mobile-task-group-{group.status}-{key}"
+                                        data-group={key}
+                                    >
+                                        <div
+                                            class="mobile-task-group-header"
+                                            class:priority-0={viewGroup.kind === "priority" &&
+                                                viewGroup.priority === "0"}
+                                            class:priority-1={viewGroup.kind === "priority" &&
+                                                viewGroup.priority === "1"}
+                                            class:priority-2={viewGroup.kind === "priority" &&
+                                                viewGroup.priority === "2"}
+                                            data-testid="mobile-task-group-header-{group.status}-{key}"
+                                            data-group={key}
+                                        >
+                                            <span class="mobile-task-group-name"
+                                                >{groupLabel(viewGroup)}</span
+                                            >
+                                            <span
+                                                class="mobile-task-group-count"
+                                                data-testid="mobile-task-group-count-{group.status}-{key}"
+                                                >{viewGroup.tasks.length}</span
+                                            >
+                                        </div>
+                                        {#each viewGroup.tasks as card (card.id)}
+                                            <TaskCard
+                                                task={card}
+                                                mobile
+                                                {onOpenDetail}
+                                                {onToggleDone}
+                                                {onLongPress}
+                                            />
+                                        {/each}
+                                    </section>
+                                {/each}
+                            {:else if group.months.length > 1}
                                 {#each group.months as monthGroup (monthGroup.month)}
                                     <div
                                         class="mobile-month-label"
@@ -582,7 +698,67 @@
                             {:else}
                                 {@const group = statusGroups.find((item) => item.status === key)}
                                 {#if group !== undefined}
-                                    {#if group.months.length > 1}
+                                    {#if group.status === "todo" || group.status === "doing"}
+                                        <div
+                                            class="mobile-page-toolbar"
+                                            data-testid="mobile-page-toolbar-{group.status}"
+                                        >
+                                            <span class="mobile-page-toolbar-title"
+                                                >{t(group.labelKey)}</span
+                                            >
+                                            <ColumnViewMenu
+                                                mode={group.viewMode}
+                                                onChange={(mode) =>
+                                                    setColumnViewMode(
+                                                        group.status === "todo" ? "todo" : "doing",
+                                                        mode
+                                                    )}
+                                            />
+                                        </div>
+                                    {/if}
+                                    {#if group.viewMode !== "flat"}
+                                        {#each group.viewGroups as viewGroup (groupKey(viewGroup))}
+                                            {@const groupKeyValue = groupKey(viewGroup)}
+                                            <section
+                                                class="mobile-task-group"
+                                                data-testid="mobile-task-group-{group.status}-{groupKeyValue}"
+                                                data-group={groupKeyValue}
+                                            >
+                                                <div
+                                                    class="mobile-task-group-header"
+                                                    class:priority-0={viewGroup.kind ===
+                                                        "priority" &&
+                                                        viewGroup.priority === "0"}
+                                                    class:priority-1={viewGroup.kind ===
+                                                        "priority" &&
+                                                        viewGroup.priority === "1"}
+                                                    class:priority-2={viewGroup.kind ===
+                                                        "priority" &&
+                                                        viewGroup.priority === "2"}
+                                                    data-testid="mobile-task-group-header-{group.status}-{groupKeyValue}"
+                                                    data-group={groupKeyValue}
+                                                >
+                                                    <span class="mobile-task-group-name"
+                                                        >{groupLabel(viewGroup)}</span
+                                                    >
+                                                    <span
+                                                        class="mobile-task-group-count"
+                                                        data-testid="mobile-task-group-count-{group.status}-{groupKeyValue}"
+                                                        >{viewGroup.tasks.length}</span
+                                                    >
+                                                </div>
+                                                {#each viewGroup.tasks as card (card.id)}
+                                                    <TaskCard
+                                                        task={card}
+                                                        mobile
+                                                        {onOpenDetail}
+                                                        {onToggleDone}
+                                                        {onLongPress}
+                                                    />
+                                                {/each}
+                                            </section>
+                                        {/each}
+                                    {:else if group.months.length > 1}
                                         {#each group.months as monthGroup (monthGroup.month)}
                                             <div
                                                 class="mobile-month-label"
@@ -776,6 +952,10 @@
         position: sticky;
         top: 0;
         z-index: 1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
         padding: 6px 2px;
         background: var(--b3-theme-background, #fff);
     }
@@ -896,6 +1076,48 @@
         font-size: 12px;
         font-weight: 600;
         color: var(--b3-theme-on-surface-light, #6b7280);
+    }
+
+    .mobile-page-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 2px;
+    }
+
+    .mobile-page-toolbar-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--b3-theme-on-background, #1f2328);
+    }
+
+    .mobile-task-group {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .mobile-task-group-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 2px 0;
+        color: var(--b3-theme-on-background, #1f2328);
+        font-size: 12px;
+        font-weight: 600;
+    }
+
+    .mobile-task-group-count {
+        min-width: 18px;
+        padding: 0 5px;
+        border-radius: 9px;
+        background: var(--b3-theme-background, #fff);
+        color: var(--b3-theme-on-surface-light, #6b7280);
+        font-size: 11px;
+        font-weight: 500;
+        text-align: center;
     }
 
     .mobile-fab {

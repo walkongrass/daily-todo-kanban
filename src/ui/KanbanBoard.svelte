@@ -3,10 +3,27 @@
     import { formatMonthLabel, formatPriorityLabel, t, tf } from "@/i18n";
     import type { PendingMeeting } from "@/model/calendar/apply";
     import type { StoredMeeting } from "@/model/calendar/meetings";
+    import { meetingDayLabel } from "@/model/calendar/meetingDays";
     import { compareDates } from "@/model/dates";
     import { settingsStore } from "@/model/settings";
-    import { filterTasks, groupTasksByMonth, sortTasks } from "@/model/tasks";
-    import type { Priority, Task, TaskFilter, TaskStatus } from "@/model/tasks";
+    import {
+        filterTasks,
+        groupTasksByDueDate,
+        groupTasksByMonth,
+        groupTasksByPriority,
+        groupTasksByStartDate,
+        sortTasks
+    } from "@/model/tasks";
+    import type {
+        ColumnViewMode,
+        Priority,
+        Task,
+        TaskColumnGroup,
+        TaskFilter,
+        TaskStatus
+    } from "@/model/tasks";
+    import { columnViewStore, setColumnViewMode } from "@/stores/columnViewStore";
+    import ColumnViewMenu from "@/ui/ColumnViewMenu.svelte";
     import MeetingColumn from "@/ui/MeetingColumn.svelte";
     import TaskCard from "@/ui/TaskCard.svelte";
     import TimelineView from "@/ui/TimelineView.svelte";
@@ -95,6 +112,20 @@
     const GROUPED_STATUSES: ReadonlySet<TaskStatus> = new Set(["done", "cancelled"]);
 
     const visibleTasks = $derived(filterTasks(tasks, filter));
+    const columnViewPrefs = $derived($columnViewStore);
+
+    function groupsForMode(mode: ColumnViewMode, columnTasks: Task[]): TaskColumnGroup[] {
+        switch (mode) {
+            case "priority":
+                return groupTasksByPriority(columnTasks);
+            case "start":
+                return groupTasksByStartDate(columnTasks);
+            case "due":
+                return groupTasksByDueDate(columnTasks);
+            default:
+                return [];
+        }
+    }
 
     const columns = $derived.by(() => {
         return COLUMN_DEFS.map((definition) => {
@@ -102,12 +133,21 @@
                 visibleTasks.filter((task) => task.status === definition.status)
             );
             const grouped = GROUPED_STATUSES.has(definition.status);
+            const viewMode: ColumnViewMode =
+                definition.status === "todo" || definition.status === "doing"
+                    ? columnViewPrefs[definition.status]
+                    : "flat";
             return {
                 status: definition.status,
                 label: t(definition.labelKey),
                 tasks: columnTasks,
                 grouped,
-                groups: grouped ? groupTasksByMonth(columnTasks) : []
+                groups: grouped ? groupTasksByMonth(columnTasks) : [],
+                viewMode,
+                viewGroups:
+                    !grouped && viewMode !== "flat"
+                        ? groupsForMode(viewMode, columnTasks)
+                        : []
             };
         });
     });
@@ -118,6 +158,36 @@
         tasks: Task[];
         grouped: boolean;
         groups: ReturnType<typeof groupTasksByMonth>;
+        viewMode: ColumnViewMode;
+        viewGroups: TaskColumnGroup[];
+    }
+
+    function groupKey(group: TaskColumnGroup): string {
+        switch (group.kind) {
+            case "priority":
+                return `p${group.priority}`;
+            case "start":
+                return `start-${group.date}`;
+            case "due":
+                return `due-${group.date}`;
+            default:
+                return "no-due";
+        }
+    }
+
+    function groupLabel(group: TaskColumnGroup): string {
+        switch (group.kind) {
+            case "priority":
+                return formatPriorityLabel(
+                    group.priority,
+                    $settingsStore.priorityLabels[group.priority]
+                );
+            case "start":
+            case "due":
+                return meetingDayLabel(group.date, filter.today);
+            default:
+                return t("columnViewNoDue", "无到期日");
+        }
     }
 
     // The cancelled column starts folded into a narrow bin every time the
@@ -657,10 +727,22 @@
                         </button>
                     {:else}
                         <span class="kanban-column-title">{column.label}</span>
-                        <span
-                            class="kanban-column-count"
-                            class:is-flashing={flashKeys.includes(column.status)}
-                        >{column.tasks.length}</span>
+                        <div class="kanban-column-meta">
+                            {#if column.status === "todo" || column.status === "doing"}
+                                <ColumnViewMenu
+                                    mode={column.viewMode}
+                                    onChange={(mode) =>
+                                        setColumnViewMode(
+                                            column.status === "todo" ? "todo" : "doing",
+                                            mode
+                                        )}
+                                />
+                            {/if}
+                            <span
+                                class="kanban-column-count"
+                                class:is-flashing={flashKeys.includes(column.status)}
+                            >{column.tasks.length}</span>
+                        </div>
                     {/if}
                 </header>
                 {#if column.grouped}
@@ -731,6 +813,45 @@
                             </section>
                         {/each}
                         {#if column.groups.length === 0}
+                            <div class="kanban-column-empty">{t("noTasks")}</div>
+                        {/if}
+                    </div>
+                {:else if column.viewMode !== "flat"}
+                    <div
+                        class="kanban-column-body kanban-column-body-groups"
+                        data-testid="column-groups-{column.status}"
+                    >
+                        {#each column.viewGroups as group (groupKey(group))}
+                            {@const key = groupKey(group)}
+                            <section
+                                class="task-group"
+                                data-testid="task-group-{column.status}-{key}"
+                                data-group={key}
+                            >
+                                <div
+                                    class="task-group-header"
+                                    class:priority-0={group.kind === "priority" &&
+                                        group.priority === "0"}
+                                    class:priority-1={group.kind === "priority" &&
+                                        group.priority === "1"}
+                                    class:priority-2={group.kind === "priority" &&
+                                        group.priority === "2"}
+                                    data-testid="task-group-header-{column.status}-{key}"
+                                    data-group={key}
+                                >
+                                    <span class="task-group-name">{groupLabel(group)}</span>
+                                    <span
+                                        class="task-group-count"
+                                        data-testid="task-group-count-{column.status}-{key}"
+                                        >{group.tasks.length}</span
+                                    >
+                                </div>
+                                {#each group.tasks as task (task.id)}
+                                    <TaskCard {task} />
+                                {/each}
+                            </section>
+                        {/each}
+                        {#if column.viewGroups.length === 0}
                             <div class="kanban-column-empty">{t("noTasks")}</div>
                         {/if}
                     </div>

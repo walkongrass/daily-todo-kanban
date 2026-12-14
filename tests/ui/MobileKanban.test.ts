@@ -5,6 +5,8 @@ import type { PendingMeeting } from "@/model/calendar/apply";
 import type { StoredMeeting } from "@/model/calendar/meetings";
 import type { MeetingEvent } from "@/model/calendar/types";
 import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
+import { columnViewStore } from "@/stores/columnViewStore";
+import { DEFAULT_COLUMN_VIEW_PREFS } from "@/ui/columnViewPreference";
 import MobileKanban from "@/ui/mobile/MobileKanban.svelte";
 
 setMessages(
@@ -56,7 +58,16 @@ setMessages(
         meetingCancelled: "已取消",
         meetingRemoved: "已从日历移除",
         mobileMarkDone: "标记完成",
-        mobileMarkUndone: "标记未完成"
+        mobileMarkUndone: "标记未完成",
+        priority0: "P0 高",
+        priority1: "P1 中",
+        priority2: "P2 低",
+        columnViewAll: "全部展示",
+        columnViewPriority: "按优先级",
+        columnViewStart: "按开始日期",
+        columnViewDue: "按到期日期",
+        columnViewNoDue: "无到期日",
+        columnViewAria: "显示方式"
     },
     "zh-CN"
 );
@@ -167,6 +178,7 @@ function groupIds(): string[] {
 
 beforeEach(() => {
     localStorage.clear();
+    columnViewStore.set({ ...DEFAULT_COLUMN_VIEW_PREFS });
 });
 
 afterEach(() => {
@@ -605,5 +617,66 @@ describe("MobileKanban states", () => {
             document.querySelector('[data-testid="mobile-open-settings"]') as Element
         );
         expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("MobileKanban column display modes", () => {
+    function modeButton(status: string): Element | null {
+        return document.querySelector(
+            `[data-testid="mobile-group-${status}"] [data-testid="column-view-button"]`
+        );
+    }
+
+    it("offers the display-mode menu on todo and doing group headers only", () => {
+        render(MobileKanban, { props: props() });
+        expect(modeButton("todo")).not.toBeNull();
+        expect(modeButton("doing")).not.toBeNull();
+        expect(modeButton("done")).toBeNull();
+        expect(document.querySelectorAll('[data-testid="column-view-button"]').length).toBe(2);
+    });
+
+    it("groups the todo column by priority in the grouped layout", async () => {
+        render(MobileKanban, {
+            props: props({
+                tasks: [
+                    task("p2", "todo", { priority: "2", start: "2026-12-09" }),
+                    task("p0", "todo", { priority: "0", start: "2026-12-10" })
+                ]
+            })
+        });
+        await fireEvent.click(modeButton("todo") as Element);
+        await fireEvent.click(
+            document.querySelector('[data-testid="column-view-priority"]') as Element
+        );
+        const headers = [
+            ...document.querySelectorAll(
+                '[data-testid^="mobile-task-group-header-todo-"]'
+            )
+        ];
+        expect(headers.map((header) => header.getAttribute("data-group"))).toEqual(["p0", "p2"]);
+        expect(headers[0].textContent).toContain("P0 高");
+    });
+
+    it("shares the saved mode and the control with the paged layout", () => {
+        localStorage.setItem("daily-todo-mobile-layout", "paged");
+        columnViewStore.set({ todo: "due", doing: "flat" });
+        render(MobileKanban, {
+            props: props({
+                tasks: [task("a", "todo", { end: "2026-12-20" }), task("b", "todo")]
+            })
+        });
+        const page = document.querySelector('[data-testid="mobile-page-todo"]');
+        expect(page).not.toBeNull();
+        expect(
+            page?.querySelector('[data-testid="column-view-button"]')?.textContent
+        ).toContain("按到期日期");
+        const headers = [
+            ...(page?.querySelectorAll('[data-testid^="mobile-task-group-header-todo-"]') ?? [])
+        ];
+        expect(headers.map((header) => header.getAttribute("data-group"))).toEqual([
+            "due-2026-12-20",
+            "no-due"
+        ]);
+        expect(page?.textContent).toContain("无到期日");
     });
 });

@@ -178,6 +178,48 @@
     text-align: center;
 }
 
+.kanban-column-meta {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Todo/doing columns: flat list or display groups chosen in the header. */
+.kanban-column-body-groups {
+    gap: 12px;
+    padding-top: 6px;
+}
+
+.task-group {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.task-group-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 2px 0;
+    color: var(--b3-theme-on-background, #1f2328);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.task-group-count {
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--b3-theme-background, #fff);
+    color: var(--b3-theme-on-surface-light, #6b7280);
+    font-size: 11px;
+    font-weight: 500;
+    text-align: center;
+}
+
 .kanban-column-body {
     display: flex;
     flex-direction: column;
@@ -450,15 +492,21 @@
     white-space: nowrap;
 }
 
-.task-card.priority-0 .task-card-priority-label {
+.task-card.priority-0 .task-card-priority-label,
+.task-group-header.priority-0,
+.mobile-task-group-header.priority-0 {
     color: #e5534b;
 }
 
-.task-card.priority-1 .task-card-priority-label {
+.task-card.priority-1 .task-card-priority-label,
+.task-group-header.priority-1,
+.mobile-task-group-header.priority-1 {
     color: #e8a33d;
 }
 
-.task-card.priority-2 .task-card-priority-label {
+.task-card.priority-2 .task-card-priority-label,
+.task-group-header.priority-2,
+.mobile-task-group-header.priority-2 {
     color: #6b8cae;
 }
 

@@ -8,6 +8,8 @@ import type { StoredMeeting } from "@/model/calendar/meetings";
 import type { MeetingEvent } from "@/model/calendar/types";
 import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
 import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
+import { columnViewStore } from "@/stores/columnViewStore";
+import { COLUMN_VIEW_STORAGE_KEY, DEFAULT_COLUMN_VIEW_PREFS } from "@/ui/columnViewPreference";
 
 // Pin the live clock so the meeting fixtures stay "today" as real time moves.
 vi.mock("@/stores/nowStore", () => ({
@@ -71,7 +73,13 @@ setMessages({
     meetingStatsMeetings: "会议",
     meetingStatsPending: "待补结论",
     meetingUntitled: "（无标题会议）",
-    meetingAllDay: "全天"
+    meetingAllDay: "全天",
+    columnViewAll: "全部展示",
+    columnViewPriority: "按优先级",
+    columnViewStart: "按开始日期",
+    columnViewDue: "按到期日期",
+    columnViewNoDue: "无到期日",
+    columnViewAria: "显示方式"
 }, "zh-CN");
 
 interface BoardProps {
@@ -142,6 +150,8 @@ const OPEN_DELAY_MS = 250;
 
 beforeEach(() => {
     vi.useFakeTimers();
+    localStorage.clear();
+    columnViewStore.set({ ...DEFAULT_COLUMN_VIEW_PREFS });
     settingsStore.set({
         ...DEFAULT_SETTINGS,
         priorityLabels: { ...DEFAULT_SETTINGS.priorityLabels }
@@ -1179,5 +1189,178 @@ describe("KanbanBoard meeting column", () => {
         // The ring + eight short rays glyph reads as a small sun.
         expect(svg?.innerHTML).not.toContain("M10 2.5v2");
         expect(svg?.querySelector("path")?.getAttribute("d")).toBeTruthy();
+    });
+});
+
+describe("column display modes", () => {
+    async function chooseMode(column: Element, mode: string): Promise<void> {
+        await fireEvent.click(column.querySelector('[data-testid="column-view-button"]') as Element);
+        await tick();
+        await fireEvent.click(column.querySelector(`[data-testid="column-view-${mode}"]`) as Element);
+        await tick();
+    }
+
+    function headers(column: Element): Element[] {
+        return [...column.querySelectorAll('[data-testid^="task-group-header-"]')];
+    }
+
+    it("offers a display-mode menu on the todo and doing columns only", () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([
+                task("t1", "todo", "未开始"),
+                task("t2", "doing", "进行中"),
+                task("t3", "done", "已完成")
+            ])
+        });
+        expect(
+            getByTestId("column-todo").querySelector('[data-testid="column-view-button"]')
+        ).toBeTruthy();
+        expect(
+            getByTestId("column-doing").querySelector('[data-testid="column-view-button"]')
+        ).toBeTruthy();
+        expect(
+            getByTestId("column-done").querySelector('[data-testid="column-view-button"]')
+        ).toBeNull();
+        expect(document.querySelectorAll('[data-testid="column-view-button"]').length).toBe(2);
+    });
+
+    it("groups the todo column by priority, hiding empty priorities", async () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([
+                task("p2a", "todo", "P2 晚", { priority: "2", start: "2026-12-09" }),
+                task("p0", "todo", "P0", { priority: "0", start: "2026-12-10" }),
+                task("p2b", "todo", "P2 早", { priority: "2", start: "2026-12-08" })
+            ])
+        });
+        const column = getByTestId("column-todo");
+        await chooseMode(column, "priority");
+
+        const groupHeaders = headers(column);
+        expect(groupHeaders.map((header) => header.getAttribute("data-group"))).toEqual([
+            "p0",
+            "p2"
+        ]);
+        expect(groupHeaders[0].textContent).toContain("P0 高");
+        expect(
+            groupHeaders[1].querySelector('[data-testid="task-group-count-todo-p2"]')?.textContent
+        ).toBe("2");
+        const cards = [...column.querySelectorAll(".task-card")].map((card) =>
+            card.getAttribute("data-testid")
+        );
+        expect(cards).toEqual(["task-p0", "task-p2b", "task-p2a"]);
+    });
+
+    it("groups the todo column by start date, oldest first", async () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([
+                task("later", "todo", "晚", { start: "2026-12-20" }),
+                task("earlier", "todo", "早", { start: "2026-12-01" })
+            ])
+        });
+        const column = getByTestId("column-todo");
+        columnViewStore.set({ todo: "start", doing: "flat" });
+        await tick();
+
+        const groupHeaders = headers(column);
+        expect(groupHeaders.map((header) => header.getAttribute("data-group"))).toEqual([
+            "start-2026-12-01",
+            "start-2026-12-20"
+        ]);
+    });
+
+    it("groups the todo column by due date and keeps a no-due group last", async () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([
+                task("none", "todo", "无到期"),
+                task("late", "todo", "晚到期", { end: "2026-12-31" }),
+                task("early", "todo", "早到期", { end: "2026-12-05" })
+            ])
+        });
+        const column = getByTestId("column-todo");
+        columnViewStore.set({ todo: "due", doing: "flat" });
+        await tick();
+
+        const groupHeaders = headers(column);
+        expect(groupHeaders.map((header) => header.getAttribute("data-group"))).toEqual([
+            "due-2026-12-05",
+            "due-2026-12-31",
+            "no-due"
+        ]);
+        expect(groupHeaders[2].textContent).toContain("无到期日");
+    });
+
+    it("restores the saved mode and persists a new one per column", async () => {
+        columnViewStore.set({ todo: "due", doing: "flat" });
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([task("t1", "todo", "A", { end: "2026-12-31" })])
+        });
+        expect(
+            getByTestId("column-todo").querySelector('[data-testid="column-view-button"]')
+                ?.textContent
+        ).toContain("按到期日期");
+
+        await chooseMode(getByTestId("column-doing"), "priority");
+        expect(JSON.parse(localStorage.getItem(COLUMN_VIEW_STORAGE_KEY) ?? "{}")).toEqual({
+            todo: "due",
+            doing: "priority"
+        });
+    });
+
+    it("filters before grouping, so group counts follow the search", async () => {
+        columnViewStore.set({ todo: "start", doing: "flat" });
+        const props = baseProps([
+            task("alpha", "todo", "Alpha", { start: "2026-12-01" }),
+            task("beta", "todo", "Beta", { start: "2026-12-02" })
+        ]);
+        props.filter = { ...props.filter, search: "Alpha" };
+        const { getByTestId } = render(KanbanBoard, { props });
+
+        const column = getByTestId("column-todo");
+        const groupHeaders = headers(column);
+        expect(groupHeaders.length).toBe(1);
+        expect(
+            groupHeaders[0].querySelector('[data-testid="task-group-count-todo-start-2026-12-01"]')
+                ?.textContent
+        ).toBe("1");
+    });
+
+    it("uses the configured priority labels and colours in group headers", async () => {
+        settingsStore.set({
+            ...DEFAULT_SETTINGS,
+            priorityLabels: { "0": "紧急", "1": "中", "2": "普通" }
+        });
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([task("p0", "todo", "P0", { priority: "0" })])
+        });
+        const column = getByTestId("column-todo");
+        columnViewStore.set({ todo: "priority", doing: "flat" });
+        await tick();
+        const groupHeader = column.querySelector('[data-testid="task-group-header-todo-p0"]');
+        expect(groupHeader?.textContent).toContain("紧急");
+        expect(groupHeader?.classList.contains("priority-0")).toBe(true);
+    });
+
+    it("labels tomorrow in start-date groups", async () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([task("tomorrow", "todo", "明天的事", { start: "2026-12-08" })])
+        });
+        const column = getByTestId("column-todo");
+        columnViewStore.set({ todo: "start", doing: "flat" });
+        await tick();
+        expect(
+            column.querySelector('[data-testid="task-group-header-todo-start-2026-12-08"]')
+                ?.textContent
+        ).toContain("明天 ·");
+    });
+
+    it("does not write anything when dropping inside a grouped column", async () => {
+        columnViewStore.set({ todo: "priority", doing: "flat" });
+        const onStatusChange = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: { ...baseProps([task("t1", "todo", "写周报")]), onStatusChange }
+        });
+        await fireEvent.dragStart(getByTestId("task-t1"));
+        await fireEvent.drop(getByTestId("column-todo"));
+        expect(onStatusChange).not.toHaveBeenCalled();
     });
 });
