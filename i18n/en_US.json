@@ -271,7 +271,6 @@
   "meetingLocation": "Location",
   "meetingAttendees": "Attendees",
   "meetingSource": "Source",
-  "meetingNotStartedHint": "You can take notes after the meeting starts",
   "meetingUnrecordedHint": "This meeting has no notes yet",
   "meetingConclusionHeading": "Conclusion",
   "meetingSaveConclusion": "Save conclusion",

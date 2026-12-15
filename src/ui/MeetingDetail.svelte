@@ -54,7 +54,6 @@
     // Live clock unless a caller pins one (tests).
     const current = $derived(now ?? $nowStore);
     const status = $derived(meeting === null ? "pending" : meetingCardStatus(meeting, current));
-    const readOnly = $derived(status === "upcoming");
     const title = $derived(
         meeting === null || meeting.event.title.trim() === ""
             ? t("meetingUntitled", "（无标题会议）")
@@ -71,7 +70,7 @@
     });
 
     function submitConclusion(): void {
-        if (meeting === null || readOnly) {
+        if (meeting === null) {
             return;
         }
         void onSaveConclusion(meeting.blockId, draft);
@@ -148,11 +147,6 @@
             {/if}
         </dl>
 
-        {#if readOnly}
-            <p class="meeting-hint" data-testid="meeting-not-started">
-                {t("meetingNotStartedHint", "会议开始后可记录")}
-            </p>
-        {/if}
         {#if status === "pending"}
             <p class="meeting-hint" data-testid="meeting-unrecorded">
                 {t("meetingUnrecordedHint", "这场会议还没记录结论")}
@@ -164,14 +158,12 @@
             <textarea
                 class="meeting-conclusion"
                 data-testid="meeting-conclusion-input"
-                disabled={readOnly}
                 bind:value={draft}
             ></textarea>
             <button
                 class="kanban-button kanban-button-primary"
                 type="button"
                 data-testid="meeting-save-conclusion"
-                disabled={readOnly}
                 onclick={submitConclusion}
             >{t("meetingSaveConclusion", "保存结论")}</button>
         </section>
@@ -213,14 +205,12 @@
                     type="text"
                     data-testid="meeting-action-input"
                     placeholder={t("meetingActionPlaceholder", "输入行动项…")}
-                    disabled={readOnly}
                     bind:value={actionText}
                 />
                 <button
                     class="kanban-button"
                     type="button"
                     data-testid="meeting-add-action"
-                    disabled={readOnly}
                     onclick={submitAction}
                 >{t("meetingAddAction", "添加行动项")}</button>
             </div>

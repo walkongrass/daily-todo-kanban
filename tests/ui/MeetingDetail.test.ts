@@ -15,7 +15,6 @@ setMessages(
         meetingCancelled: "已取消",
         meetingRemoved: "已从日历移除",
         meetingRescheduled: "已改期",
-        meetingNotStartedHint: "会议开始后可记录",
         meetingUnrecordedHint: "这场会议还没记录结论",
         meetingConclusionHeading: "结论",
         meetingSaveConclusion: "保存结论",
@@ -108,15 +107,34 @@ describe("MeetingDetail", () => {
         expect(getByText("Bob")).toBeTruthy();
     });
 
-    it("is read-only before the meeting starts", () => {
-        const { getByTestId } = render(MeetingDetail, {
-            props: props({ now: new Date(2026, 11, 11, 9, 0, 0) })
+    it("stays editable before the meeting starts", async () => {
+        const onSaveConclusion = vi.fn();
+        const onAddAction = vi.fn();
+        const { getByTestId, queryByTestId } = render(MeetingDetail, {
+            props: props({
+                now: new Date(2026, 11, 11, 9, 0, 0),
+                onSaveConclusion,
+                onAddAction
+            })
         });
-        expect(getByTestId("meeting-not-started")).toBeTruthy();
-        expect((getByTestId("meeting-conclusion-input") as HTMLTextAreaElement).disabled).toBe(true);
-        expect((getByTestId("meeting-save-conclusion") as HTMLButtonElement).disabled).toBe(true);
-        expect((getByTestId("meeting-action-input") as HTMLInputElement).disabled).toBe(true);
-        expect((getByTestId("meeting-add-action") as HTMLButtonElement).disabled).toBe(true);
+        expect(queryByTestId("meeting-not-started")).toBeNull();
+        expect(queryByTestId("meeting-unrecorded")).toBeNull();
+        expect(getByTestId("meeting-detail").textContent).toContain("未开始");
+        expect((getByTestId("meeting-conclusion-input") as HTMLTextAreaElement).disabled).toBe(false);
+        expect((getByTestId("meeting-save-conclusion") as HTMLButtonElement).disabled).toBe(false);
+        expect((getByTestId("meeting-action-input") as HTMLInputElement).disabled).toBe(false);
+        expect((getByTestId("meeting-add-action") as HTMLButtonElement).disabled).toBe(false);
+
+        const conclusion = getByTestId("meeting-conclusion-input") as HTMLTextAreaElement;
+        await fireEvent.input(conclusion, { target: { value: "会前结论" } });
+        fireEvent.click(getByTestId("meeting-save-conclusion"));
+        expect(onSaveConclusion).toHaveBeenCalledWith("c1", "会前结论");
+
+        const action = getByTestId("meeting-action-input") as HTMLInputElement;
+        await fireEvent.input(action, { target: { value: "会前发议程" } });
+        await fireEvent.click(getByTestId("meeting-add-action"));
+        await tick();
+        expect(onAddAction).toHaveBeenCalledWith("c1", "会前发议程");
     });
 
     it("saves the edited conclusion", async () => {

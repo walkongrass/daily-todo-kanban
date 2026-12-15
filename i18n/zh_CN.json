@@ -271,7 +271,6 @@
   "meetingLocation": "地点",
   "meetingAttendees": "参与人",
   "meetingSource": "来源",
-  "meetingNotStartedHint": "会议开始后可记录",
   "meetingUnrecordedHint": "这场会议还没记录结论",
   "meetingConclusionHeading": "结论",
   "meetingSaveConclusion": "保存结论",
