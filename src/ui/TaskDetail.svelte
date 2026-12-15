@@ -92,9 +92,16 @@
     let sortOrder = $state<"desc" | "asc">("desc");
 
     // The values the latest saves submitted; used to skip duplicate saves and
-    // to detect external updates without clobbering an unsaved draft.
-    let savedTitle = untrack(() => task.title);
-    let savedDescription = untrack(() => task.description);
+    // to detect external updates without clobbering an unsaved draft. These are
+    // reactive: the dirty derivations must recompute when a save advances the
+    // baseline even if the draft string itself did not change (e.g. the
+    // read-back equals the draft after Markdown normalization).
+    let savedTitle = $state(untrack(() => task.title));
+    let savedDescription = $state(untrack(() => task.description));
+    // Last prop values seen by the sync effect. A prop change that merely
+    // catches up with our own save is not an external edit.
+    let seenTitle = untrack(() => task.title);
+    let seenDescription = untrack(() => task.description);
     let savingDescription = $state(false);
     let descriptionSavedFlash = $state(false);
     let descriptionSavedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -128,13 +135,27 @@
         // A different task always resets the editable copies, even when the
         // two tasks happen to share text; otherwise only an externally updated
         // value replaces the local copy, so an unsaved draft survives.
-        if (taskChanged || task.title !== savedTitle) {
+        if (taskChanged) {
             title = task.title;
             savedTitle = task.title;
+            seenTitle = task.title;
+        } else if (task.title !== seenTitle) {
+            seenTitle = task.title;
+            if (task.title !== savedTitle) {
+                title = task.title;
+                savedTitle = task.title;
+            }
         }
-        if (taskChanged || task.description !== savedDescription) {
+        if (taskChanged) {
             descriptionDraft = task.description;
             savedDescription = task.description;
+            seenDescription = task.description;
+        } else if (task.description !== seenDescription) {
+            seenDescription = task.description;
+            if (task.description !== savedDescription) {
+                descriptionDraft = task.description;
+                savedDescription = task.description;
+            }
         }
         if (taskChanged) {
             showAllLogs = false;

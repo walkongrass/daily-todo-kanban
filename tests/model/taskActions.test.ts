@@ -618,9 +618,9 @@ describe("saveTaskDescription (rich v2)", () => {
             previousID: "title1"
         });
         expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
-            { id: "new-1", attrs: { "custom-todo-desc": "1" } },
-            { id: "new-2", attrs: { "custom-todo-desc": "1" } },
-            { id: "new-3", attrs: { "custom-todo-desc": "1" } }
+            { id: "new-1", attrs: { "custom-todo-desc": "1", "custom-todo-desc-seq": "1" } },
+            { id: "new-2", attrs: { "custom-todo-desc": "1", "custom-todo-desc-seq": "2" } },
+            { id: "new-3", attrs: { "custom-todo-desc": "1", "custom-todo-desc-seq": "3" } }
         ]);
         expect(updated).toEqual({ ...TASK, description: markdown });
         expect(callsTo("/api/block/updateBlock")).toHaveLength(0);

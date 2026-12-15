@@ -227,7 +227,9 @@ export async function readTaskDescription(taskId: string): Promise<string> {
  * Every existing `custom-todo-desc=1` block is deleted, then the whole
  * Markdown payload is appended once right after the title paragraph; the
  * kernel splits it into blocks natively (fenced code blocks with blank lines
- * survive). Each newly created block is tagged `custom-todo-desc=1`; the
+ * survive). Each newly created block is tagged `custom-todo-desc=1` and
+ * `custom-todo-desc-seq=1..n` in document order (SQL `created` only has
+ * second precision, so same-second blocks need an explicit order); the
  * title paragraph and progress blocks are never touched. Blank text clears
  * the description. The returned task carries the normalized read-back built
  * from the created blocks, so callers can reset their draft and baseline.
@@ -247,8 +249,12 @@ export async function saveTaskDescription(task: Task, text: string): Promise<Tas
     await appendBlock(task.id, payload, titleId);
     const after = await getChildBlocks(task.id);
     const created = after.filter((child) => !beforeIds.has(child.id));
-    for (const child of created) {
-        await setBlockAttrs(child.id, { "custom-todo-desc": "1" });
+    for (let index = 0; index < created.length; index += 1) {
+        const child = created[index];
+        await setBlockAttrs(child.id, {
+            "custom-todo-desc": "1",
+            "custom-todo-desc-seq": String(index + 1)
+        });
     }
     const description = readDescriptionFromBlocks(created);
     return { ...task, description };

@@ -10,16 +10,19 @@ beforeEach(() => {
     statements = [];
 });
 
-function fakeKernel(overrides: { taskIds?: string[]; blocks?: any[]; attrs?: any[]; logs?: any[]; descs?: any[] }) {
+function fakeKernel(overrides: { taskIds?: string[]; blocks?: any[]; attrs?: any[]; logs?: any[]; descs?: any[]; children?: any[] }) {
     configureApi(async (url, body: any) => {
         if (url === "/api/attr/batchSetBlockAttrs") {
             batchCalls.push(body.blockAttrs);
             return { code: 0, msg: "", data: null };
         }
+        if (url === "/api/block/getChildBlocks") {
+            return { code: 0, msg: "", data: overrides.children ?? [] };
+        }
         if (url !== "/api/query/sql") throw new Error(`unexpected ${url}`);
         const stmt: string = body.stmt;
         statements.push(stmt);
-        if (stmt.includes("FROM attributes a") && stmt.includes("custom-todo")) {
+        if (stmt.includes("SELECT a.block_id AS id FROM attributes a")) {
             return { code: 0, msg: "", data: (overrides.taskIds ?? []).map(id => ({ id })) };
         }
         if (
@@ -135,9 +138,9 @@ it("loads descriptions and log counts that follow a heading block in SQL", async
         blocks: [taskBlock("t1")],
         attrs: [DOC_ATTR],
         descs: [
-            { task_id: "t1", type: "h", markdown: "## 本周结论" },
-            { task_id: "t1", type: "p", markdown: "**核心** 段落" },
-            { task_id: "t1", type: "l", markdown: "- 项一\n- 项二" }
+            { task_id: "t1", type: "h", markdown: "## 本周结论", seq: "1" },
+            { task_id: "t1", type: "p", markdown: "**核心** 段落", seq: "2" },
+            { task_id: "t1", type: "l", markdown: "- 项一\n- 项二", seq: "3" }
         ],
         logs: [{ task_id: "t1", count: 3 }]
     });
@@ -186,9 +189,9 @@ it("joins new-format description blocks with blank lines without unescaping", as
         blocks: [taskBlock("t1")],
         attrs: [DOC_ATTR],
         descs: [
-            { task_id: "t1", type: "h", markdown: "## 标题" },
-            { task_id: "t1", type: "p", markdown: "**粗体** 段落" },
-            { task_id: "t1", type: "l", markdown: "- 项一\n- 项二" }
+            { task_id: "t1", type: "h", markdown: "## 标题", seq: "1" },
+            { task_id: "t1", type: "p", markdown: "**粗体** 段落", seq: "2" },
+            { task_id: "t1", type: "l", markdown: "- 项一\n- 项二", seq: "3" }
         ]
     });
 
@@ -242,9 +245,9 @@ it("joins multiple description blocks in SQL result order with blank lines", asy
         blocks: [taskBlock("t1"), taskBlock("t2")],
         attrs: [DOC_ATTR],
         descs: [
-            { task_id: "t1", type: "p", markdown: "first" },
-            { task_id: "t1", type: "p", markdown: "second" },
-            { task_id: "t2", type: "p", markdown: "other" }
+            { task_id: "t1", type: "p", markdown: "first", seq: "1" },
+            { task_id: "t1", type: "p", markdown: "second", seq: "2" },
+            { task_id: "t2", type: "p", markdown: "other", seq: "1" }
         ]
     });
 
@@ -253,4 +256,66 @@ it("joins multiple description blocks in SQL result order with blank lines", asy
     const descriptions = new Map(tasks.map((task) => [task.id, task.description]));
     expect(descriptions.get("t1")).toBe("first\n\nsecond");
     expect(descriptions.get("t2")).toBe("other");
+});
+
+it("orders same-second description blocks by custom-todo-desc-seq even when SQL rows arrive shuffled", async () => {
+    fakeKernel({
+        taskIds: ["t1"],
+        blocks: [taskBlock("t1")],
+        attrs: [DOC_ATTR],
+        descs: [
+            { task_id: "t1", type: "l", markdown: "- 项一\n- 项二", seq: "3" },
+            { task_id: "t1", type: "p", markdown: "正文段落", seq: "1" },
+            { task_id: "t1", type: "p", markdown: "![](assets/a.png)", seq: "2" }
+        ]
+    });
+
+    const tasks = await loadTasks("nb");
+
+    expect(tasks[0].description).toBe("正文段落\n\n![](assets/a.png)\n\n- 项一\n- 项二");
+    const descStmt = statements.find((stmt) => stmt.includes("custom-todo-desc-seq"));
+    expect(descStmt).toBeDefined();
+    expect(descStmt).toContain("WHERE a.block_id=b.id AND a.name='custom-todo-desc-seq'");
+});
+
+it("orders description seq numerically, not lexicographically", async () => {
+    fakeKernel({
+        taskIds: ["t1"],
+        blocks: [taskBlock("t1")],
+        attrs: [DOC_ATTR],
+        descs: [
+            { task_id: "t1", type: "p", markdown: "十", seq: "10" },
+            { task_id: "t1", type: "p", markdown: "二", seq: "2" },
+            { task_id: "t1", type: "p", markdown: "九", seq: "9" },
+            { task_id: "t1", type: "p", markdown: "一", seq: "1" }
+        ]
+    });
+
+    const tasks = await loadTasks("nb");
+
+    expect(tasks[0].description).toBe("一\n\n二\n\n九\n\n十");
+});
+
+it("orders pre-seq multi-block descriptions by the immediate document order", async () => {
+    fakeKernel({
+        taskIds: ["t1"],
+        blocks: [taskBlock("t1")],
+        attrs: [DOC_ATTR],
+        children: [
+            { id: "title", type: "p", markdown: "写周报" },
+            { id: "dh", type: "h", markdown: "## 标题" },
+            { id: "dp", type: "p", markdown: "正文" },
+            { id: "di", type: "p", markdown: "![](assets/a.png)" }
+        ],
+        // Same-second SQL rows without seq, returned out of document order.
+        descs: [
+            { task_id: "t1", id: "di", type: "p", markdown: "![](assets/a.png)" },
+            { task_id: "t1", id: "dp", type: "p", markdown: "正文" },
+            { task_id: "t1", id: "dh", type: "h", markdown: "## 标题" }
+        ]
+    });
+
+    const tasks = await loadTasks("nb");
+
+    expect(tasks[0].description).toBe("## 标题\n\n正文\n\n![](assets/a.png)");
 });

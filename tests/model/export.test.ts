@@ -511,9 +511,9 @@ describe("export with heading-nested rich blocks", () => {
         // for queries that walk the parent_id tree. A plain parent_id filter
         // would see just the heading and drop the rest.
         const descBlocks = [
-            { type: "h", markdown: "## 本周结论" },
-            { type: "p", markdown: "**核心** 段落" },
-            { type: "p", markdown: "![](assets/desc.png)" }
+            { id: "d1", type: "h", markdown: "## 本周结论", seq: "1" },
+            { id: "d2", type: "p", markdown: "**核心** 段落", seq: "2" },
+            { id: "d3", type: "p", markdown: "![](assets/desc.png)", seq: "3" }
         ];
         const parts = [
             { id: "ph", markdown: "## 第一次进展", log_id: "log1", seq: "1" },
@@ -561,7 +561,8 @@ describe("export with heading-nested rich blocks", () => {
             }
             if (stmt.includes("custom-todo-desc")) {
                 const rows = descBlocks.map((block) => ({ task_id: "t1", ...block }));
-                return ok(usesTree ? rows : rows.slice(0, 1));
+                // Same-second rows arrive in arbitrary SQL order; seq restores it.
+                return ok(usesTree ? [...rows].reverse() : rows.slice(0, 1));
             }
             if (!usesTree) {
                 return ok([]);

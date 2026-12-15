@@ -610,6 +610,45 @@ describe("TaskDetail", () => {
         expect(getByTestId("description-saved")).toBeTruthy();
     });
 
+    it("clears the dirty flag and flashes saved when the readback equals the draft", async () => {
+        const onSaveDescription = vi.fn().mockResolvedValue("普通描述\n\n第二段");
+        const onClose = vi.fn();
+        const { getByTestId, queryByTestId, container } = render(TaskDetail, {
+            props: baseProps({ onSaveDescription, onClose })
+        });
+        const input = getByTestId("detail-description-input") as HTMLTextAreaElement;
+        await fireEvent.input(input, { target: { value: "普通描述\n\n第二段" } });
+        expect(getByTestId("description-dirty")).toBeTruthy();
+
+        await fireEvent.click(getByTestId("save-description-button"));
+        await waitFor(() => expect(onSaveDescription).toHaveBeenCalled());
+        await waitFor(() => expect(queryByTestId("description-dirty")).toBeNull());
+        expect(getByTestId("description-saved")).toBeTruthy();
+
+        vi.mocked(confirm).mockClear();
+        await fireEvent.click(container.querySelector(".task-detail-close") as HTMLElement);
+        expect(confirm).not.toHaveBeenCalled();
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("adopts a later external description update after a save without a prop catch-up", async () => {
+        const onSaveDescription = vi.fn().mockResolvedValue("保存结果");
+        const { getByTestId, queryByTestId, rerender } = render(TaskDetail, {
+            props: baseProps({ onSaveDescription })
+        });
+        const input = getByTestId("detail-description-input") as HTMLTextAreaElement;
+        await fireEvent.input(input, { target: { value: "新草稿" } });
+        await fireEvent.click(getByTestId("save-description-button"));
+        await waitFor(() => expect(input.value).toBe("保存结果"));
+        expect(queryByTestId("description-dirty")).toBeNull();
+
+        // The parent never echoed the save; a later real external edit must win.
+        await rerender({ task: task({ description: "外部新值" }) });
+        await waitFor(() => expect(input.value).toBe("外部新值"));
+        expect((input as HTMLTextAreaElement).value).toBe("外部新值");
+        expect(queryByTestId("description-dirty")).toBeNull();
+    });
+
     it("does not resubmit an unchanged description", async () => {
         const onSaveDescription = vi.fn();
         const { getByTestId, queryByTestId } = render(TaskDetail, {

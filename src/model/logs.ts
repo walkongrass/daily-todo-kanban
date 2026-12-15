@@ -234,6 +234,49 @@ async function appendImagesAfter(
     return images;
 }
 
+function hasDuplicateCreated(rows: { created: string }[]): boolean {
+    const seen = new Set<string>();
+    for (const row of rows) {
+        if (row.created !== "" && seen.has(row.created)) {
+            return true;
+        }
+        seen.add(row.created);
+    }
+    return false;
+}
+
+/**
+ * SQL `created` has second precision, so log roots added within the same
+ * second tie and the SQL index may return them in any order. When a tie
+ * exists, order the rows by their position in the immediate child list
+ * (document order); unique timestamps keep the SQL order.
+ */
+async function orderLogRootsByDocument<T extends { id: string; created: string }>(
+    taskId: string,
+    rows: T[]
+): Promise<T[]> {
+    if (rows.length < 2 || !hasDuplicateCreated(rows)) {
+        return rows;
+    }
+    try {
+        const children = await getChildBlocks(taskId);
+        const position = new Map(children.map((child, index) => [child.id, index]));
+        if (!rows.some((row) => position.has(row.id))) {
+            return rows;
+        }
+        return rows
+            .map((row, index) => ({
+                row,
+                index,
+                order: position.get(row.id) ?? Number.MAX_SAFE_INTEGER
+            }))
+            .sort((left, right) => left.order - right.order || left.index - right.index)
+            .map(({ row }) => row);
+    } catch {
+        return rows;
+    }
+}
+
 /**
  * Loads a task's progress entries, oldest first.
  *
@@ -252,9 +295,12 @@ export async function loadLogs(taskId: string): Promise<LogEntry[]> {
             `WHERE b.id IN (SELECT block_id FROM attributes WHERE name='custom-todo-log' AND value='1') ` +
             `ORDER BY b.created ASC LIMIT ${SQL_ROW_LIMIT};`
     );
-    const images = await loadImagesForTask(taskId);
-    const parts = await loadPartsForTask(taskId);
-    const entries: LogEntry[] = rows.map((row) => ({
+    const [orderedRows, images, parts] = await Promise.all([
+        orderLogRootsByDocument(taskId, rows),
+        loadImagesForTask(taskId),
+        loadPartsForTask(taskId)
+    ]);
+    const entries: LogEntry[] = orderedRows.map((row) => ({
         id: row.id,
         content: row.content,
         created: row.created,
@@ -289,19 +335,31 @@ export async function loadLogsForTasks(
             `WHERE b.id IN (SELECT block_id FROM attributes WHERE name='custom-todo-log' AND value='1') ` +
             `ORDER BY b.created ASC LIMIT ${SQL_ROW_LIMIT};`
     );
+    const rowsByTask = new Map<string, BatchLogRow[]>();
     for (const row of rows) {
-        const entry: LogEntry = {
-            id: row.id,
-            content: row.content,
-            created: row.created,
-            auto: row.auto === "1"
-        };
-        const bucket = result.get(row.task_id);
+        const bucket = rowsByTask.get(row.task_id);
         if (bucket === undefined) {
-            result.set(row.task_id, [entry]);
+            rowsByTask.set(row.task_id, [row]);
         } else {
-            bucket.push(entry);
+            bucket.push(row);
         }
+    }
+    const ordered = await Promise.all(
+        [...rowsByTask.entries()].map(async ([taskId, bucket]) => ({
+            taskId,
+            rows: await orderLogRootsByDocument(taskId, bucket)
+        }))
+    );
+    for (const { taskId, rows: taskRows } of ordered) {
+        result.set(
+            taskId,
+            taskRows.map((row) => ({
+                id: row.id,
+                content: row.content,
+                created: row.created,
+                auto: row.auto === "1"
+            }))
+        );
     }
     const images = await loadImagesForTasks(taskIds);
     const parts = await loadPartsForTasks(taskIds);

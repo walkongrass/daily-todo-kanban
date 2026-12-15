@@ -311,6 +311,32 @@ describe("loadLogs", () => {
         ]);
     });
 
+    it("orders same-second log roots by the immediate document order", async () => {
+        fakeKernel({
+            "/api/query/sql": (body) => {
+                const stmt: string = body.stmt;
+                if (stmt.includes("custom-todo-image-log") || stmt.includes("custom-todo-log-part")) {
+                    return ok([]);
+                }
+                // SQL tie order is arbitrary for equal created values: return reversed.
+                return ok([
+                    { id: "p2", content: "第二条", created: "20261207143000", auto: null },
+                    { id: "p1", content: "第一条", created: "20261207143000", auto: null }
+                ]);
+            },
+            "/api/block/getChildBlocks": () =>
+                ok([
+                    { id: "title", type: "p", markdown: "标题" },
+                    { id: "p1", type: "p", markdown: "第一条" },
+                    { id: "p2", type: "p", markdown: "第二条" }
+                ])
+        });
+
+        const entries = await loadLogs("t1");
+
+        expect(entries.map((entry) => entry.id)).toEqual(["p1", "p2"]);
+    });
+
     it("loads roots, body parts and legacy images that follow a description heading", async () => {
         // Reproduce SiYuan's SQL parent_id semantics: blocks after a heading
         // have the heading as parent_id, so a plain parent_id = task filter
@@ -412,6 +438,37 @@ describe("loadLogsForTasks", () => {
             }
         });
         await loadLogsForTasks(["t'1"]);
+    });
+
+    it("orders same-second roots per task by the immediate document order in the batch loader", async () => {
+        fakeKernel({
+            "/api/query/sql": (body) => {
+                const stmt: string = body.stmt;
+                if (stmt.includes("custom-todo-image-log") || stmt.includes("custom-todo-log-part")) {
+                    return ok([]);
+                }
+                return ok([
+                    { task_id: "t1", id: "p2", content: "二", created: "20261207143000", auto: null },
+                    { task_id: "t1", id: "p1", content: "一", created: "20261207143000", auto: null },
+                    { task_id: "t2", id: "q1", content: "唯一", created: "20261207143100", auto: null }
+                ]);
+            },
+            "/api/block/getChildBlocks": (body) => {
+                if (body.id === "t1") {
+                    return ok([
+                        { id: "title", type: "p" },
+                        { id: "p1", type: "p" },
+                        { id: "p2", type: "p" }
+                    ]);
+                }
+                throw new Error("only the tied task should be read immediately");
+            }
+        });
+
+        const result = await loadLogsForTasks(["t1", "t2"]);
+
+        expect(result.get("t1")?.map((entry) => entry.id)).toEqual(["p1", "p2"]);
+        expect(result.get("t2")?.map((entry) => entry.id)).toEqual(["q1"]);
     });
 
     it("loads roots and parts for tasks whose logs follow a description heading", async () => {

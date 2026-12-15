@@ -1,4 +1,4 @@
-import { batchSetBlockAttrs, sql, SQL_ROW_LIMIT, type BlockRow } from "@/api";
+import { batchSetBlockAttrs, getChildBlocks, sql, SQL_ROW_LIMIT, type BlockRow } from "@/api";
 import {
     compareDates,
     coversDate,
@@ -485,8 +485,59 @@ interface LogCountRow {
 
 interface DescRow {
     task_id: string;
+    id?: string;
     type: string;
     markdown: string;
+    seq?: string | null;
+}
+
+function descSeq(row: DescRow): number | null {
+    const raw = row.seq ?? "";
+    if (!/^\d+$/.test(raw)) {
+        return null;
+    }
+    const value = Number(raw);
+    return value > 0 ? value : null;
+}
+
+/**
+ * Orders one task's description blocks. New descriptions carry an explicit
+ * `custom-todo-desc-seq` (1..n) because SQL `created` only has second
+ * precision and SQL tie order is arbitrary; a legacy single block needs no
+ * ordering, and a pre-seq multi-block description falls back to the document
+ * order of the immediate child list.
+ */
+async function orderDescriptionRows(
+    taskId: string,
+    rows: DescRow[]
+): Promise<{ type: string; markdown: string }[]> {
+    const toBlock = (row: DescRow) => ({ type: row.type, markdown: row.markdown });
+    const seqs = rows.map(descSeq);
+    if (seqs.every((value): value is number => value !== null)) {
+        if (new Set(seqs).size === rows.length) {
+            return rows
+                .map((row, index) => ({ row, seq: seqs[index] }))
+                .sort((left, right) => left.seq - right.seq)
+                .map(({ row }) => toBlock(row));
+        }
+    }
+    if (rows.length === 1) {
+        return [toBlock(rows[0])];
+    }
+    try {
+        const children = await getChildBlocks(taskId);
+        const position = new Map(children.map((child, index) => [child.id, index]));
+        return rows
+            .map((row, index) => ({
+                row,
+                index,
+                order: row.id !== undefined ? position.get(row.id) ?? Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER
+            }))
+            .sort((left, right) => left.order - right.order || left.index - right.index)
+            .map(({ row }) => toBlock(row));
+    } catch {
+        return rows.map(toBlock);
+    }
 }
 
 function quoteSql(value: string): string {
@@ -564,24 +615,28 @@ export async function loadTasks(notebook: string): Promise<Task[]> {
     // new description is several Markdown blocks joined with blank lines.
     const descRows = await sql<DescRow>(
         tree +
-            `SELECT sub.task_id AS task_id, b.type, b.markdown ` +
+            `SELECT sub.task_id AS task_id, b.id AS id, b.type AS type, b.markdown AS markdown, ` +
+            `(SELECT a.value FROM attributes a ` +
+            `WHERE a.block_id=b.id AND a.name='custom-todo-desc-seq') AS seq ` +
             `FROM sub JOIN blocks b ON b.id = sub.block_id ` +
             `WHERE b.id IN (SELECT block_id FROM attributes WHERE name = 'custom-todo-desc' AND value = '1') ` +
             `ORDER BY b.created LIMIT ${SQL_ROW_LIMIT};`
     );
-    const descGroups = new Map<string, { type: string; markdown: string }[]>();
+    const descGroups = new Map<string, DescRow[]>();
     for (const row of descRows) {
         const bucket = descGroups.get(row.task_id);
-        const block = { type: row.type, markdown: row.markdown };
         if (bucket === undefined) {
-            descGroups.set(row.task_id, [block]);
+            descGroups.set(row.task_id, [row]);
         } else {
-            bucket.push(block);
+            bucket.push(row);
         }
     }
     const descriptions = new Map<string, string>();
-    for (const [taskId, blocks] of descGroups) {
-        descriptions.set(taskId, readDescriptionFromBlocks(blocks));
+    for (const [taskId, rows] of descGroups) {
+        descriptions.set(
+            taskId,
+            readDescriptionFromBlocks(await orderDescriptionRows(taskId, rows))
+        );
     }
 
     const tasks: Task[] = [];
