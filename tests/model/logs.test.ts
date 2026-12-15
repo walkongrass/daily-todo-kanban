@@ -199,7 +199,8 @@ describe("loadLogs", () => {
             "/api/query/sql": (body) => {
                 const stmt: string = body.stmt;
                 if (stmt.includes("custom-todo-log-part")) {
-                    expect(stmt).toContain("b.parent_id='t1'");
+                    expect(stmt).toContain("WITH RECURSIVE sub(task_id, block_id, depth)");
+                    expect(stmt).toContain("sub.task_id");
                     expect(stmt).toMatch(/\bLIMIT 1000000\b/);
                     return ok([
                         { id: "part2", markdown: "- 项二", log_id: "p2", seq: "2" },
@@ -208,16 +209,17 @@ describe("loadLogs", () => {
                     ]);
                 }
                 if (stmt.includes("custom-todo-image-log")) {
-                    expect(stmt).toContain("b.parent_id='t1'");
+                    expect(stmt).toContain("WITH RECURSIVE sub(task_id, block_id, depth)");
                     expect(stmt).toContain("ORDER BY b.created ASC");
                     expect(stmt).toMatch(/\bLIMIT 1000000\b/);
                     return ok([
                         { id: "img1", markdown: "![](assets/a.png)", log_id: "p1" }
                     ]);
                 }
+                expect(stmt).toContain("WITH RECURSIVE sub(task_id, block_id, depth)");
                 expect(stmt).toContain("SELECT b.id, b.content, b.created");
-                expect(stmt).toContain("FROM blocks b");
-                expect(stmt).toContain("b.parent_id='t1'");
+                expect(stmt).toContain("FROM sub JOIN blocks b");
+                expect(stmt).toContain("b.id = sub.block_id");
                 expect(stmt).toContain(
                     "b.id IN (SELECT block_id FROM attributes WHERE name='custom-todo-log' AND value='1')"
                 );
@@ -272,6 +274,78 @@ describe("loadLogs", () => {
 
         await expect(loadLogs("t1")).resolves.toEqual([]);
     });
+
+    it("loads an automatic log root that follows a description heading", async () => {
+        fakeKernel({
+            "/api/query/sql": (body) => {
+                const stmt: string = body.stmt;
+                const usesTree = stmt.includes("WITH RECURSIVE sub(task_id, block_id, depth)");
+                if (stmt.includes("custom-todo-image-log") || stmt.includes("custom-todo-log-part")) {
+                    return ok([]);
+                }
+                return ok(
+                    usesTree
+                        ? [
+                              {
+                                  id: "p1",
+                                  content: "2026-12-07 09:00 · 状态：未开始 → 进行中",
+                                  created: "1",
+                                  auto: "1"
+                              }
+                          ]
+                        : []
+                );
+            }
+        });
+
+        const entries = await loadLogs("t1");
+
+        expect(entries).toEqual([
+            {
+                id: "p1",
+                content: "2026-12-07 09:00 · 状态：未开始 → 进行中",
+                created: "1",
+                auto: true,
+                images: []
+            }
+        ]);
+    });
+
+    it("loads roots, body parts and legacy images that follow a description heading", async () => {
+        // Reproduce SiYuan's SQL parent_id semantics: blocks after a heading
+        // have the heading as parent_id, so a plain parent_id = task filter
+        // only sees the heading; only the recursive tree reaches them.
+        fakeKernel({
+            "/api/query/sql": (body) => {
+                const stmt: string = body.stmt;
+                const usesTree = stmt.includes("WITH RECURSIVE sub(task_id, block_id, depth)");
+                if (!usesTree) {
+                    return ok([]);
+                }
+                if (stmt.includes("custom-todo-log-part")) {
+                    return ok([
+                        { id: "ph", markdown: "## 第一次进展", log_id: "p2", seq: "1" },
+                        { id: "pp", markdown: "段落正文", log_id: "p2", seq: "2" },
+                        { id: "pi", markdown: "![](assets/r.png)", log_id: "p2", seq: "3" }
+                    ]);
+                }
+                if (stmt.includes("custom-todo-image-log")) {
+                    return ok([{ id: "img1", markdown: "![](assets/a.png)", log_id: "p1" }]);
+                }
+                return ok([
+                    { id: "p1", content: "旧进展", created: "1", auto: null },
+                    { id: "p2", content: "2026-12-07 14:30", created: "2", auto: null }
+                ]);
+            }
+        });
+
+        const entries = await loadLogs("t1");
+
+        expect(entries.map((entry) => entry.id)).toEqual(["p1", "p2"]);
+        expect(entries[0].images).toEqual([{ id: "img1", asset: "assets/a.png" }]);
+        expect(entries[1].body).toBe("## 第一次进展\n\n段落正文\n\n![](assets/r.png)");
+        expect(entries[1].parts?.map((part) => part.id)).toEqual(["ph", "pp", "pi"]);
+    });
 });
 
 describe("loadLogsForTasks", () => {
@@ -285,17 +359,21 @@ describe("loadLogsForTasks", () => {
         fakeKernel({
             "/api/query/sql": (body) => {
                 if (body.stmt.includes("custom-todo-log-part")) {
-                    expect(body.stmt).toContain("b.parent_id IN ('t1','t2')");
+                    expect(body.stmt).toContain("WITH RECURSIVE sub(task_id, block_id, depth)");
+                    expect(body.stmt).toContain("WHERE id IN ('t1','t2')");
                     return ok([
                         { id: "part1", markdown: "第一段", log_id: "p2", seq: "1" },
                         { id: "part2", markdown: "![](assets/r.png)", log_id: "p2", seq: "2" }
                     ]);
                 }
                 if (body.stmt.includes("custom-todo-image-log")) {
-                    expect(body.stmt).toContain("b.parent_id IN ('t1','t2')");
+                    expect(body.stmt).toContain("WITH RECURSIVE sub(task_id, block_id, depth)");
+                    expect(body.stmt).toContain("WHERE id IN ('t1','t2')");
                     return ok([{ id: "img1", markdown: "![](assets/a.png)", log_id: "p3" }]);
                 }
-                expect(body.stmt).toContain("b.parent_id IN ('t1','t2')");
+                expect(body.stmt).toContain("WITH RECURSIVE sub(task_id, block_id, depth)");
+                expect(body.stmt).toContain("WHERE id IN ('t1','t2')");
+                expect(body.stmt).toContain("SELECT sub.task_id AS task_id");
                 expect(body.stmt).toContain("ORDER BY b.created ASC");
                 expect(body.stmt).toMatch(/\bLIMIT 1000000\b/);
                 return ok([
@@ -329,11 +407,41 @@ describe("loadLogsForTasks", () => {
     it("escapes single quotes in task ids", async () => {
         fakeKernel({
             "/api/query/sql": (body) => {
-                expect(body.stmt).toContain("b.parent_id IN ('t''1')");
+                expect(body.stmt).toContain("WHERE id IN ('t''1')");
                 return ok([]);
             }
         });
         await loadLogsForTasks(["t'1"]);
+    });
+
+    it("loads roots and parts for tasks whose logs follow a description heading", async () => {
+        fakeKernel({
+            "/api/query/sql": (body) => {
+                const stmt: string = body.stmt;
+                const usesTree = stmt.includes("WITH RECURSIVE sub(task_id, block_id, depth)");
+                if (!usesTree) {
+                    return ok([]);
+                }
+                if (stmt.includes("custom-todo-log-part")) {
+                    return ok([
+                        { id: "ph", markdown: "## 进展", log_id: "p2", seq: "1" },
+                        { id: "pp", markdown: "正文", log_id: "p2", seq: "2" }
+                    ]);
+                }
+                if (stmt.includes("custom-todo-image-log")) {
+                    return ok([]);
+                }
+                return ok([
+                    { task_id: "t1", id: "p2", content: "2026-12-07 14:30", created: "2", auto: null }
+                ]);
+            }
+        });
+
+        const result = await loadLogsForTasks(["t1", "t2"]);
+
+        expect(result.get("t1")?.[0].body).toBe("## 进展\n\n正文");
+        expect(result.get("t1")?.[0].parts?.map((part) => part.id)).toEqual(["ph", "pp"]);
+        expect(result.get("t2")).toBeUndefined();
     });
 });
 

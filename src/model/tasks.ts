@@ -10,6 +10,7 @@ import {
 } from "@/model/dates";
 import { unescapeBlockMarkdownLine } from "@/model/markdown";
 import { readDescriptionFromBlocks } from "@/model/markdownText";
+import { taskTreeCte } from "@/model/taskTree";
 
 export type TaskStatus = "todo" | "doing" | "done" | "cancelled";
 export type Priority = "0" | "1" | "2";
@@ -545,11 +546,16 @@ export async function loadTasks(notebook: string): Promise<Task[]> {
         }
     }
 
+    // Rows are attributed through the recursive parent_id tree (see
+    // taskTreeCte): a heading block owns the sibling blocks after it in the
+    // SQL index, so their parent_id is the heading id rather than the task id.
+    const tree = taskTreeCte(taskIds);
     const logRows = await sql<LogCountRow>(
-        `SELECT b.parent_id AS task_id, COUNT(*) AS count FROM blocks b ` +
-            `WHERE b.parent_id IN (${quoteSqlList(taskIds)}) ` +
-            `AND b.id IN (SELECT block_id FROM attributes WHERE name = 'custom-todo-log' AND value = '1') ` +
-            `GROUP BY b.parent_id LIMIT ${SQL_ROW_LIMIT};`
+        tree +
+            `SELECT sub.task_id AS task_id, COUNT(*) AS count ` +
+            `FROM sub JOIN blocks b ON b.id = sub.block_id ` +
+            `WHERE b.id IN (SELECT block_id FROM attributes WHERE name = 'custom-todo-log' AND value = '1') ` +
+            `GROUP BY sub.task_id LIMIT ${SQL_ROW_LIMIT};`
     );
     const logCounts = new Map(logRows.map((row) => [row.task_id, Number(row.count)]));
 
@@ -557,9 +563,10 @@ export async function loadTasks(notebook: string): Promise<Task[]> {
     // description is one escaped paragraph (unescaped again for display); a
     // new description is several Markdown blocks joined with blank lines.
     const descRows = await sql<DescRow>(
-        `SELECT b.parent_id AS task_id, b.type, b.markdown FROM blocks b ` +
-            `WHERE b.parent_id IN (${quoteSqlList(taskIds)}) ` +
-            `AND b.id IN (SELECT block_id FROM attributes WHERE name = 'custom-todo-desc' AND value = '1') ` +
+        tree +
+            `SELECT sub.task_id AS task_id, b.type, b.markdown ` +
+            `FROM sub JOIN blocks b ON b.id = sub.block_id ` +
+            `WHERE b.id IN (SELECT block_id FROM attributes WHERE name = 'custom-todo-desc' AND value = '1') ` +
             `ORDER BY b.created LIMIT ${SQL_ROW_LIMIT};`
     );
     const descGroups = new Map<string, { type: string; markdown: string }[]>();

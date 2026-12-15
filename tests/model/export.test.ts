@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { configureApi } from "@/api";
 import { setMessages } from "@/i18n";
 import {
     buildExportDoc,
@@ -15,8 +16,10 @@ import {
     renderExportMarkdown
 } from "@/model/export";
 import type { ExportRange } from "@/model/export";
-import type { LogEntry } from "@/model/logs";
-import type { Task } from "@/model/tasks";
+import { collectDocAssetHits } from "@/model/exportAssets";
+import { buildExportHtml } from "@/model/exportHtml";
+import { loadLogsForTasks, type LogEntry } from "@/model/logs";
+import { loadTasks, type Task } from "@/model/tasks";
 
 setMessages(
     {
@@ -498,5 +501,128 @@ describe("completion stamp in export", () => {
         expect(markdown).not.toContain("11:05");
         expect(markdown).not.toContain("doneAt");
         expect(markdown).not.toContain("done-at");
+    });
+});
+
+describe("export with heading-nested rich blocks", () => {
+    it("renders a heading description and heading progress body through the SQL tree loader", async () => {
+        // SiYuan's SQL index gives a heading ownership of the sibling blocks
+        // after it (parent_id = heading id), so the SQL fake only returns rows
+        // for queries that walk the parent_id tree. A plain parent_id filter
+        // would see just the heading and drop the rest.
+        const descBlocks = [
+            { type: "h", markdown: "## 本周结论" },
+            { type: "p", markdown: "**核心** 段落" },
+            { type: "p", markdown: "![](assets/desc.png)" }
+        ];
+        const parts = [
+            { id: "ph", markdown: "## 第一次进展", log_id: "log1", seq: "1" },
+            { id: "pp", markdown: "段落正文", log_id: "log1", seq: "2" },
+            { id: "pi", markdown: "![](assets/log.png)", log_id: "log1", seq: "3" }
+        ];
+        configureApi(async (url, body: any) => {
+            if (url === "/api/attr/batchSetBlockAttrs") {
+                return { code: 0, msg: "", data: null };
+            }
+            if (url !== "/api/query/sql") {
+                throw new Error(`unexpected ${url}`);
+            }
+            const stmt: string = body.stmt;
+            const ok = (data: any) => ({ code: 0, msg: "", data });
+            const usesTree = stmt.includes("WITH RECURSIVE sub(task_id, block_id, depth)");
+            if (stmt.includes("SELECT a.block_id AS id FROM attributes a")) {
+                return ok([{ id: "t1" }]);
+            }
+            if (stmt.includes("SELECT id, parent_id, root_id, box, path, type, content, markdown, created FROM blocks WHERE id IN")) {
+                return ok([
+                    {
+                        id: "t1",
+                        parent_id: "l1",
+                        root_id: "d1",
+                        box: "nb",
+                        path: "/d.sy",
+                        type: "i",
+                        content: "写周报",
+                        markdown: "- [ ] 写周报",
+                        created: "20261207100000"
+                    }
+                ]);
+            }
+            if (stmt.includes("FROM attributes") && stmt.includes("name LIKE 'custom-todo%'")) {
+                return ok([
+                    { block_id: "d1", name: "custom-dailynote-20261207", value: "20261207" },
+                    { block_id: "t1", name: "custom-todo-status", value: "doing" },
+                    { block_id: "t1", name: "custom-todo-priority", value: "2" },
+                    { block_id: "t1", name: "custom-todo-start", value: "2026-12-07" }
+                ]);
+            }
+            if (stmt.includes("custom-todo-log") && stmt.includes("COUNT(*)")) {
+                return ok(usesTree ? [{ task_id: "t1", count: 1 }] : []);
+            }
+            if (stmt.includes("custom-todo-desc")) {
+                const rows = descBlocks.map((block) => ({ task_id: "t1", ...block }));
+                return ok(usesTree ? rows : rows.slice(0, 1));
+            }
+            if (!usesTree) {
+                return ok([]);
+            }
+            if (stmt.includes("custom-todo-log-part")) {
+                return ok(parts);
+            }
+            if (stmt.includes("custom-todo-image-log")) {
+                return ok([]);
+            }
+            return ok([
+                {
+                    task_id: "t1",
+                    id: "log1",
+                    content: "2026-12-07 14:30",
+                    created: "2",
+                    auto: null
+                }
+            ]);
+        });
+
+        const tasks = await loadTasks("nb");
+        expect(tasks[0].description).toBe(
+            "## 本周结论\n\n**核心** 段落\n\n![](assets/desc.png)"
+        );
+        expect(tasks[0].logCount).toBe(1);
+        const logsByTask = await loadLogsForTasks(tasks.map((task) => task.id));
+        expect(logsByTask.get("t1")?.[0].body).toBe(
+            "## 第一次进展\n\n段落正文\n\n![](assets/log.png)"
+        );
+
+        const input = {
+            tasks,
+            logsByTask,
+            range: RANGE_ALL,
+            logOrder: "asc" as const,
+            includeAuto: false,
+            priorityLabels: { "0": "", "1": "", "2": "" } as any,
+            now: new Date(2026, 11, 10, 21, 30)
+        };
+
+        const markdown = buildExportMarkdown(input);
+        expect(markdown).toContain("## 本周结论");
+        expect(markdown).toContain("**核心** 段落");
+        expect(markdown).toContain("![](assets/desc.png)");
+        expect(markdown).toContain("        - 2026-12-07 14:30");
+        expect(markdown).toContain("          ## 第一次进展");
+        expect(markdown).toContain("          段落正文");
+        expect(markdown).toContain("          ![](assets/log.png)");
+
+        const doc = buildExportDoc(input);
+        const html = buildExportHtml(doc);
+        expect(html).toContain("<h2>本周结论</h2>");
+        expect(html).toContain("<strong>核心</strong> 段落");
+        expect(html).toContain("<h2>第一次进展</h2>");
+        expect(html).toContain("段落正文");
+
+        const hits = collectDocAssetHits(doc);
+        expect(hits.map((hit) => `${hit.location}:${hit.path}`)).toEqual([
+            "description:assets/desc.png",
+            "progress:assets/log.png"
+        ]);
     });
 });

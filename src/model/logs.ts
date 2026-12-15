@@ -9,6 +9,7 @@ import {
 import { nowStamp } from "@/model/dates";
 import { TaskValidationError } from "@/model/errors";
 import { imageRefMarkdown, parseStandaloneImage } from "@/model/images";
+import { taskTreeCte } from "@/model/taskTree";
 
 /** Block attribute linking an image block to its progress-log paragraph. */
 export const LOG_IMAGE_ATTR = "custom-todo-image-log";
@@ -75,10 +76,6 @@ interface BatchLogRow extends LogRow {
     task_id: string;
 }
 
-function quoteSqlList(values: string[]): string {
-    return values.map((value) => `'${value.replace(/'/g, "''")}'`).join(",");
-}
-
 interface LogImageRow {
     id: string;
     markdown: string;
@@ -107,18 +104,27 @@ function groupImageRows(rows: LogImageRow[]): Map<string, LogImage[]> {
 const IMAGE_SQL_SELECT =
     `SELECT b.id, b.markdown, ` +
     `(SELECT a.value FROM attributes a ` +
-    `WHERE a.block_id=b.id AND a.name='${LOG_IMAGE_ATTR}') AS log_id ` +
-    `FROM blocks b `;
+    `WHERE a.block_id=b.id AND a.name='${LOG_IMAGE_ATTR}') AS log_id `;
+
+/**
+ * Legacy log images belong to the given tasks' blocks. The recursive tree
+ * (taskTreeCte) is required because a heading block owns the sibling blocks
+ * after it in the SQL index, so their parent_id is the heading id, not the
+ * task id.
+ */
+function imageQuery(taskIds: string[]): string {
+    return (
+        taskTreeCte(taskIds) +
+        IMAGE_SQL_SELECT +
+        `FROM sub JOIN blocks b ON b.id = sub.block_id ` +
+        `WHERE b.id IN (SELECT block_id FROM attributes WHERE name='${LOG_IMAGE_ATTR}') ` +
+        `ORDER BY b.created ASC LIMIT ${SQL_ROW_LIMIT};`
+    );
+}
 
 /** Loads one task's legacy log images keyed by the linked log block id. */
 async function loadImagesForTask(taskId: string): Promise<Map<string, LogImage[]>> {
-    const rows = await sql<LogImageRow>(
-        IMAGE_SQL_SELECT +
-            `WHERE b.parent_id='${taskId}' ` +
-            `AND b.id IN (SELECT block_id FROM attributes WHERE name='${LOG_IMAGE_ATTR}') ` +
-            `ORDER BY b.created ASC LIMIT ${SQL_ROW_LIMIT};`
-    );
-    return groupImageRows(rows);
+    return groupImageRows(await sql<LogImageRow>(imageQuery([taskId])));
 }
 
 /** Loads legacy log images for several tasks in one statement. */
@@ -126,13 +132,7 @@ async function loadImagesForTasks(taskIds: string[]): Promise<Map<string, LogIma
     if (taskIds.length === 0) {
         return new Map();
     }
-    const rows = await sql<LogImageRow>(
-        IMAGE_SQL_SELECT +
-            `WHERE b.parent_id IN (${quoteSqlList(taskIds)}) ` +
-            `AND b.id IN (SELECT block_id FROM attributes WHERE name='${LOG_IMAGE_ATTR}') ` +
-            `ORDER BY b.created ASC LIMIT ${SQL_ROW_LIMIT};`
-    );
-    return groupImageRows(rows);
+    return groupImageRows(await sql<LogImageRow>(imageQuery(taskIds)));
 }
 
 interface LogPartRow {
@@ -147,8 +147,7 @@ const PART_SQL_SELECT =
     `(SELECT a.value FROM attributes a ` +
     `WHERE a.block_id=b.id AND a.name='${LOG_PART_ATTR}') AS log_id, ` +
     `(SELECT a.value FROM attributes a ` +
-    `WHERE a.block_id=b.id AND a.name='${LOG_SEQ_ATTR}') AS seq ` +
-    `FROM blocks b `;
+    `WHERE a.block_id=b.id AND a.name='${LOG_SEQ_ATTR}') AS seq `;
 
 /** Groups rich log body rows by root id, ordered by their sequence number. */
 function groupPartRows(rows: LogPartRow[]): Map<string, LogPart[]> {
@@ -175,15 +174,23 @@ function groupPartRows(rows: LogPartRow[]): Map<string, LogPart[]> {
     return byLog;
 }
 
+/**
+ * Rich log body parts belong to the given tasks' blocks (including body
+ * blocks after a heading; see taskTreeCte) and are grouped by their root id.
+ */
+function partQuery(taskIds: string[]): string {
+    return (
+        taskTreeCte(taskIds) +
+        PART_SQL_SELECT +
+        `FROM sub JOIN blocks b ON b.id = sub.block_id ` +
+        `WHERE b.id IN (SELECT block_id FROM attributes WHERE name='${LOG_PART_ATTR}') ` +
+        `ORDER BY b.created ASC LIMIT ${SQL_ROW_LIMIT};`
+    );
+}
+
 /** Loads one task's rich log body parts keyed by the root log block id. */
 async function loadPartsForTask(taskId: string): Promise<Map<string, LogPart[]>> {
-    const rows = await sql<LogPartRow>(
-        PART_SQL_SELECT +
-            `WHERE b.parent_id='${taskId}' ` +
-            `AND b.id IN (SELECT block_id FROM attributes WHERE name='${LOG_PART_ATTR}') ` +
-            `ORDER BY b.created ASC LIMIT ${SQL_ROW_LIMIT};`
-    );
-    return groupPartRows(rows);
+    return groupPartRows(await sql<LogPartRow>(partQuery([taskId])));
 }
 
 /** Loads rich log body parts for several tasks in one statement. */
@@ -191,13 +198,7 @@ async function loadPartsForTasks(taskIds: string[]): Promise<Map<string, LogPart
     if (taskIds.length === 0) {
         return new Map();
     }
-    const rows = await sql<LogPartRow>(
-        PART_SQL_SELECT +
-            `WHERE b.parent_id IN (${quoteSqlList(taskIds)}) ` +
-            `AND b.id IN (SELECT block_id FROM attributes WHERE name='${LOG_PART_ATTR}') ` +
-            `ORDER BY b.created ASC LIMIT ${SQL_ROW_LIMIT};`
-    );
-    return groupPartRows(rows);
+    return groupPartRows(await sql<LogPartRow>(partQuery(taskIds)));
 }
 
 /** Attaches rich body fields to an entry that has body parts. */
@@ -243,12 +244,12 @@ async function appendImagesAfter(
  */
 export async function loadLogs(taskId: string): Promise<LogEntry[]> {
     const rows = await sql<LogRow>(
-        `SELECT b.id, b.content, b.created, ` +
+        taskTreeCte([taskId]) +
+            `SELECT b.id, b.content, b.created, ` +
             `(SELECT a.value FROM attributes a ` +
             `WHERE a.block_id=b.id AND a.name='custom-todo-log-auto') AS auto ` +
-            `FROM blocks b ` +
-            `WHERE b.parent_id='${taskId}' ` +
-            `AND b.id IN (SELECT block_id FROM attributes WHERE name='custom-todo-log' AND value='1') ` +
+            `FROM sub JOIN blocks b ON b.id = sub.block_id ` +
+            `WHERE b.id IN (SELECT block_id FROM attributes WHERE name='custom-todo-log' AND value='1') ` +
             `ORDER BY b.created ASC LIMIT ${SQL_ROW_LIMIT};`
     );
     const images = await loadImagesForTask(taskId);
@@ -280,12 +281,12 @@ export async function loadLogsForTasks(
         return result;
     }
     const rows = await sql<BatchLogRow>(
-        `SELECT b.parent_id AS task_id, b.id, b.content, b.created, ` +
+        taskTreeCte(taskIds) +
+            `SELECT sub.task_id AS task_id, b.id, b.content, b.created, ` +
             `(SELECT a.value FROM attributes a ` +
             `WHERE a.block_id=b.id AND a.name='custom-todo-log-auto') AS auto ` +
-            `FROM blocks b ` +
-            `WHERE b.parent_id IN (${quoteSqlList(taskIds)}) ` +
-            `AND b.id IN (SELECT block_id FROM attributes WHERE name='custom-todo-log' AND value='1') ` +
+            `FROM sub JOIN blocks b ON b.id = sub.block_id ` +
+            `WHERE b.id IN (SELECT block_id FROM attributes WHERE name='custom-todo-log' AND value='1') ` +
             `ORDER BY b.created ASC LIMIT ${SQL_ROW_LIMIT};`
     );
     for (const row of rows) {

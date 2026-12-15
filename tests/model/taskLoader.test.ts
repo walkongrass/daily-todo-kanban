@@ -22,17 +22,27 @@ function fakeKernel(overrides: { taskIds?: string[]; blocks?: any[]; attrs?: any
         if (stmt.includes("FROM attributes a") && stmt.includes("custom-todo")) {
             return { code: 0, msg: "", data: (overrides.taskIds ?? []).map(id => ({ id })) };
         }
-        if (stmt.includes("FROM blocks WHERE id IN")) {
+        if (
+            stmt.includes(
+                "SELECT id, parent_id, root_id, box, path, type, content, markdown, created FROM blocks WHERE id IN"
+            )
+        ) {
             return { code: 0, msg: "", data: overrides.blocks ?? [] };
         }
         if (stmt.includes("FROM attributes") && stmt.includes("name LIKE 'custom-todo%'")) {
             return { code: 0, msg: "", data: overrides.attrs ?? [] };
         }
-        if (stmt.includes("custom-todo-log")) {
-            return { code: 0, msg: "", data: overrides.logs ?? [] };
+        const usesTree = stmt.includes("WITH RECURSIVE sub(task_id, block_id, depth)");
+        if (stmt.includes("custom-todo-log") && stmt.includes("COUNT(*)")) {
+            // SiYuan's SQL index gives a heading ownership of the sibling
+            // blocks after it (parent_id = heading id), so rows below a
+            // description heading only belong to the task through the
+            // recursive parent_id tree.
+            return { code: 0, msg: "", data: usesTree ? overrides.logs ?? [] : [] };
         }
         if (stmt.includes("custom-todo-desc")) {
-            return { code: 0, msg: "", data: overrides.descs ?? [] };
+            const rows = overrides.descs ?? [];
+            return { code: 0, msg: "", data: usesTree ? rows : rows.slice(0, 1) };
         }
         throw new Error(`unexpected sql: ${stmt}`);
     });
@@ -111,9 +121,34 @@ it("queries description paragraphs with custom-todo-desc in creation order", asy
 
     const descStmt = statements.find((stmt) => stmt.includes("custom-todo-desc"));
     expect(descStmt).toBeDefined();
+    expect(descStmt).toContain("WITH RECURSIVE sub(task_id, block_id, depth)");
     expect(descStmt).toContain("custom-todo-desc");
     expect(descStmt).toContain("ORDER BY b.created");
     expect(descStmt).toContain("LIMIT 1000000");
+});
+
+it("loads descriptions and log counts that follow a heading block in SQL", async () => {
+    // In SiYuan's SQL index the heading owns the sibling blocks after it, so
+    // those rows have parent_id = heading id instead of the task id.
+    fakeKernel({
+        taskIds: ["t1"],
+        blocks: [taskBlock("t1")],
+        attrs: [DOC_ATTR],
+        descs: [
+            { task_id: "t1", type: "h", markdown: "## 本周结论" },
+            { task_id: "t1", type: "p", markdown: "**核心** 段落" },
+            { task_id: "t1", type: "l", markdown: "- 项一\n- 项二" }
+        ],
+        logs: [{ task_id: "t1", count: 3 }]
+    });
+
+    const tasks = await loadTasks("nb");
+
+    expect(tasks[0].description).toBe("## 本周结论\n\n**核心** 段落\n\n- 项一\n- 项二");
+    expect(tasks[0].logCount).toBe(3);
+    const logStmt = statements.find((stmt) => stmt.includes("custom-todo-log"));
+    expect(logStmt).toContain("WITH RECURSIVE sub(task_id, block_id, depth)");
+    expect(logStmt).toContain("GROUP BY sub.task_id");
 });
 
 it("loads a legacy task description from its single custom-todo-desc paragraph", async () => {
