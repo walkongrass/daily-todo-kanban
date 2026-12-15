@@ -418,6 +418,15 @@
         lightboxIndex = Math.max(0, Math.min(index, imageRefs.length - 1));
     }
 
+    /** Decodes a percent-encoded asset path; malformed escapes stay as-is. */
+    function decodeAssetPath(value: string): string {
+        try {
+            return decodeURIComponent(value);
+        } catch {
+            return value;
+        }
+    }
+
     function previewClick(node: HTMLElement) {
         function handleClick(event: MouseEvent): void {
             const target = event.target instanceof Element ? event.target : null;
@@ -440,8 +449,13 @@
             const image = target.closest("img");
             if (image !== null) {
                 const src = image.getAttribute("src") ?? "";
-                const asset = src.startsWith("/") ? src.slice(1) : src;
-                const index = imageRefs.findIndex((ref) => ref.asset === asset);
+                // Rendered HTML percent-encodes non-ASCII asset names (e.g.
+                // `assets/微信图片.jpg`), so compare decoded paths.
+                const rawAsset = src.startsWith("/") ? src.slice(1) : src;
+                const asset = decodeAssetPath(rawAsset);
+                const index = imageRefs.findIndex(
+                    (ref) => decodeAssetPath(ref.asset) === asset
+                );
                 if (index !== -1) {
                     event.preventDefault();
                     openLightbox(index);

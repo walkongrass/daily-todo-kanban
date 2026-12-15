@@ -260,6 +260,42 @@ describe("MarkdownEditor preview", () => {
         expect(queryByTestId("image-lightbox")).toBeTruthy();
         expect(getByTestId("image-lightbox").textContent).toContain("结论");
     });
+
+    it("opens the lightbox when the rendered image src is percent-encoded (non-ASCII asset name)", async () => {
+        const asset = "assets/微信图片_20261209143941.jpg";
+        stubLute(
+            () =>
+                '<p><img src="/assets/%E5%BE%AE%E4%BF%A1%E5%9B%BE%E7%89%87_20261209143941.jpg" alt="旧图" /></p>'
+        );
+        const { getByTestId, queryByTestId } = render(MarkdownEditor, {
+            props: props({ value: `![旧图](${asset})` })
+        });
+        await fireEvent.click(getByTestId("ed-mode-preview"));
+        await tick();
+        const image = getByTestId("ed-preview").querySelector("img") as HTMLImageElement;
+        await fireEvent.click(image);
+        await tick();
+        expect(queryByTestId("image-lightbox")).toBeTruthy();
+        expect(getByTestId("image-lightbox").textContent).toContain("结论");
+    });
+
+    it("opens the lightbox for a read-only rendered image with a non-ASCII asset name", async () => {
+        const asset = "assets/核对图.png";
+        stubLute(
+            () => '<p><img src="/assets/%E6%A0%B8%E5%AF%B9%E5%9B%BE.png" alt="图" /></p>'
+        );
+        const { getByTestId } = render(MarkdownEditor, {
+            props: props({
+                value: `![图](${asset})`,
+                readOnly: true,
+                previewTestId: "ed-readonly"
+            })
+        });
+        const image = getByTestId("ed-readonly").querySelector("img") as HTMLImageElement;
+        await fireEvent.click(image);
+        await tick();
+        expect(getByTestId("image-lightbox")).toBeTruthy();
+    });
 });
 
 describe("MarkdownEditor images", () => {
