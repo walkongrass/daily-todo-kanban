@@ -1465,3 +1465,122 @@ describe("historical pending meetings", () => {
         ]);
     });
 });
+
+describe("meeting conclusion unsaved changes guard", () => {
+    function secondMeeting(): StoredMeeting {
+        return {
+            ...meeting(),
+            blockId: "c2",
+            event: {
+                ...meeting().event,
+                uid: "uid-2",
+                href: "https://cal.example/dav/c1/e2.ics",
+                start: "2026-12-09 14:00",
+                end: "2026-12-09 15:00",
+                title: "评审"
+            }
+        };
+    }
+
+    async function openFirstAndEdit(getByTestId: (id: string) => HTMLElement): Promise<void> {
+        await waitFor(() => expect(getByTestId("meeting-card-c1")).toBeTruthy());
+        await fireEvent.click(getByTestId("meeting-card-c1"));
+        await waitFor(() => expect(getByTestId("meeting-detail")).toBeTruthy());
+        await fireEvent.input(getByTestId("meeting-conclusion-input"), {
+            target: { value: "未保存修改" }
+        });
+        await tick();
+        vi.mocked(confirm).mockClear();
+    }
+
+    it("asks before switching to another meeting and stays on cancel", async () => {
+        const first = meeting();
+        const second = secondMeeting();
+        arrangeCalendar([first, second]);
+        vi.mocked(readMeetingDetail).mockImplementation(async (blockId) =>
+            blockId === "c2" ? second : first
+        );
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+
+        const { getByTestId } = renderTab();
+        await openFirstAndEdit(getByTestId);
+
+        await fireEvent.click(getByTestId("meeting-card-c2"));
+        await waitFor(() => expect(confirm).toHaveBeenCalled());
+        expect(vi.mocked(confirm).mock.calls[0][0]).toBe("放弃未保存的修改？");
+        expect(vi.mocked(confirm).mock.calls[0][1]).toBe("结论有未保存的修改，关闭后将丢失。");
+        expect(getByTestId("meeting-detail").textContent).toContain("周会");
+        const cancel = vi.mocked(confirm).mock.calls[0][3] as () => void;
+        cancel();
+        await flushPromises();
+        expect(getByTestId("meeting-detail").textContent).toContain("周会");
+
+        await fireEvent.click(getByTestId("meeting-card-c2"));
+        await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+        const accept = vi.mocked(confirm).mock.calls[1][2] as () => void;
+        accept();
+        await waitFor(() =>
+            expect(getByTestId("meeting-detail").textContent).toContain("评审")
+        );
+    });
+
+    it("asks before a task card replaces the dirty meeting drawer", async () => {
+        const m = meeting();
+        arrangeCalendar([m]);
+        vi.mocked(readMeetingDetail).mockResolvedValue(m);
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await openFirstAndEdit(getByTestId);
+
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(confirm).toHaveBeenCalled());
+        expect(getByTestId("meeting-detail")).toBeTruthy();
+        expect(queryByTestId("detail-description-input")).toBeNull();
+
+        const accept = vi.mocked(confirm).mock.calls[0][2] as () => void;
+        accept();
+        await waitFor(() => expect(getByTestId("detail-description-input")).toBeTruthy());
+        expect(queryByTestId("meeting-detail")).toBeNull();
+    });
+
+    it("asks before a blank board click closes the dirty meeting drawer", async () => {
+        const m = meeting();
+        arrangeCalendar([m]);
+        vi.mocked(readMeetingDetail).mockResolvedValue(m);
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await openFirstAndEdit(getByTestId);
+
+        await fireEvent.click(getByTestId("column-todo"));
+        await waitFor(() => expect(confirm).toHaveBeenCalled());
+        expect(getByTestId("meeting-detail")).toBeTruthy();
+
+        const accept = vi.mocked(confirm).mock.calls[0][2] as () => void;
+        accept();
+        await waitFor(() => expect(queryByTestId("meeting-detail")).toBeNull());
+    });
+
+    it("replaces the draft with the normalized read-back after saving", async () => {
+        const m = meeting();
+        arrangeCalendar([m]);
+        vi.mocked(readMeetingDetail).mockResolvedValue(m);
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+        vi.mocked(readConclusionArea)
+            .mockResolvedValueOnce("")
+            .mockResolvedValueOnce("**回读**");
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("meeting-card-c1")).toBeTruthy());
+        await fireEvent.click(getByTestId("meeting-card-c1"));
+        await waitFor(() => expect(getByTestId("meeting-detail")).toBeTruthy());
+        const input = getByTestId("meeting-conclusion-input") as HTMLTextAreaElement;
+        await fireEvent.input(input, { target: { value: "新结论" } });
+        expect(getByTestId("meeting-conclusion-dirty")).toBeTruthy();
+        await fireEvent.click(getByTestId("meeting-save-conclusion"));
+        await waitFor(() => expect(input.value).toBe("**回读**"));
+        expect(queryByTestId("meeting-conclusion-dirty")).toBeNull();
+        expect(getByTestId("meeting-conclusion-saved")).toBeTruthy();
+    });
+});

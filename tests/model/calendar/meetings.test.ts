@@ -459,14 +459,31 @@ describe("setReschedulePending", () => {
 
 describe("conclusion area", () => {
     function setupCallout() {
+        let children = [
+            { id: "title", type: "p", markdown: "10:00–11:00 周会" },
+            { id: "hand", type: "p", markdown: "手写：确认排期" },
+            { id: "list", type: "l", markdown: undefined as string | undefined },
+            { id: "task", type: "i", markdown: "- [ ] 跟进接口" }
+        ];
+        deleteBlock.mockImplementation(async (id: string) => {
+            children = children.filter((child) => child.id !== id);
+        });
+        appendBlock.mockImplementation(
+            async (_parentID: string, markdown: string, previousID?: string) => {
+                // The kernel splits one markdown payload into blocks natively.
+                const created = markdown.split(/\n{2,}/).map((chunk, index) => ({
+                    id: `new-${index + 1}`,
+                    type: "p",
+                    markdown: chunk
+                }));
+                const at = children.findIndex((child) => child.id === previousID);
+                children.splice(at + 1, 0, ...created);
+                return created[0]?.id ?? "";
+            }
+        );
         getChildBlocks.mockImplementation(async (id: string) => {
             if (id === "c1") {
-                return [
-                    { id: "title", type: "p", markdown: "10:00–11:00 周会" },
-                    { id: "hand", type: "p", markdown: "手写：确认排期" },
-                    { id: "list", type: "l" },
-                    { id: "task", type: "i", markdown: "- [ ] 跟进接口" }
-                ];
+                return [...children];
             }
             if (id === "list") {
                 return [{ id: "action", type: "i", markdown: "- 准备材料" }];
@@ -475,12 +492,6 @@ describe("conclusion area", () => {
         });
         getBlockAttrs.mockImplementation(
             async (id: string): Promise<Record<string, string>> => {
-                if (id === "title") {
-                    return {};
-                }
-                if (id === "hand") {
-                    return {};
-                }
                 if (id === "action") {
                     return { "custom-calendar-action": "1" };
                 }
@@ -497,20 +508,25 @@ describe("conclusion area", () => {
         await expect(readConclusionArea("c1")).resolves.toBe("手写：确认排期");
     });
 
-    it("replaces only the conclusion area and preserves title, actions and tasks", async () => {
+    it("replaces only the conclusion area, writing the whole markdown once after the title", async () => {
         setupCallout();
-        appendBlock.mockResolvedValueOnce("new-1").mockResolvedValueOnce("new-2");
         await saveConclusion("c1", "新结论一\n\n- 要点");
         expect(deleteBlock).toHaveBeenCalledTimes(1);
         expect(deleteBlock).toHaveBeenCalledWith("hand");
-        expect(appendBlock).toHaveBeenNthCalledWith(1, "c1", "新结论一", "title");
-        expect(appendBlock).toHaveBeenNthCalledWith(2, "c1", "- 要点", "new-1");
-        expect(setBlockAttrs).toHaveBeenCalledWith("new-1", {
-            "custom-calendar-conclusion": "1"
-        });
-        expect(setBlockAttrs).toHaveBeenCalledWith("new-2", {
-            "custom-calendar-conclusion": "1"
-        });
+        expect(appendBlock).toHaveBeenCalledTimes(1);
+        expect(appendBlock).toHaveBeenCalledWith("c1", "新结论一\n\n- 要点", "title");
+        expect(setBlockAttrs.mock.calls).toEqual([
+            ["new-1", { "custom-calendar-conclusion": "1" }],
+            ["new-2", { "custom-calendar-conclusion": "1" }]
+        ]);
+    });
+
+    it("keeps a fenced code block with blank lines inside one append payload", async () => {
+        setupCallout();
+        const markdown = "```js\nconst a = 1;\n\nconst b = 2;\n```";
+        await saveConclusion("c1", markdown);
+        expect(appendBlock).toHaveBeenCalledTimes(1);
+        expect(appendBlock).toHaveBeenCalledWith("c1", markdown, "title");
     });
 
     it("only deletes conclusions for an empty save", async () => {
@@ -518,6 +534,7 @@ describe("conclusion area", () => {
         await saveConclusion("c1", "   ");
         expect(deleteBlock).toHaveBeenCalledWith("hand");
         expect(appendBlock).not.toHaveBeenCalled();
+        expect(setBlockAttrs).not.toHaveBeenCalled();
     });
 });
 

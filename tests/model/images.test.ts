@@ -9,6 +9,7 @@ import {
     imageRefMarkdown,
     insertImageRef,
     parseDescriptionImages,
+    parseImageRefs,
     parseStandaloneImage,
     removeImageRef,
     validateImageFile
@@ -264,5 +265,26 @@ describe("parseStandaloneImage", () => {
     it("returns null for text or multiple images", () => {
         expect(parseStandaloneImage("说明")).toBeNull();
         expect(parseStandaloneImage("![](assets/a.png)\n![](assets/b.png)")).toBeNull();
+    });
+});
+
+describe("parseImageRefs", () => {
+    it("lists every image reference in order, standalone or inline", () => {
+        expect(
+            parseImageRefs("说明 ![](assets/a.png) 结尾\n![图](assets/b.jpg)\n文字")
+        ).toEqual([
+            { alt: "", asset: "assets/a.png", index: 3 },
+            { alt: "图", asset: "assets/b.jpg", index: 24 }
+        ]);
+    });
+
+    it("ignores non-asset and malformed references", () => {
+        expect(parseImageRefs("![](https://example.com/a.png) ![x](assets/) ![y](assets/ok.webp)")).toEqual([
+            { alt: "y", asset: "assets/ok.webp", index: 45 }
+        ]);
+    });
+
+    it("returns an empty list when there are no image references", () => {
+        expect(parseImageRefs("只有文字")).toEqual([]);
     });
 });

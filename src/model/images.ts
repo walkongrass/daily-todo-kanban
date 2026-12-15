@@ -191,3 +191,23 @@ export function removeImageRef(text: string, asset: string): RemoveImageResult {
     }
     return { text, removed: false };
 }
+
+export interface ImageRefOccurrence extends StandaloneImage {
+    /** Character offset of the reference in the text. */
+    index: number;
+}
+
+/**
+ * Every image reference in the text, standalone or inline, in display order.
+ * Used by the conclusion editor's image strip and lightbox, which map all
+ * references rather than only the standalone lines of a task description.
+ */
+export function parseImageRefs(text: string): ImageRefOccurrence[] {
+    const refs: ImageRefOccurrence[] = [];
+    const re = /!\[([^\]]*)\]\((assets\/[^)\s]+)\)/g;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(text)) !== null) {
+        refs.push({ alt: match[1], asset: match[2], index: match.index });
+    }
+    return refs;
+}

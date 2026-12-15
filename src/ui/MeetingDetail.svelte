@@ -1,8 +1,11 @@
 <script lang="ts">
+    import { onDestroy } from "svelte";
+    import { confirm, showMessage } from "siyuan";
     import { t, tf } from "@/i18n";
     import type { StoredMeeting } from "@/model/calendar/meetings";
     import { meetingCardStatus, meetingStatusKey } from "@/stores/calendarStore";
     import { nowStore } from "@/stores/nowStore";
+    import MarkdownEditor from "@/ui/MarkdownEditor.svelte";
 
     let {
         open,
@@ -16,6 +19,7 @@
         onConvertAction,
         onToggleActionTask,
         onOpenSource,
+        onDirtyChange = () => undefined,
         mobile = false
     }: {
         open: boolean;
@@ -24,36 +28,62 @@
         conclusion?: string;
         sourceLabel?: string;
         onClose(): void;
-        onSaveConclusion(blockId: string, markdown: string): void | Promise<void>;
+        /** Saves the conclusion and resolves to the normalized read-back, when provided. */
+        onSaveConclusion(
+            blockId: string,
+            markdown: string
+        ): Promise<string | void> | string | void;
         onAddAction(blockId: string, text: string): void | Promise<void>;
         onConvertAction(blockId: string, itemId: string): void | Promise<void>;
         onToggleActionTask?(itemId: string, done: boolean): void | Promise<void>;
         onOpenSource(blockId: string): void;
+        /** Reports whether the conclusion draft differs from the saved baseline. */
+        onDirtyChange?(dirty: boolean): void;
         /** Full-screen page on the mobile frontend. */
         mobile?: boolean;
     } = $props();
 
     let draft = $state("");
+    let baseline = $state("");
     let actionText = $state("");
     let attendeesOpen = $state(false);
     let loadedFor = $state("");
+    let saving = $state(false);
+    let savedFlash = $state(false);
+    let savedTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function clearSavedTimer(): void {
+        if (savedTimer !== null) {
+            clearTimeout(savedTimer);
+            savedTimer = null;
+        }
+    }
+
+    onDestroy(clearSavedTimer);
 
     $effect(() => {
         if (open && meeting !== null) {
             if (loadedFor !== meeting.blockId) {
                 loadedFor = meeting.blockId;
                 draft = conclusion;
+                baseline = conclusion;
                 actionText = "";
                 attendeesOpen = false;
+                saving = false;
+                savedFlash = false;
+                clearSavedTimer();
             }
         } else if (!open) {
             loadedFor = "";
+            savedFlash = false;
+            clearSavedTimer();
         }
     });
 
     // Live clock unless a caller pins one (tests).
     const current = $derived(now ?? $nowStore);
     const status = $derived(meeting === null ? "pending" : meetingCardStatus(meeting, current));
+    const dirty = $derived(open && meeting !== null && draft !== baseline);
     const title = $derived(
         meeting === null || meeting.event.title.trim() === ""
             ? t("meetingUntitled", "（无标题会议）")
@@ -69,11 +99,59 @@
         return `${meeting.event.start.slice(11)}–${meeting.event.end.slice(11)}`;
     });
 
+    $effect(() => {
+        onDirtyChange(dirty);
+    });
+
     function submitConclusion(): void {
-        if (meeting === null) {
+        if (meeting === null || saving) {
             return;
         }
-        void onSaveConclusion(meeting.blockId, draft);
+        void saveConclusionNow(meeting.blockId);
+    }
+
+    async function saveConclusionNow(blockId: string): Promise<void> {
+        saving = true;
+        savedFlash = false;
+        clearSavedTimer();
+        try {
+            const readback = await onSaveConclusion(blockId, draft);
+            if (!open || meeting === null || meeting.blockId !== blockId) {
+                return;
+            }
+            if (typeof readback === "string") {
+                // The read-back is the kernel-normalized markdown; it becomes
+                // both the shown draft and the new unsaved baseline.
+                draft = readback;
+                baseline = readback;
+            } else {
+                baseline = draft;
+            }
+            savedFlash = true;
+            savedTimer = setTimeout(() => {
+                savedFlash = false;
+                savedTimer = null;
+            }, 2000);
+        } catch {
+            showMessage(t("meetingSaveFailed", "保存失败，请重试。"), 5000, "error");
+        } finally {
+            saving = false;
+        }
+    }
+
+    function requestClose(): void {
+        if (!dirty) {
+            onClose();
+            return;
+        }
+        confirm(
+            t("meetingDiscardTitle", "放弃未保存的修改？"),
+            t("meetingDiscardMessage", "结论有未保存的修改，关闭后将丢失。"),
+            () => {
+                draft = baseline;
+                onClose();
+            }
+        );
     }
 
     function submitAction(): void {
@@ -99,7 +177,7 @@
                 type="button"
                 data-testid="meeting-close"
                 aria-label={t("close", "关闭")}
-                onclick={onClose}
+                onclick={requestClose}
             >{t("close", "关闭")}</button>
         </header>
 
@@ -154,18 +232,42 @@
         {/if}
 
         <section class="meeting-section">
-            <h3>{t("meetingConclusionHeading", "结论")}</h3>
-            <textarea
-                class="meeting-conclusion"
-                data-testid="meeting-conclusion-input"
-                bind:value={draft}
-            ></textarea>
-            <button
-                class="kanban-button kanban-button-primary"
-                type="button"
-                data-testid="meeting-save-conclusion"
-                onclick={submitConclusion}
-            >{t("meetingSaveConclusion", "保存结论")}</button>
+            <!-- Keyed by meeting: switching meetings resets mode, pending
+                 uploads and the lightbox, matching the draft reload. -->
+            {#key meeting.blockId}
+                <MarkdownEditor
+                    bind:value={draft}
+                    heading={t("meetingConclusionHeading", "结论")}
+                    testId="meeting-conclusion"
+                    placeholder={t("meetingConclusionPlaceholder", "记录会议结论、决定…")}
+                    imageSourceLabel={t("imageSourceConclusion", "结论")}
+                    {mobile}
+                />
+            {/key}
+            <div class="meeting-conclusion-foot">
+                <button
+                    class="kanban-button kanban-button-primary"
+                    type="button"
+                    data-testid="meeting-save-conclusion"
+                    disabled={saving}
+                    onclick={submitConclusion}
+                >{saving
+                    ? t("meetingSavingConclusion", "保存中…")
+                    : t("meetingSaveConclusion", "保存结论")}</button>
+                {#if dirty}
+                    <span class="meeting-conclusion-dirty" data-testid="meeting-conclusion-dirty"
+                        >{t("meetingConclusionDirty", "未保存")}</span
+                    >
+                {/if}
+                {#if savedFlash}
+                    <span
+                        class="meeting-conclusion-saved"
+                        role="status"
+                        data-testid="meeting-conclusion-saved"
+                        >{t("meetingConclusionSaved", "已保存")}</span
+                    >
+                {/if}
+            </div>
         </section>
 
         <section class="meeting-section">
@@ -330,12 +432,21 @@
         margin: 0 0 6px;
     }
 
-    .meeting-conclusion {
-        width: 100%;
-        min-height: 120px;
-        box-sizing: border-box;
-        margin-bottom: 8px;
-        font: inherit;
+    .meeting-conclusion-foot {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 10px;
+    }
+
+    .meeting-conclusion-dirty {
+        font-size: 12px;
+        color: var(--b3-theme-warning, #b45309);
+    }
+
+    .meeting-conclusion-saved {
+        font-size: 12px;
+        color: var(--b3-theme-on-surface-light, #6b7280);
     }
 
     .meeting-actions {

@@ -185,3 +185,38 @@ describe("future meeting labels", () => {
         expect(en.meetingTomorrow).toBe("Tomorrow");
     });
 });
+
+describe("conclusion rich-text messages", () => {
+    const keys: Array<[string, string, string]> = [
+        ["meetingConclusionEdit", "编辑", "Edit"],
+        ["meetingConclusionPreview", "预览", "Preview"],
+        ["meetingConclusionPlaceholder", "记录会议结论、决定…", "Record the meeting's conclusions, decisions…"],
+        ["meetingConclusionPreviewEmpty", "还没有可预览的内容", "Nothing to preview yet"],
+        ["meetingConclusionHint", "支持 Markdown；可直接粘贴或拖拽图片", "Markdown supported; paste or drop images"],
+        ["meetingConclusionDropImage", "松开上传图片", "Drop to upload image"],
+        ["meetingConclusionDirty", "未保存", "Unsaved"],
+        ["meetingConclusionSaved", "已保存", "Saved"],
+        ["meetingSavingConclusion", "保存中…", "Saving…"],
+        ["meetingSaveFailed", "保存失败，请重试。", "Save failed. Please try again."],
+        ["meetingDiscardTitle", "放弃未保存的修改？", "Discard unsaved changes?"],
+        ["meetingDiscardMessage", "结论有未保存的修改，关闭后将丢失。", "The conclusion has unsaved changes that will be lost."],
+        ["meetingToolbarHeading", "标题", "Heading"],
+        ["meetingToolbarBold", "粗体", "Bold"],
+        ["meetingToolbarItalic", "斜体", "Italic"],
+        ["meetingToolbarBulletList", "无序列表", "Bullet list"],
+        ["meetingToolbarOrderedList", "有序列表", "Numbered list"],
+        ["meetingToolbarLink", "链接", "Link"],
+        ["meetingToolbarImage", "插入图片", "Insert image"],
+        ["meetingLinkText", "链接文字", "link text"],
+        ["imageSourceConclusion", "结论", "Conclusion"]
+    ];
+
+    it("defines every key in both locales", () => {
+        const zh = loadLocale("zh_CN.json");
+        const en = loadLocale("en_US.json");
+        for (const [key, zhValue, enValue] of keys) {
+            expect(zh[key], `zh_CN ${key}`).toBe(zhValue);
+            expect(en[key], `en_US ${key}`).toBe(enValue);
+        }
+    });
+});

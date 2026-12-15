@@ -517,28 +517,31 @@ export async function readConclusionArea(calloutId: string): Promise<string> {
 
 /**
  * Replaces the whole conclusion area with `markdown`, preserving the title,
- * action items and tasks. New blocks are tagged with an internal marker and
- * inserted after the title; rebuilding changes their block ids (spec v3 §9-7).
+ * action items and tasks. The whole payload goes to the kernel in one
+ * `appendBlock` right after the title, so the kernel splits it into blocks
+ * natively (fenced code blocks containing blank lines stay intact). Every
+ * block that was not there before the append is tagged with the internal
+ * marker; title, action items and tasks are never touched. Rebuilding
+ * changes conclusion block ids (spec v3 §9-7).
  */
 export async function saveConclusion(calloutId: string, markdown: string): Promise<void> {
     const blocks = await conclusionBlocks(calloutId);
     for (const block of blocks) {
         await deleteBlock(block.id);
     }
-    const chunks = markdown
-        .trim()
-        .split(/\n{2,}/)
-        .map((chunk) => chunk.trim())
-        .filter((chunk) => chunk !== "");
-    if (chunks.length === 0) {
+    const payload = markdown.trim();
+    if (payload === "") {
         return;
     }
-    const children = await getChildBlocks(calloutId);
-    let previousId: string | undefined = children.find((child) => child.type === "p")?.id;
-    for (const chunk of chunks) {
-        const blockId = await appendBlock(calloutId, chunk, previousId);
-        await setBlockAttrs(blockId, { "custom-calendar-conclusion": "1" });
-        previousId = blockId;
+    const before = await getChildBlocks(calloutId);
+    const beforeIds = new Set(before.map((child) => child.id));
+    const titleId = before.find((child) => child.type === "p")?.id;
+    await appendBlock(calloutId, payload, titleId);
+    const after = await getChildBlocks(calloutId);
+    for (const child of after) {
+        if (!beforeIds.has(child.id)) {
+            await setBlockAttrs(child.id, { "custom-calendar-conclusion": "1" });
+        }
     }
 }
 

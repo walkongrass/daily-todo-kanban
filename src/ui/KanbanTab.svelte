@@ -117,6 +117,7 @@
     let moveSheetTaskId = $state<string | null>(null);
     let meetingConclusion = $state("");
     let meetingSource = $state("");
+    let meetingDirty = $state(false);
     let taskMeetingLink = $state<{ title: string; date: string } | null>(null);
 
     // Load the source meeting for the task drawer's backlink.
@@ -194,10 +195,29 @@
         };
     });
 
+    /** Asks before dropping unsaved meeting-conclusion edits. */
+    function confirmDiscardChanges(): Promise<boolean> {
+        return new Promise((resolve) => {
+            confirm(
+                t("meetingDiscardTitle", "放弃未保存的修改？"),
+                t("meetingDiscardMessage", "结论有未保存的修改，关闭后将丢失。"),
+                () => resolve(true),
+                () => resolve(false)
+            );
+        });
+    }
+
     async function openMeeting(blockId: string): Promise<void> {
         // One drawer at a time: opening a meeting discards the task drawer
         // (unsaved edits follow the close semantics), including when the
         // request starts from the drawer's own meeting backlink.
+        if (meetingDetail !== null && meetingDirty) {
+            const discard = await confirmDiscardChanges();
+            if (!discard) {
+                return;
+            }
+            meetingDirty = false;
+        }
         closeDetail();
         const detail = await readMeetingDetail(blockId);
         if (detail === null) {
@@ -220,6 +240,20 @@
         meetingDetail = null;
         meetingConclusion = "";
         meetingSource = "";
+        meetingDirty = false;
+    }
+
+    /** Blank-board click closes the meeting drawer unless edits are unsaved. */
+    function handleBoardCloseMeeting(): void {
+        if (meetingDetail !== null && meetingDirty) {
+            void confirmDiscardChanges().then((discard) => {
+                if (discard) {
+                    closeMeeting();
+                }
+            });
+            return;
+        }
+        closeMeeting();
     }
 
     async function refreshCalendarMeetings(): Promise<void> {
@@ -243,7 +277,8 @@
         await refreshCalendarMeetings();
     }
 
-    async function handleSaveConclusion(blockId: string, markdown: string): Promise<void> {
+    /** Saves the conclusion and resolves to the normalized read-back. */
+    async function handleSaveConclusion(blockId: string, markdown: string): Promise<string> {
         await saveConclusion(blockId, markdown);
         await reloadMeeting(blockId);
         // The history list must reflect the save immediately instead of
@@ -262,7 +297,9 @@
                 );
                 return { ...state, pending, pendingCount: pending.length };
             });
+            return meetingConclusion;
         }
+        return markdown;
     }
 
     async function handleAddAction(blockId: string, text: string): Promise<void> {
@@ -644,12 +681,25 @@
         if (!task) {
             return;
         }
+        if (meetingDetail !== null && meetingDirty) {
+            void confirmDiscardChanges().then((discard) => {
+                if (discard) {
+                    meetingDirty = false;
+                    openTaskDrawer(task);
+                }
+            });
+            return;
+        }
+        openTaskDrawer(task);
+    }
+
+    function openTaskDrawer(task: Task): void {
         // One drawer at a time: opening a task closes the meeting drawer.
         closeMeeting();
-        selectedTaskId = taskId;
+        selectedTaskId = task.id;
         logs = [];
         logsLoading = true;
-        void loadTaskLogs(taskId);
+        void loadTaskLogs(task.id);
         acknowledgeReminder(task);
     }
 
@@ -1135,7 +1185,7 @@
         onCreate={handleCreate}
         onOpenDetail={handleOpenDetail}
         onCloseDetail={closeDetail}
-        onCloseMeeting={closeMeeting}
+        onCloseMeeting={handleBoardCloseMeeting}
         onOpenSource={openSource}
         onStatusChange={handleStatusChange}
         onUndoStatusChange={(taskId, status, start, end, progress) =>
@@ -1170,6 +1220,7 @@
     onConvertAction={handleConvertAction}
     onToggleActionTask={handleToggleActionTask}
     onOpenSource={handleOpenMeetingSource}
+    onDirtyChange={(dirty) => (meetingDirty = dirty)}
     mobile={mobile}
 />
 

@@ -1,6 +1,10 @@
-import { fireEvent, render, within } from "@testing-library/svelte";
+import { fireEvent, render, waitFor, within } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { confirm, showMessage } from "siyuan";
+
+vi.mock("siyuan", () => ({ confirm: vi.fn(), showMessage: vi.fn() }));
+
 import { setMessages } from "@/i18n";
 import type { StoredMeeting } from "@/model/calendar/meetings";
 import type { MeetingEvent } from "@/model/calendar/types";
@@ -8,6 +12,16 @@ import MeetingDetail from "@/ui/MeetingDetail.svelte";
 
 setMessages(
     {
+        close: "关闭",
+        imageDelete: "删除图片",
+        imageCount: "图片 {n}",
+        imageUploading: "上传中…",
+        imageUploadFailed: "上传失败",
+        imageRetry: "重试",
+        imageRemove: "移除",
+        imageTypeError: "仅支持 PNG / JPG / WebP 图片，其他格式请先转换。",
+        imageSizeError: "图片超过 5MB（当前 {size}MB），请压缩后再试。",
+        imageMissing: "图片不存在：{asset}",
         meetingUpcoming: "未开始",
         meetingOngoing: "进行中",
         meetingPending: "待补结论",
@@ -18,6 +32,28 @@ setMessages(
         meetingUnrecordedHint: "这场会议还没记录结论",
         meetingConclusionHeading: "结论",
         meetingSaveConclusion: "保存结论",
+        meetingConclusionEdit: "编辑",
+        meetingConclusionPreview: "预览",
+        meetingConclusionPlaceholder: "记录会议结论、决定…",
+        meetingConclusionPreviewEmpty: "还没有可预览的内容",
+        meetingConclusionHint: "支持 Markdown；可直接粘贴或拖拽图片",
+        meetingConclusionImagesNote: "点缩略图查看；可直接粘贴或拖拽图片",
+        meetingConclusionDropImage: "松开上传图片",
+        meetingConclusionDirty: "未保存",
+        meetingConclusionSaved: "已保存",
+        meetingSavingConclusion: "保存中…",
+        meetingSaveFailed: "保存失败，请重试。",
+        meetingDiscardTitle: "放弃未保存的修改？",
+        meetingDiscardMessage: "结论有未保存的修改，关闭后将丢失。",
+        meetingToolbarHeading: "标题",
+        meetingToolbarBold: "粗体",
+        meetingToolbarItalic: "斜体",
+        meetingToolbarBulletList: "无序列表",
+        meetingToolbarOrderedList: "有序列表",
+        meetingToolbarLink: "链接",
+        meetingToolbarImage: "插入图片",
+        meetingLinkText: "链接文字",
+        imageSourceConclusion: "结论",
         meetingActionsHeading: "行动项",
         meetingAddAction: "添加行动项",
         meetingActionPlaceholder: "输入行动项…",
@@ -33,6 +69,11 @@ setMessages(
     },
     "zh-CN"
 );
+
+afterEach(() => {
+    vi.mocked(confirm).mockReset();
+    vi.mocked(showMessage).mockReset();
+});
 
 const NOW = new Date(2026, 11, 11, 12, 0, 0);
 
@@ -128,7 +169,9 @@ describe("MeetingDetail", () => {
         const conclusion = getByTestId("meeting-conclusion-input") as HTMLTextAreaElement;
         await fireEvent.input(conclusion, { target: { value: "会前结论" } });
         fireEvent.click(getByTestId("meeting-save-conclusion"));
-        expect(onSaveConclusion).toHaveBeenCalledWith("c1", "会前结论");
+        await waitFor(() =>
+            expect(onSaveConclusion).toHaveBeenCalledWith("c1", "会前结论")
+        );
 
         const action = getByTestId("meeting-action-input") as HTMLInputElement;
         await fireEvent.input(action, { target: { value: "会前发议程" } });
@@ -145,7 +188,9 @@ describe("MeetingDetail", () => {
         const input = getByTestId("meeting-conclusion-input") as HTMLTextAreaElement;
         await fireEvent.input(input, { target: { value: "新结论" } });
         fireEvent.click(getByTestId("meeting-save-conclusion"));
-        expect(onSaveConclusion).toHaveBeenCalledWith("c1", "新结论");
+        await waitFor(() =>
+            expect(onSaveConclusion).toHaveBeenCalledWith("c1", "新结论")
+        );
     });
 
     it("prompts for a missing conclusion only after the meeting ended", () => {
@@ -234,5 +279,128 @@ describe("MeetingDetail mobile layout", () => {
         expect(
             mobile.container.querySelector(".meeting-detail")?.classList.contains("is-mobile")
         ).toBe(true);
+    });
+});
+
+describe("MeetingDetail rich conclusion editing", () => {
+    it("mounts the rich editor under the meeting-conclusion test ids", () => {
+        const { getByTestId } = render(MeetingDetail, { props: props() });
+        expect(getByTestId("meeting-conclusion-toolbar").getAttribute("role")).toBe("toolbar");
+        expect(getByTestId("meeting-conclusion-tool-bold")).toBeTruthy();
+        expect(getByTestId("meeting-conclusion-tool-image")).toBeTruthy();
+        expect(getByTestId("meeting-conclusion-mode-edit")).toBeTruthy();
+        expect(getByTestId("meeting-conclusion-mode-preview")).toBeTruthy();
+        expect(getByTestId("meeting-conclusion-file-input")).toBeTruthy();
+        expect(getByTestId("meeting-conclusion-preview")).toBeTruthy();
+    });
+
+    it("marks the draft unsaved, saves, shows the normalized read-back and flashes saved", async () => {
+        const onSaveConclusion = vi.fn(async () => "**规范化**");
+        const onDirtyChange = vi.fn();
+        const { getByTestId, queryByTestId } = render(MeetingDetail, {
+            props: props({ conclusion: "旧结论", onSaveConclusion, onDirtyChange })
+        });
+        const input = getByTestId("meeting-conclusion-input") as HTMLTextAreaElement;
+        expect(queryByTestId("meeting-conclusion-dirty")).toBeNull();
+        await fireEvent.input(input, { target: { value: "新草稿" } });
+        await tick();
+        expect(getByTestId("meeting-conclusion-dirty").textContent).toBe("未保存");
+        expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+
+        await fireEvent.click(getByTestId("meeting-save-conclusion"));
+        await waitFor(() => expect(input.value).toBe("**规范化**"));
+        await tick();
+        expect(onSaveConclusion).toHaveBeenCalledWith("c1", "新草稿");
+        expect(queryByTestId("meeting-conclusion-dirty")).toBeNull();
+        expect(getByTestId("meeting-conclusion-saved").textContent).toBe("已保存");
+        expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+        await waitFor(
+            () => expect(queryByTestId("meeting-conclusion-saved")).toBeNull(),
+            { timeout: 3500 }
+        );
+    });
+
+    it("disables the save button while saving and ignores repeated clicks", async () => {
+        let resolveSave: (value: string) => void = () => undefined;
+        const onSaveConclusion = vi.fn(
+            () =>
+                new Promise<string>((resolve) => {
+                    resolveSave = resolve;
+                })
+        );
+        const { getByTestId } = render(MeetingDetail, {
+            props: props({ conclusion: "原结论", onSaveConclusion })
+        });
+        const input = getByTestId("meeting-conclusion-input") as HTMLTextAreaElement;
+        await fireEvent.input(input, { target: { value: "改" } });
+        const button = getByTestId("meeting-save-conclusion") as HTMLButtonElement;
+        await fireEvent.click(button);
+        await tick();
+        expect(button.disabled).toBe(true);
+        expect(button.textContent?.trim()).toBe("保存中…");
+        await fireEvent.click(button);
+        expect(onSaveConclusion).toHaveBeenCalledTimes(1);
+        resolveSave("改");
+        await waitFor(() => expect(button.disabled).toBe(false));
+        expect(button.textContent?.trim()).toBe("保存结论");
+    });
+
+    it("keeps the draft and reports the error when saving fails", async () => {
+        const onSaveConclusion = vi.fn(async () => {
+            throw new Error("kernel down");
+        });
+        const { getByTestId } = render(MeetingDetail, {
+            props: props({ conclusion: "旧", onSaveConclusion })
+        });
+        const input = getByTestId("meeting-conclusion-input") as HTMLTextAreaElement;
+        await fireEvent.input(input, { target: { value: "新内容" } });
+        await fireEvent.click(getByTestId("meeting-save-conclusion"));
+        await waitFor(() =>
+            expect(showMessage).toHaveBeenCalledWith("保存失败，请重试。", 5000, "error")
+        );
+        expect(input.value).toBe("新内容");
+        expect(getByTestId("meeting-conclusion-dirty")).toBeTruthy();
+        expect((getByTestId("meeting-save-conclusion") as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it("closes directly when the draft is clean", async () => {
+        const onClose = vi.fn();
+        const { getByTestId } = render(MeetingDetail, { props: props({ onClose }) });
+        await fireEvent.click(getByTestId("meeting-close"));
+        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it("asks before closing a dirty draft and closes only after confirmation", async () => {
+        const onClose = vi.fn();
+        const { getByTestId } = render(MeetingDetail, {
+            props: props({ conclusion: "原结论", onClose })
+        });
+        const input = getByTestId("meeting-conclusion-input") as HTMLTextAreaElement;
+        await fireEvent.input(input, { target: { value: "改了一半" } });
+        await fireEvent.click(getByTestId("meeting-close"));
+        expect(onClose).not.toHaveBeenCalled();
+        expect(confirm).toHaveBeenCalledWith(
+            "放弃未保存的修改？",
+            "结论有未保存的修改，关闭后将丢失。",
+            expect.any(Function)
+        );
+        const discard = vi.mocked(confirm).mock.calls[0][2] as () => void;
+        discard();
+        await tick();
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("applies the read-back even when the saved draft is cleared", async () => {
+        const onSaveConclusion = vi.fn(async () => "");
+        const { getByTestId, queryByTestId } = render(MeetingDetail, {
+            props: props({ conclusion: "旧结论", onSaveConclusion })
+        });
+        const input = getByTestId("meeting-conclusion-input") as HTMLTextAreaElement;
+        await fireEvent.input(input, { target: { value: "  " } });
+        await fireEvent.click(getByTestId("meeting-save-conclusion"));
+        await waitFor(() => expect(input.value).toBe(""));
+        expect(onSaveConclusion).toHaveBeenCalledWith("c1", "  ");
+        expect(queryByTestId("meeting-conclusion-dirty")).toBeNull();
     });
 });
