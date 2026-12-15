@@ -717,3 +717,116 @@ describe("relocation ordering", () => {
         expect(moveBlock).toHaveBeenCalledWith("c1", "d2", "h2");
     });
 });
+
+describe("conclusion headings (SiYuan heading children are following siblings)", () => {
+    /** Stateful callout with a heading conclusion, paragraph and actions below. */
+    function headingKernel() {
+        let children = [
+            { id: "title", type: "p", markdown: "10:00–11:00 周会" },
+            { id: "h1", type: "h", markdown: "## 会前结论" },
+            { id: "p1", type: "p", markdown: "结论段落" },
+            { id: "list", type: "l", markdown: "- 准备材料" },
+            { id: "task", type: "i", markdown: "- [ ] 跟进接口" }
+        ];
+        let seq = 0;
+        // Kernel probe (SiYuan 3.9.0): getChildBlocks(heading) returns the
+        // following sibling blocks under the same parent, not heading children.
+        getChildBlocks.mockImplementation(async (id: string) => {
+            if (id === "c1") {
+                return children.map((child) => ({ ...child }));
+            }
+            if (id === "h1") {
+                return children.slice(2).map((child) => ({ ...child }));
+            }
+            if (id === "list") {
+                return [{ id: "action", type: "i", markdown: "- 准备材料" }];
+            }
+            return [];
+        });
+        getBlockAttrs.mockImplementation(
+            async (id: string): Promise<Record<string, string>> => {
+                if (id === "action") {
+                    return { "custom-calendar-action": "1" };
+                }
+                if (id === "task") {
+                    return { "custom-todo": "1", "custom-todo-meeting": "c1" };
+                }
+                return {};
+            }
+        );
+        deleteBlock.mockImplementation(async (id: string) => {
+            children = children.filter((child) => child.id !== id);
+        });
+        appendBlock.mockImplementation(
+            async (_parentID: string, markdown: string, previousID?: string) => {
+                const created = markdown.split(/\n{2,}/).map((chunk) => ({
+                    id: `new-${++seq}`,
+                    type: chunk.startsWith("#") ? "h" : "p",
+                    markdown: chunk
+                }));
+                const at = children.findIndex((child) => child.id === previousID);
+                children.splice(at + 1, 0, ...created);
+                return created[0].id;
+            }
+        );
+        return { children: () => children };
+    }
+
+    it("reads heading blocks as conclusion content even with actions below", async () => {
+        headingKernel();
+        await expect(readConclusionArea("c1")).resolves.toBe(
+            "## 会前结论\n\n结论段落"
+        );
+    });
+
+    it("does not duplicate action items through heading sibling traversal", async () => {
+        headingKernel();
+        const items = await listActionItems("c1");
+        expect(items.map((item) => item.id)).toEqual(["action", "task"]);
+    });
+
+    it("replaces old heading blocks when saving with actions present (no accumulation)", async () => {
+        const kernel = headingKernel();
+
+        await saveConclusion("c1", "## 新标题\n\n新段落");
+
+        expect(deleteBlock.mock.calls.map((call) => call[0])).toEqual(["h1", "p1"]);
+        expect(
+            kernel
+                .children()
+                .filter((child) => child.type === "h")
+                .map((child) => child.markdown)
+        ).toEqual(["## 新标题"]);
+        await expect(readConclusionArea("c1")).resolves.toBe("## 新标题\n\n新段落");
+    });
+
+    it("counts a heading-only conclusion as recorded", async () => {
+        sql.mockResolvedValue([{ root_id: "d1" }]);
+        getChildBlocks.mockImplementation(async (id: string) => {
+            if (id === "d1") {
+                return [{ id: "c1", type: "callout" }];
+            }
+            if (id === "c1") {
+                return [
+                    { id: "title", type: "p", markdown: "10:00–11:00 周会" },
+                    { id: "h1", type: "h", markdown: "## 标题" }
+                ];
+            }
+            return [];
+        });
+        getBlockAttrs.mockImplementation(
+            async (id: string): Promise<Record<string, string>> => {
+                if (id === "c1") {
+                    return attrsOf(event());
+                }
+                if (id === "title") {
+                    return { "custom-calendar-title-block": "1" };
+                }
+                return {};
+            }
+        );
+        await expect(readMeetingDetail("c1")).resolves.toMatchObject({
+            hasConclusion: true
+        });
+    });
+});

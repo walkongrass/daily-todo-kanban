@@ -265,7 +265,13 @@ async function collectActionItems(calloutId: string): Promise<ActionItem[]> {
                 });
                 continue;
             }
-            await visit(child.id);
+            // Only real container blocks own children. SiYuan's
+            // getChildBlocks(heading) returns the following siblings, so
+            // recursing into a heading would walk the rest of the callout
+            // and duplicate or misattribute action items.
+            if (CONTAINER_TYPES.has(child.type)) {
+                await visit(child.id);
+            }
         }
     };
     await visit(calloutId);
@@ -285,7 +291,10 @@ async function subtreeHasAction(
         if (attrs[ACTION_ATTR] === "1" || isTask(attrs)) {
             return true;
         }
-        if (await subtreeHasAction(child.id, visited)) {
+        // Leaf blocks (paragraphs, headings, code, images) cannot contain
+        // action items; recursing into a heading would visit its following
+        // siblings and hide the heading from the conclusion area.
+        if (CONTAINER_TYPES.has(child.type) && (await subtreeHasAction(child.id, visited))) {
             return true;
         }
     }
@@ -377,7 +386,9 @@ export async function listMeetingBlocks(docId: string): Promise<StoredMeeting[]>
                     continue;
                 }
             }
-            await walk(child.id);
+            if (CONTAINER_TYPES.has(child.type)) {
+                await walk(child.id);
+            }
         }
     };
     await walk(docId);
@@ -498,7 +509,7 @@ async function conclusionBlocks(calloutId: string): Promise<{ id: string; markdo
         if (attrs[ACTION_ATTR] === "1" || isTask(attrs)) {
             continue;
         }
-        if (await subtreeHasAction(child.id)) {
+        if (CONTAINER_TYPES.has(child.type) && (await subtreeHasAction(child.id))) {
             continue;
         }
         blocks.push({ id: child.id, markdown: child.markdown ?? "" });
