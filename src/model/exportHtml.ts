@@ -35,16 +35,27 @@ function renderInline(text: string): string {
 }
 
 /**
+ * Applies the **bold** / *italic* whitelist to already-escaped text, so the
+ * only tags ever produced are `<strong>` and `<em>` around escaped content.
+ */
+function renderEmphasis(escaped: string): string {
+    return escaped
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
+}
+
+/**
  * Renders plain text with a minimal whitelist: asset and http(s) links become
- * anchors, an inline image becomes a link to its asset, everything else is
- * escaped text. Only these schemes can ever become links.
+ * anchors, an inline image becomes a link to its asset, **bold** and *italic*
+ * become strong/em, everything else is escaped text. Only these schemes can
+ * ever become links.
  */
 function renderInlineLinks(text: string): string {
     let out = "";
     let last = 0;
     for (const match of text.matchAll(LINK_RE)) {
         const index = match.index ?? 0;
-        out += escapeHtml(text.slice(last, index));
+        out += renderEmphasis(escapeHtml(text.slice(last, index)));
         last = index + match[0].length;
         const isImage = match[1] === "!";
         const label = match[2];
@@ -57,18 +68,20 @@ function renderInlineLinks(text: string): string {
             continue;
         }
         if (/^https?:\/\//i.test(destination)) {
-            out += `<a href="${escapeHtml(destination)}">${escapeHtml(label || destination)}</a>`;
+            out += `<a href="${escapeHtml(destination)}">${renderEmphasis(escapeHtml(label || destination))}</a>`;
             continue;
         }
-        out += escapeHtml(match[0]);
+        out += renderEmphasis(escapeHtml(match[0]));
     }
-    out += escapeHtml(text.slice(last));
+    out += renderEmphasis(escapeHtml(text.slice(last)));
     return out;
 }
 
 const STANDALONE_IMAGE_RE = /^!\[([^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)\s*\)$/;
 const UNORDERED_ITEM_RE = /^[-*]\s+(.*)$/;
 const ORDERED_ITEM_RE = /^\d+\.\s+(.*)$/;
+const ATX_HEADING_RE = /^(#{1,6})\s+(.*)$/;
+const QUOTE_RE = /^>\s?(.*)$/;
 const FENCE_RE = /^(`{3,}|~{3,})/;
 
 /** True when the line closes a fence opened with `marker`. */
@@ -109,6 +122,26 @@ export function renderRichText(text: string): string {
             blocks.push(
                 `<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`
             );
+            continue;
+        }
+        const heading = ATX_HEADING_RE.exec(line);
+        if (heading !== null) {
+            const level = heading[1].length;
+            blocks.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
+            i += 1;
+            continue;
+        }
+        if (QUOTE_RE.test(line)) {
+            const quoteLines: string[] = [];
+            while (i < lines.length) {
+                const quote = QUOTE_RE.exec(lines[i]);
+                if (quote === null) {
+                    break;
+                }
+                quoteLines.push(renderInline(quote[1]));
+                i += 1;
+            }
+            blocks.push(`<blockquote>${quoteLines.join("<br>")}</blockquote>`);
             continue;
         }
         const imageMatch = STANDALONE_IMAGE_RE.exec(line.trim());
@@ -195,6 +228,12 @@ function renderTaskArticle(view: ExportTaskView): string {
         parts.push(`<h4>${escapeHtml(t("exportLogsHeading", "进展："))}</h4>`);
         parts.push('<ul class="log">');
         for (const log of view.logs) {
+            if (log.body !== undefined) {
+                parts.push(
+                    `<li><div>${renderRichText(log.content)}</div><div>${renderRichText(log.body)}</div></li>`
+                );
+                continue;
+            }
             const images = log.images
                 .map((image) => `<img src="${escapeHtml(encodeAssetPath(image))}" alt="">`)
                 .join("");

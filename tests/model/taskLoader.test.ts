@@ -116,12 +116,12 @@ it("queries description paragraphs with custom-todo-desc in creation order", asy
     expect(descStmt).toContain("LIMIT 1000000");
 });
 
-it("loads a task description from its custom-todo-desc paragraph", async () => {
+it("loads a legacy task description from its single custom-todo-desc paragraph", async () => {
     fakeKernel({
         taskIds: ["t1"],
         blocks: [taskBlock("t1")],
         attrs: [DOC_ATTR],
-        descs: [{ task_id: "t1", markdown: "line1\nline2" }]
+        descs: [{ task_id: "t1", type: "p", markdown: "line1\nline2" }]
     });
 
     const tasks = await loadTasks("nb");
@@ -130,20 +130,36 @@ it("loads a task description from its custom-todo-desc paragraph", async () => {
     expect(tasks[0].description).toBe("line1\nline2");
 });
 
-it("unescapes block-level markdown markers stored in description paragraphs", async () => {
+it("unescapes block-level markdown markers stored in a legacy description paragraph", async () => {
     fakeKernel({
         taskIds: ["t1"],
         blocks: [taskBlock("t1")],
         attrs: [DOC_ATTR],
         descs: [
-            { task_id: "t1", markdown: "1\\. ordered first\n\\- bullet second" },
-            { task_id: "t1", markdown: "\\# heading third" }
+            { task_id: "t1", type: "p", markdown: "1\\. ordered first\n\\- bullet second" }
         ]
     });
 
     const tasks = await loadTasks("nb");
 
-    expect(tasks[0].description).toBe("1. ordered first\n- bullet second\n# heading third");
+    expect(tasks[0].description).toBe("1. ordered first\n- bullet second");
+});
+
+it("joins new-format description blocks with blank lines without unescaping", async () => {
+    fakeKernel({
+        taskIds: ["t1"],
+        blocks: [taskBlock("t1")],
+        attrs: [DOC_ATTR],
+        descs: [
+            { task_id: "t1", type: "h", markdown: "## 标题" },
+            { task_id: "t1", type: "p", markdown: "**粗体** 段落" },
+            { task_id: "t1", type: "l", markdown: "- 项一\n- 项二" }
+        ]
+    });
+
+    const tasks = await loadTasks("nb");
+
+    expect(tasks[0].description).toBe("## 标题\n\n**粗体** 段落\n\n- 项一\n- 项二");
 });
 
 it("keeps a backslash that does not escape a block-level marker", async () => {
@@ -151,7 +167,7 @@ it("keeps a backslash that does not escape a block-level marker", async () => {
         taskIds: ["t1"],
         blocks: [taskBlock("t1")],
         attrs: [DOC_ATTR],
-        descs: [{ task_id: "t1", markdown: "\\-5 degrees" }]
+        descs: [{ task_id: "t1", type: "p", markdown: "\\-5 degrees" }]
     });
 
     const tasks = await loadTasks("nb");
@@ -185,21 +201,21 @@ it("defaults the description to an empty string when there is no description row
     expect(tasks[0].description).toBe("");
 });
 
-it("joins multiple description paragraphs in SQL result order with newlines", async () => {
+it("joins multiple description blocks in SQL result order with blank lines", async () => {
     fakeKernel({
         taskIds: ["t1", "t2"],
         blocks: [taskBlock("t1"), taskBlock("t2")],
         attrs: [DOC_ATTR],
         descs: [
-            { task_id: "t1", markdown: "first" },
-            { task_id: "t1", markdown: "second" },
-            { task_id: "t2", markdown: "other" }
+            { task_id: "t1", type: "p", markdown: "first" },
+            { task_id: "t1", type: "p", markdown: "second" },
+            { task_id: "t2", type: "p", markdown: "other" }
         ]
     });
 
     const tasks = await loadTasks("nb");
 
     const descriptions = new Map(tasks.map((task) => [task.id, task.description]));
-    expect(descriptions.get("t1")).toBe("first\nsecond");
+    expect(descriptions.get("t1")).toBe("first\n\nsecond");
     expect(descriptions.get("t2")).toBe("other");
 });

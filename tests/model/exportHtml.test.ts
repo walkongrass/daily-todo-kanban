@@ -83,3 +83,60 @@ it("uses the plugin language for the html lang attribute", () => {
     setMessages({}, "en_US");
     expect(buildExportHtml(doc)).toContain('<html lang="en">');
 });
+
+describe("rich markdown rendering", () => {
+    it("renders headings, bold, italic and blockquotes through the whitelist", () => {
+        expect(renderRichText("## 标题\n\n**粗体** 与 *斜体*\n\n> 引用一\n> 引用二")).toBe(
+            "<h2>标题</h2><br><br><strong>粗体</strong> 与 <em>斜体</em><br><br><blockquote>引用一<br>引用二</blockquote>"
+        );
+        expect(renderRichText("### 三级")).toBe("<h3>三级</h3>");
+    });
+
+    it("escapes executable html inside emphasis and headings", () => {
+        const out = renderRichText(
+            "**<img src=x onerror=alert(1)>**\n\n# <script>alert(1)</script>\n\n> *<b>x</b>*"
+        );
+        expect(out).not.toContain("<script");
+        expect(out).not.toContain("<img");
+        expect(out).not.toContain("<b>");
+        expect(out).toContain("<strong>&lt;img src=x onerror=alert(1)&gt;</strong>");
+        expect(out).toContain("<h1>&lt;script&gt;alert(1)&lt;/script&gt;</h1>");
+        expect(out).toContain("<blockquote><em>&lt;b&gt;x&lt;/b&gt;</em></blockquote>");
+    });
+
+    it("renders a rich log entry as timestamp plus rendered body", () => {
+        const richDoc: ExportDoc = {
+            title: "t",
+            exportedAtLine: "",
+            rangeLine: "",
+            summaryLine: "",
+            days: [
+                {
+                    date: "2026-12-07" as any,
+                    tasks: [
+                        {
+                            task: { id: "t1", title: "任务", status: "todo" } as any,
+                            meta: "",
+                            description: "",
+                            logs: [
+                                {
+                                    content: "2026-12-07 14:30",
+                                    images: [],
+                                    body: "**结论**\n\n![](assets/r.png)"
+                                },
+                                { content: "2026-12-07 09:00 · 旧格式", images: ["assets/old.png"] }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        };
+        const html = buildExportHtml(richDoc);
+        expect(html).toContain(
+            "<li><div>2026-12-07 14:30</div><div><strong>结论</strong><br><br><img src=\"assets/r.png\" alt=\"\"></div></li>"
+        );
+        expect(html).toContain(
+            "<li><div>2026-12-07 09:00 · 旧格式</div><img src=\"assets/old.png\" alt=\"\"></li>"
+        );
+    });
+});

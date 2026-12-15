@@ -2,11 +2,8 @@
     import { onDestroy, onMount } from "svelte";
     import { formatPriorityLabel, t, tf } from "@/i18n";
     import { formatMmDd, isOverdueRange, todayStr } from "@/model/dates";
-    import {
-        descriptionTextWithoutImages,
-        imageAssetUrl,
-        parseDescriptionImages
-    } from "@/model/images";
+    import { imageAssetUrl } from "@/model/images";
+    import { extractMarkdownImages, markdownToPreviewText } from "@/model/markdownText";
     import { reminderUnseen } from "@/model/reminders";
     import { settingsStore } from "@/model/settings";
     import type { Task } from "@/model/tasks";
@@ -86,11 +83,11 @@
         longPress.cancel();
     });
 
-    // The card preview shows the description text without its standalone image
-    // lines (those would surface as raw Markdown) and up to three thumbnails
-    // underneath; the full timeline stays in the detail drawer.
-    const descriptionText = $derived(descriptionTextWithoutImages(task.description));
-    const descriptionImages = $derived(parseDescriptionImages(task.description));
+    // The card preview shows the description as plain text with Markdown
+    // syntax stripped, plus up to three body images; the full timeline stays
+    // in the detail drawer.
+    const descriptionText = $derived(markdownToPreviewText(task.description));
+    const descriptionImages = $derived(extractMarkdownImages(task.description));
     let missingAssets = $state<Set<string>>(new Set());
 
     function markImageMissing(asset: string): void {

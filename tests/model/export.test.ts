@@ -438,3 +438,40 @@ it("builds base names and keeps the md extension", () => {
     expect(exportBaseName(RANGE_ALL, "2026-12-10")).toBe("日记任务导出-2026-12-10");
     expect(exportFileName(RANGE_ALL, "2026-12-10")).toBe("日记任务导出-2026-12-10.md");
 });
+
+it("exports rich log entries as a timestamp line plus indented markdown body", () => {
+    const logs = new Map<string, LogEntry[]>([
+        [
+            "t1",
+            [
+                {
+                    id: "l1",
+                    content: "2026-12-07 14:30",
+                    created: "1",
+                    body: "**完成联调**\n\n- 项一\n- 项二",
+                    parts: []
+                },
+                { id: "l2", content: "2026-12-07 09:00 · 旧格式", created: "0", images: [] }
+            ]
+        ]
+    ]);
+    const markdown = buildExportMarkdown({
+        tasks: [task()],
+        logsByTask: logs,
+        range: RANGE_ALL,
+        logOrder: "asc",
+        includeAuto: false,
+        priorityLabels: { "0": "", "1": "", "2": "" } as any,
+        now: new Date(2026, 11, 10, 21, 30)
+    });
+    expect(markdown).toContain(
+        [
+            "        - 2026-12-07 14:30",
+            "          **完成联调**",
+            "",
+            "          - 项一",
+            "          - 项二",
+            "        - 2026-12-07 09:00 · 旧格式"
+        ].join("\n")
+    );
+});

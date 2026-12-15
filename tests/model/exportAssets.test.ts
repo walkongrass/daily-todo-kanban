@@ -92,3 +92,23 @@ describe("collectDocAssetHits / diffAssetRefs", () => {
             .toEqual(["assets/title-only.png"]);
     });
 });
+
+describe("collectDocAssetHits with rich logs", () => {
+    it("attributes body image references of rich log entries to progress", () => {
+        const doc = {
+            title: "t", exportedAtLine: "", rangeLine: "", summaryLine: "",
+            days: [{
+                date: "2026-12-10" as any,
+                tasks: [{
+                    task: { id: "t1", title: "写周报" } as any,
+                    meta: "",
+                    description: "",
+                    logs: [{ content: "2026-12-10 14:30", images: [], body: "说明\n\n![图](assets/r.png)" }]
+                }]
+            }]
+        } as ExportDoc;
+        expect(collectDocAssetHits(doc)).toEqual([
+            { path: "assets/r.png", taskId: "t1", taskTitle: "写周报", location: "progress" }
+        ]);
+    });
+});

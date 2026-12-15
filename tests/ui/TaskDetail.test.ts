@@ -1,4 +1,5 @@
 import { act, fireEvent, render, waitFor } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { confirm, showMessage } from "siyuan";
 
@@ -79,7 +80,30 @@ setMessages({
     imageSourceDescription: "描述",
     imageSourceLog: "进展",
     taskFromMeeting: "来自会议：{title}（{date}）",
-    taskOpenMeeting: "打开会议"
+    taskOpenMeeting: "打开会议",
+    meetingConclusionEdit: "编辑",
+    meetingConclusionPreview: "预览",
+    meetingConclusionPreviewEmpty: "还没有可预览的内容",
+    meetingConclusionHint: "支持 Markdown；可直接粘贴或拖拽图片",
+    meetingConclusionImagesNote: "点缩略图查看；可直接粘贴或拖拽图片",
+    meetingConclusionDropImage: "松开上传图片",
+    meetingConclusionDirty: "未保存",
+    meetingConclusionSaved: "已保存",
+    meetingSavingConclusion: "保存中…",
+    meetingSaveFailed: "保存失败，请重试。",
+    meetingDiscardTitle: "放弃未保存的修改？",
+    markdownImagesUploadingSave: "图片还在上传，稍等一下再保存。",
+    markdownImagesFailedSave: "有图片上传失败，先重试或移除再保存。",
+    taskDiscardMessage: "描述或进展草稿尚未保存，关闭后将丢失。",
+    logSubmitting: "记录中…",
+    meetingToolbarHeading: "标题",
+    meetingToolbarBold: "粗体",
+    meetingToolbarItalic: "斜体",
+    meetingToolbarBulletList: "无序列表",
+    meetingToolbarOrderedList: "有序列表",
+    meetingToolbarLink: "链接",
+    meetingToolbarImage: "插入图片",
+    meetingLinkText: "链接文字"
 });
 
 interface DetailProps {
@@ -88,22 +112,23 @@ interface DetailProps {
     logsLoading: boolean;
     onClose: () => void;
     onSaveTitle: (title: string) => void;
-    onSaveDescription: (text: string) => Promise<boolean> | boolean | void;
+    onSaveDescription: (text: string) => Promise<string | false | void> | string | false | void;
     onChangeStatus: (status: TaskStatus) => void;
     onChangeDates: (start: string, end: string) => void;
     onChangePriority: (priority: Priority) => void;
     onChangeProgress: (progress: number) => void;
     onChangeRemind?: (remind: string) => void;
-    onAddLog: (text: string, images: string[]) => void;
+    onAddLog: (markdown: string) => Promise<boolean | void> | boolean | void;
     onAddLogImages?: (log: LogEntry, assets: string[]) => void;
     onDeleteLog?: (log: LogEntry) => void;
     onDeleteLogImage?: (log: LogEntry, imageId: string) => void;
-    onRestoreLog?: (snapshot: { content: string; auto: boolean; images: string[] }) => void;
+    onRestoreLog?: (snapshot: { content: string; auto: boolean; images: string[]; body?: string }) => void;
     onOpenSource: () => void;
     onDetach: () => void;
     onDelete: () => void;
     meetingLink?: { title: string; date: string } | null;
     onOpenMeeting?: () => void;
+    onDirtyChange?: (dirty: boolean) => void;
     mobile?: boolean;
 }
 
@@ -308,31 +333,60 @@ describe("TaskDetail", () => {
         expect(onSaveTitle).not.toHaveBeenCalled();
     });
 
-    it("adds a progress entry from non-empty text and clears the input", async () => {
-        const onAddLog = vi.fn();
+    it("adds a rich progress entry and clears the editor after success", async () => {
+        const onAddLog = vi.fn().mockResolvedValue(true);
         const { getByTestId } = render(TaskDetail, { props: baseProps({ onAddLog }) });
-        const input = getByTestId("log-input");
+        const input = getByTestId("log-input") as HTMLTextAreaElement;
 
-        await fireEvent.input(input, { target: { value: "新的进展" } });
+        await fireEvent.input(input, { target: { value: "**新的进展**\n\n- 项一" } });
         await fireEvent.click(getByTestId("add-log-button"));
 
-        expect(onAddLog).toHaveBeenCalledWith("新的进展", []);
-        expect((input as HTMLTextAreaElement).value).toBe("");
+        await waitFor(() =>
+            expect(onAddLog).toHaveBeenCalledWith("**新的进展**\n\n- 项一")
+        );
+        await waitFor(() =>
+            expect((getByTestId("log-input") as HTMLTextAreaElement).value).toBe("")
+        );
     });
 
-    it("adds an image-only progress entry with the default log text", async () => {
+    it("pastes an image into the log draft and submits the markdown with it", async () => {
         configureAssetUpload(async () => "assets/log.png");
-        const onAddLog = vi.fn();
+        const onAddLog = vi.fn().mockResolvedValue(true);
         const { getByTestId } = render(TaskDetail, { props: baseProps({ onAddLog }) });
 
         pasteFiles(getByTestId("log-input"), [imageFile()]);
-        await flushPromises();
-        expect(getByTestId("log-pending-thumb")).toBeTruthy();
+        await waitFor(() => expect(getByTestId("log-compose-thumb")).toBeTruthy());
 
         await fireEvent.click(getByTestId("add-log-button"));
 
-        expect(onAddLog).toHaveBeenCalledWith("图片", ["assets/log.png"]);
-        expect((getByTestId("log-input") as HTMLTextAreaElement).value).toBe("");
+        await waitFor(() => expect(onAddLog).toHaveBeenCalledWith("![](assets/log.png)"));
+        await waitFor(() =>
+            expect((getByTestId("log-input") as HTMLTextAreaElement).value).toBe("")
+        );
+    });
+
+    it("shows 记录中… while adding and keeps the draft when the add fails", async () => {
+        let resolveAdd: (ok: boolean) => void = () => {};
+        const onAddLog = vi.fn(
+            () =>
+                new Promise<boolean>((resolve) => {
+                    resolveAdd = resolve;
+                })
+        );
+        const { getByTestId } = render(TaskDetail, { props: baseProps({ onAddLog }) });
+        const input = getByTestId("log-input") as HTMLTextAreaElement;
+        await fireEvent.input(input, { target: { value: "失败了要保留" } });
+        const button = getByTestId("add-log-button") as HTMLButtonElement;
+        await fireEvent.click(button);
+        await tick();
+        expect(button.disabled).toBe(true);
+        expect(button.textContent?.trim()).toBe("记录中…");
+        await act(async () => {
+            resolveAdd(false);
+            await flushPromises();
+        });
+        expect(button.disabled).toBe(false);
+        expect(input.value).toBe("失败了要保留");
     });
 
     it("does not add progress from empty text", async () => {
@@ -537,143 +591,173 @@ describe("TaskDetail", () => {
         ).toBeTruthy();
     });
 
-    it("autosaves a trimmed description on blur", async () => {
-        const onSaveDescription = vi.fn();
-        const { getByTestId } = render(TaskDetail, {
+    it("saves the description explicitly, not on blur, and applies the read-back", async () => {
+        const onSaveDescription = vi.fn().mockResolvedValue("**规范化**");
+        const { getByTestId, queryByTestId } = render(TaskDetail, {
             props: baseProps({ onSaveDescription })
         });
         const input = getByTestId("detail-description-input") as HTMLTextAreaElement;
 
         await fireEvent.input(input, { target: { value: "  新的描述  " } });
+        expect(getByTestId("description-dirty")).toBeTruthy();
         await fireEvent.blur(input);
+        expect(onSaveDescription).not.toHaveBeenCalled();
 
-        expect(onSaveDescription).toHaveBeenCalledWith("新的描述");
-        expect(input.value).toBe("新的描述");
+        await fireEvent.click(getByTestId("save-description-button"));
+        await waitFor(() => expect(onSaveDescription).toHaveBeenCalledWith("  新的描述  "));
+        await waitFor(() => expect(input.value).toBe("**规范化**"));
+        expect(queryByTestId("description-dirty")).toBeNull();
+        expect(getByTestId("description-saved")).toBeTruthy();
     });
 
-    it("does not autosave an unchanged description on blur", async () => {
+    it("does not resubmit an unchanged description", async () => {
         const onSaveDescription = vi.fn();
+        const { getByTestId, queryByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ description: "现有描述" }),
+                onSaveDescription
+            })
+        });
+        expect(queryByTestId("description-dirty")).toBeNull();
+        await fireEvent.click(getByTestId("save-description-button"));
+        expect(onSaveDescription).not.toHaveBeenCalled();
+    });
+
+    it("clears the description through the save button", async () => {
+        const onSaveDescription = vi.fn().mockResolvedValue("");
         const { getByTestId } = render(TaskDetail, {
             props: baseProps({
                 task: task({ description: "现有描述" }),
                 onSaveDescription
             })
         });
-
-        await fireEvent.blur(getByTestId("detail-description-input"));
-
-        expect(onSaveDescription).not.toHaveBeenCalled();
+        const input = getByTestId("detail-description-input") as HTMLTextAreaElement;
+        await fireEvent.input(input, { target: { value: "   " } });
+        await fireEvent.click(getByTestId("save-description-button"));
+        await waitFor(() => expect(onSaveDescription).toHaveBeenCalledWith("   "));
+        await waitFor(() => expect(input.value).toBe(""));
     });
 
-    it("retries a description whose save reported failure", async () => {
-        const onSaveDescription = vi.fn().mockResolvedValue(false);
-        const { getByTestId } = render(TaskDetail, {
+    it("keeps the draft and allows a retry when a description save reports failure", async () => {
+        const onSaveDescription = vi
+            .fn()
+            .mockResolvedValueOnce(false)
+            .mockResolvedValueOnce("保存好了");
+        const { getByTestId, queryByTestId } = render(TaskDetail, {
             props: baseProps({ onSaveDescription })
         });
-        const input = getByTestId("detail-description-input");
-
+        const input = getByTestId("detail-description-input") as HTMLTextAreaElement;
         await fireEvent.input(input, { target: { value: "新的描述" } });
-        await fireEvent.blur(input);
+        await fireEvent.click(getByTestId("save-description-button"));
         await waitFor(() => expect(onSaveDescription).toHaveBeenCalledTimes(1));
-
-        // The failed save did not advance the saved value, so a second blur
-        // submits the same draft again.
         await flushPromises();
-        await fireEvent.blur(input);
+        expect(input.value).toBe("新的描述");
+        expect(getByTestId("description-dirty")).toBeTruthy();
+
+        await fireEvent.click(getByTestId("save-description-button"));
         await waitFor(() => expect(onSaveDescription).toHaveBeenCalledTimes(2));
-        expect(onSaveDescription).toHaveBeenLastCalledWith("新的描述");
+        await waitFor(() => expect(input.value).toBe("保存好了"));
+        expect(queryByTestId("description-dirty")).toBeNull();
     });
 
-    it("does not resave a description after a successful blur save", async () => {
-        const onSaveDescription = vi.fn().mockResolvedValue(true);
-        const { getByTestId } = render(TaskDetail, {
-            props: baseProps({ onSaveDescription })
-        });
-        const input = getByTestId("detail-description-input");
-
-        await fireEvent.input(input, { target: { value: "新的描述" } });
-        await fireEvent.blur(input);
-        await waitFor(() => expect(onSaveDescription).toHaveBeenCalledTimes(1));
-
-        await flushPromises();
-        await fireEvent.blur(input);
-        expect(onSaveDescription).toHaveBeenCalledTimes(1);
-    });
-
-    it("does not save the description twice while a save is in flight", async () => {
-        let resolveSave: (saved: boolean) => void = () => {};
+    it("disables the save button while saving and ignores repeated clicks", async () => {
+        let resolveSave: (value: string) => void = () => {};
         const onSaveDescription = vi.fn(
-            (_text: string) =>
-                new Promise<boolean>((resolve) => {
+            () =>
+                new Promise<string>((resolve) => {
                     resolveSave = resolve;
                 })
         );
         const { getByTestId } = render(TaskDetail, {
             props: baseProps({ onSaveDescription })
         });
-        const input = getByTestId("detail-description-input");
-
+        const input = getByTestId("detail-description-input") as HTMLTextAreaElement;
         await fireEvent.input(input, { target: { value: "新的描述" } });
-        await fireEvent.blur(input);
-        await fireEvent.blur(input);
-
+        const button = getByTestId("save-description-button") as HTMLButtonElement;
+        await fireEvent.click(button);
+        await tick();
+        expect(button.disabled).toBe(true);
+        expect(button.textContent?.trim()).toBe("保存中…");
+        await fireEvent.click(button);
         expect(onSaveDescription).toHaveBeenCalledTimes(1);
-        expect(onSaveDescription).toHaveBeenCalledWith("新的描述");
-
         await act(async () => {
-            resolveSave(true);
+            resolveSave("规范化后");
             await flushPromises();
         });
-
-        await fireEvent.blur(input);
-        expect(onSaveDescription).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(button.disabled).toBe(false));
+        expect(button.textContent?.trim()).toBe("保存描述");
+        expect(input.value).toBe("规范化后");
     });
 
-    it("saves a trimmed description from the save button, not from Enter", async () => {
+    it("blocks saving while a description image is uploading or failed", async () => {
+        configureAssetUpload(() => new Promise(() => {}));
         const onSaveDescription = vi.fn();
-        const { getByTestId } = render(TaskDetail, {
+        const { getByTestId, unmount } = render(TaskDetail, {
             props: baseProps({ onSaveDescription })
         });
-        const input = getByTestId("detail-description-input") as HTMLTextAreaElement;
-
-        await fireEvent.input(input, { target: { value: "  新的描述  " } });
-        // The description is multi-line: Enter must not submit it.
-        await fireEvent.keyDown(input, { key: "Enter" });
-        expect(onSaveDescription).not.toHaveBeenCalled();
-
-        await fireEvent.click(getByTestId("save-description-button"));
-        expect(onSaveDescription).toHaveBeenCalledWith("新的描述");
-    });
-
-    it("does not resubmit an unchanged description", async () => {
-        const onSaveDescription = vi.fn();
-        const { getByTestId } = render(TaskDetail, {
-            props: baseProps({
-                task: task({ description: "现有描述" }),
-                onSaveDescription
-            })
-        });
-
-        await fireEvent.click(getByTestId("save-description-button"));
-
-        expect(onSaveDescription).not.toHaveBeenCalled();
-    });
-
-    it("clears the description through the save button", async () => {
-        const onSaveDescription = vi.fn();
-        const { getByTestId } = render(TaskDetail, {
-            props: baseProps({
-                task: task({ description: "现有描述" }),
-                onSaveDescription
-            })
-        });
-
         await fireEvent.input(getByTestId("detail-description-input"), {
-            target: { value: "   " }
+            target: { value: "描述" }
         });
+        pasteFiles(getByTestId("detail-description-input"), [imageFile()]);
+        await flushPromises();
         await fireEvent.click(getByTestId("save-description-button"));
+        expect(onSaveDescription).not.toHaveBeenCalled();
+        expect(showMessage).toHaveBeenCalledWith(
+            "图片还在上传，稍等一下再保存。",
+            5000,
+            "error"
+        );
+        unmount();
 
-        expect(onSaveDescription).toHaveBeenCalledWith("");
+        configureAssetUpload(async () => {
+            throw new Error("offline");
+        });
+        const second = render(TaskDetail, { props: baseProps({ onSaveDescription }) });
+        await fireEvent.input(second.getByTestId("detail-description-input"), {
+            target: { value: "描述" }
+        });
+        pasteFiles(second.getByTestId("detail-description-input"), [imageFile()]);
+        await waitFor(() =>
+            expect(second.getByTestId("description-pending").textContent).toContain("上传失败")
+        );
+        vi.mocked(showMessage).mockClear();
+        await fireEvent.click(second.getByTestId("save-description-button"));
+        expect(onSaveDescription).not.toHaveBeenCalled();
+        expect(showMessage).toHaveBeenCalledWith(
+            "有图片上传失败，先重试或移除再保存。",
+            5000,
+            "error"
+        );
+    });
+
+    it("confirms before closing with an unsaved description or a non-empty log draft", async () => {
+        const onClose = vi.fn();
+        const first = render(TaskDetail, { props: baseProps({ onClose }) });
+        await fireEvent.input(first.getByTestId("detail-description-input"), {
+            target: { value: "未保存描述" }
+        });
+        await fireEvent.click(first.container.querySelector(".task-detail-close") as HTMLElement);
+        expect(onClose).not.toHaveBeenCalled();
+        expect(confirm).toHaveBeenCalledWith(
+            "放弃未保存的修改？",
+            "描述或进展草稿尚未保存，关闭后将丢失。",
+            expect.any(Function)
+        );
+        (vi.mocked(confirm).mock.calls[0][2] as () => void)();
+        expect(onClose).toHaveBeenCalledTimes(1);
+
+        first.unmount();
+        vi.mocked(confirm).mockClear();
+        onClose.mockClear();
+        const second = render(TaskDetail, { props: baseProps({ onClose }) });
+        await fireEvent.input(second.getByTestId("log-input"), {
+            target: { value: "进展草稿" }
+        });
+        await fireEvent.click(second.container.querySelector(".task-detail-close") as HTMLElement);
+        expect(onClose).not.toHaveBeenCalled();
+        expect(confirm).toHaveBeenCalled();
+        (vi.mocked(confirm).mock.calls[0][2] as () => void)();
+        expect(onClose).toHaveBeenCalledTimes(1);
     });
 
     it("emits progress changes from the range input", async () => {
@@ -760,10 +844,10 @@ describe("TaskDetail", () => {
 
         expect(
             (getByTestId("detail-description-input") as HTMLTextAreaElement).value
-        ).toBe("外部更新");
-        expect(getAllByTestId("desc-thumb")).toHaveLength(1);
+        ).toBe("外部更新\n![](assets/x.png)");
+        expect(getAllByTestId("description-thumb")).toHaveLength(1);
         expect(
-            getAllByTestId("desc-thumb")[0].querySelector("img")?.getAttribute("src")
+            getAllByTestId("description-thumb")[0].querySelector("img")?.getAttribute("src")
         ).toBe("/assets/x.png");
     });
 
@@ -999,26 +1083,60 @@ describe("TaskDetail image support", () => {
         vi.mocked(confirm).mockClear();
     });
 
-    it("renders the description image area with a title, counter and empty hint", () => {
-        const { getByTestId } = render(TaskDetail, { props: baseProps() });
-        expect(getByTestId("desc-add-image")).toBeTruthy();
-        expect(getByTestId("desc-image-count").textContent).toContain("图片 0");
-        expect(getByTestId("desc-images-title").textContent).toContain("图片");
-        expect(getByTestId("desc-images-empty").textContent).toContain("还没有图片");
+    it("renders the description editor with toolbar, toggle and image strip", () => {
+        const { getByTestId, getAllByTestId } = render(TaskDetail, {
+            props: baseProps({ task: task({ description: "![](assets/a.png)" }) })
+        });
+        expect(getByTestId("detail-description-input")).toBeTruthy();
+        expect(getByTestId("description-toolbar").getAttribute("role")).toBe("toolbar");
+        expect(getByTestId("description-tool-bold")).toBeTruthy();
+        expect(getByTestId("description-mode-edit")).toBeTruthy();
+        expect(getByTestId("description-mode-preview")).toBeTruthy();
+        expect(getByTestId("description-images")).toBeTruthy();
+        expect(getByTestId("description-image-count").textContent).toBe("图片 1");
+        expect(getAllByTestId("description-thumb")).toHaveLength(1);
     });
 
-    it("uploads a pasted image into the image area without touching the text", async () => {
+    it("previews the description markdown through Lute", async () => {
+        vi.stubGlobal("Lute", {
+            New: () => ({ Md2HTML: (markdown: string) => `<p><strong>${markdown}</strong></p>` })
+        });
+        try {
+            const { getByTestId } = render(TaskDetail, {
+                props: baseProps()
+            });
+            await fireEvent.input(getByTestId("detail-description-input"), {
+                target: { value: "粗体" }
+            });
+            await fireEvent.click(getByTestId("description-mode-preview"));
+            await tick();
+            const preview = getByTestId("description-preview");
+            expect(preview.hidden).toBe(false);
+            expect(preview.innerHTML).toContain("<strong>粗体</strong>");
+            await fireEvent.click(getByTestId("description-mode-edit"));
+            await tick();
+            expect(
+                (getByTestId("detail-description-input") as HTMLTextAreaElement).value
+            ).toBe("粗体");
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("uploads a pasted image into the description draft at the caret", async () => {
         configureAssetUpload(async () => "assets/new.png");
-        const { getByTestId, getAllByTestId } = render(TaskDetail, { props: baseProps() });
+        const { getByTestId, getAllByTestId } = render(TaskDetail, {
+            props: baseProps()
+        });
         const textarea = getByTestId("detail-description-input") as HTMLTextAreaElement;
 
         await fireEvent.input(textarea, { target: { value: "第一行" } });
+        textarea.focus();
+        textarea.setSelectionRange(3, 3);
         pasteFiles(textarea, [imageFile()]);
-        await flushPromises();
 
-        expect(textarea.value).toBe("第一行");
-        expect(getAllByTestId("desc-thumb")).toHaveLength(1);
-        expect(getByTestId("desc-image-count").textContent).toContain("图片 1");
+        await waitFor(() => expect(getAllByTestId("description-thumb")).toHaveLength(1));
+        expect(textarea.value).toBe("第一行\n![](assets/new.png)");
     });
 
     it("does not intercept a clipboard without image files", async () => {
@@ -1056,278 +1174,116 @@ describe("TaskDetail image support", () => {
         );
     });
 
-    it("deletes a description image from its thumbnail and undoes at the original position", async () => {
-        const { getAllByTestId, getByTestId, queryAllByTestId } = render(TaskDetail, {
+    it("removes a description image reference from the strip", async () => {
+        const { getByTestId, getAllByTestId } = render(TaskDetail, {
             props: baseProps({
-                task: task({ description: "文字\n![](assets/a.png)\n![](assets/b.png)" })
+                task: task({ description: "![](assets/a.png)\n![二](assets/b.png)" })
             })
         });
-        const textarea = getByTestId("detail-description-input") as HTMLTextAreaElement;
-        expect(textarea.value).toBe("文字");
-        expect(getAllByTestId("desc-thumb")).toHaveLength(2);
-
-        await fireEvent.click(getAllByTestId("desc-thumb-remove")[0]);
-        expect(textarea.value).toBe("文字");
-        expect(queryAllByTestId("desc-thumb")).toHaveLength(1);
+        await fireEvent.click(getAllByTestId("description-thumb-remove")[0]);
+        await tick();
         expect(
-            getAllByTestId("desc-thumb")[0].querySelector("img")?.getAttribute("src")
-        ).toBe("/assets/b.png");
-        expect(getByTestId("undo-notice")).toBeTruthy();
-
-        await fireEvent.click(getByTestId("undo-button"));
-        expect(
-            getAllByTestId("desc-thumb").map((thumb) =>
-                thumb.querySelector("img")?.getAttribute("src")
-            )
-        ).toEqual(["/assets/a.png", "/assets/b.png"]);
+            (getByTestId("detail-description-input") as HTMLTextAreaElement).value
+        ).toBe("![二](assets/b.png)");
+        expect(getByTestId("description-image-count").textContent).toBe("图片 1");
     });
 
-    it("renders description text above a separate image row in the read-only view", () => {
-        const { getAllByTestId, getByTestId } = render(TaskDetail, {
-            props: baseProps({
-                task: task({
-                    status: "done",
-                    marker: "x",
-                    description:
-                        "说明\n![](assets/a.png)\n文字 ![](assets/b.png)"
-                })
-            })
+    it("shows the missing-image note when a description thumbnail fails to load", async () => {
+        const { container, getByTestId } = render(TaskDetail, {
+            props: baseProps({ task: task({ description: "![](assets/gone.png)" }) })
         });
-
-        const readonly = getByTestId("detail-description-readonly");
-        expect(readonly.textContent).toContain("说明");
-        expect(readonly.textContent).toContain("文字 ![](assets/b.png)");
-        expect(readonly.textContent).not.toContain("assets/a.png");
-        const images = getAllByTestId("desc-readonly-image");
-        expect(images).toHaveLength(1);
-        expect(images[0].querySelector("img")?.getAttribute("src")).toBe(
-            "/assets/a.png"
+        const img = container.querySelector(".md-thumb-open img") as HTMLImageElement;
+        await fireEvent.error(img);
+        await tick();
+        expect(getByTestId("description-thumb").textContent).toContain(
+            "图片不存在：assets/gone.png"
         );
-        const imageRow = getByTestId("desc-readonly-images");
-        expect(
-            readonly.compareDocumentPosition(imageRow) &
-                Node.DOCUMENT_POSITION_FOLLOWING
-        ).toBeTruthy();
     });
 
-    it("opens the read-only lightbox at the clicked image and offers no delete", async () => {
-        const { getAllByTestId, getByTestId, queryByTestId } = render(TaskDetail, {
-            props: baseProps({
-                task: task({
-                    status: "done",
-                    marker: "x",
-                    description: "![](assets/a.png)\n![](assets/b.png)"
-                })
-            })
+    it("opens the description lightbox from a thumbnail with no delete action", async () => {
+        const { getByTestId, queryByTestId } = render(TaskDetail, {
+            props: baseProps({ task: task({ description: "![图](assets/a.png)" }) })
         });
-
-        await fireEvent.click(getAllByTestId("desc-readonly-image")[1]);
-        expect(getByTestId("lightbox-image").getAttribute("src")).toBe("/assets/b.png");
+        await fireEvent.click(getByTestId("description-thumb"));
+        await tick();
+        const lightbox = getByTestId("image-lightbox");
+        expect(lightbox.textContent).toContain("描述");
         expect(queryByTestId("lightbox-delete")).toBeNull();
     });
 
-    it("accepts more than nine images in the description without a cap", async () => {
-        const upload = vi.fn(async () => "assets/new.png");
-        configureAssetUpload(upload);
-        const eleven = Array.from({ length: 11 }, (_, i) => `![](assets/${i}.png)`).join("\n");
-        const { getAllByTestId, getByTestId } = render(TaskDetail, {
-            props: baseProps({ task: task({ description: eleven }) })
+    it("renders a finished task's description read-only as rendered markdown", async () => {
+        vi.stubGlobal("Lute", {
+            New: () => ({
+                Md2HTML: () =>
+                    '<p>渲染出的描述</p><img src="/assets/d.png" alt="图">'
+            })
         });
-
-        pasteFiles(getByTestId("detail-description-input"), [imageFile()]);
-        await flushPromises();
-
-        expect(upload).toHaveBeenCalledTimes(1);
-        expect(getAllByTestId("desc-thumb")).toHaveLength(12);
-        expect(getByTestId("desc-image-count").textContent).toContain("图片 12");
-        expect(showMessage).not.toHaveBeenCalledWith(
-            expect.stringContaining("最多"),
-            5000,
-            "error"
-        );
+        try {
+            const { getByTestId, queryByTestId } = render(TaskDetail, {
+                props: baseProps({
+                    task: task({
+                        status: "done",
+                        progress: 100,
+                        description: "描述 ![图](assets/d.png)"
+                    })
+                })
+            });
+            expect(queryByTestId("detail-description-input")).toBeNull();
+            expect(queryByTestId("description-toolbar")).toBeNull();
+            const readonly = getByTestId("detail-description-readonly");
+            expect(readonly.textContent).toContain("渲染出的描述");
+            await fireEvent.click(readonly.querySelector("img") as HTMLImageElement);
+            await tick();
+            const lightbox = getByTestId("image-lightbox");
+            expect(lightbox.textContent).toContain("描述");
+            expect(getByTestId("lightbox-image").getAttribute("src")).toBe("/assets/d.png");
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
-    it("counts description and progress images separately", () => {
-        const logs = [
+    it("renders a rich progress entry with its body and only whole-entry actions", async () => {
+        const logs: LogEntry[] = [
             {
-                id: "l1",
-                content: "带图进展",
+                id: "r1",
+                content: "2026-12-07 14:30",
                 created: "",
-                images: [
-                    { id: "i1", asset: "assets/l1.png" },
-                    { id: "i2", asset: "assets/l2.png" },
-                    { id: "i3", asset: "assets/l3.png" }
-                ]
+                body: "**结论**\n\n![](assets/r.png)",
+                parts: []
             }
         ];
-        const { getByTestId } = render(TaskDetail, {
-            props: baseProps({
-                task: task({ description: "![](assets/a.png)\n![](assets/b.png)" }),
-                logs
+        const { getByTestId } = render(TaskDetail, { props: baseProps({ logs }) });
+        const entry = getByTestId("log-entry");
+        expect(entry.querySelector('[data-testid="log-add-image"]')).toBeNull();
+        expect(entry.querySelector('[data-testid="log-thumb-remove"]')).toBeNull();
+        expect(entry.querySelector('[data-testid="log-delete"]')).toBeTruthy();
+        expect(entry.textContent).toContain("2026-12-07 14:30");
+        expect(getByTestId("log-rich-body").textContent).toContain("**结论**");
+    });
+
+    it("renders rich log body images through Lute with log-rich test ids", async () => {
+        vi.stubGlobal("Lute", {
+            New: () => ({
+                Md2HTML: (markdown: string) =>
+                    `<p>${markdown.replace(/\*\*/g, "")}</p><img src="/assets/r.png" alt="">`
             })
         });
-
-        expect(getByTestId("desc-image-count").textContent).toContain("图片 2");
-        expect(getByTestId("log-image-count").textContent).toContain("图片 3");
-    });
-
-    it("counts a failed pending upload in its own area and drops it when removed", async () => {
-        configureAssetUpload(async () => {
-            throw new Error("boom");
-        });
-        const { getByTestId } = render(TaskDetail, { props: baseProps() });
-
-        pasteFiles(getByTestId("detail-description-input"), [imageFile()]);
-        await flushPromises();
-
-        expect(getByTestId("desc-image-count").textContent).toContain("图片 1");
-        expect(getByTestId("log-image-count").textContent).toContain("图片 0");
-
-        await fireEvent.click(getByTestId("desc-pending-remove"));
-        expect(getByTestId("desc-image-count").textContent).toContain("图片 0");
-    });
-
-    // The minimum height / stacking itself is CSS (jsdom applies no style
-    // sheets); the real-device sweep measures the composer at 40 log entries.
-    // Here we pin the structure the CSS relies on: toolbar first, strip after.
-    it("renders existing description images after the add-image toolbar", () => {
-        const { getByTestId } = render(TaskDetail, {
-            props: baseProps({ task: task({ description: "![](assets/a.png)" }) })
-        });
-        const container = getByTestId("desc-images");
-        const toolbar = container.querySelector(".task-image-toolbar") as HTMLElement;
-        const strip = container.querySelector(".task-image-strip") as HTMLElement;
-
-        expect(container.firstElementChild).toBe(toolbar);
-        expect(
-            toolbar.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING
-        ).toBeTruthy();
-    });
-
-    it("splits a stored description into the text box and image area", () => {
-        const { getAllByTestId, getByTestId } = render(TaskDetail, {
-            props: baseProps({
-                task: task({ description: "说明\n![](assets/a.png)\n文字\n![](assets/b.png)" })
-            })
-        });
-        const textarea = getByTestId("detail-description-input") as HTMLTextAreaElement;
-        expect(textarea.value).toBe("说明\n文字");
-        expect(textarea.value).not.toContain("![");
-        expect(
-            getAllByTestId("desc-thumb").map((thumb) =>
-                thumb.querySelector("img")?.getAttribute("src")
-            )
-        ).toEqual(["/assets/a.png", "/assets/b.png"]);
-    });
-
-    it("saves the description with image references at the end", async () => {
-        const onSaveDescription = vi.fn();
-        const { getByTestId } = render(TaskDetail, {
-            props: baseProps({
-                task: task({ description: "旧文字\n![](assets/a.png)" }),
-                onSaveDescription
-            })
-        });
-        const textarea = getByTestId("detail-description-input") as HTMLTextAreaElement;
-        expect(textarea.value).toBe("旧文字");
-
-        await fireEvent.input(textarea, { target: { value: "新文字" } });
-        await fireEvent.blur(textarea);
-
-        expect(onSaveDescription).toHaveBeenCalledWith("新文字\n![](assets/a.png)");
-    });
-
-    it("saves references only when the text is empty", async () => {
-        const onSaveDescription = vi.fn();
-        const { getByTestId } = render(TaskDetail, {
-            props: baseProps({
-                task: task({ description: "文字\n![](assets/a.png)" }),
-                onSaveDescription
-            })
-        });
-
-        await fireEvent.input(getByTestId("detail-description-input"), {
-            target: { value: "   " }
-        });
-        await fireEvent.click(getByTestId("save-description-button"));
-
-        expect(onSaveDescription).toHaveBeenCalledWith("![](assets/a.png)");
-    });
-
-    it("migrates an interleaved description only when actually edited", async () => {
-        const onSaveDescription = vi.fn();
-        const { getByTestId } = render(TaskDetail, {
-            props: baseProps({
-                task: task({ description: "第一段\n![](assets/a.png)\n第二段" }),
-                onSaveDescription
-            })
-        });
-        const textarea = getByTestId("detail-description-input") as HTMLTextAreaElement;
-        expect(textarea.value).toBe("第一段\n第二段");
-
-        // Opening (and blurring) an old task without edits must not rewrite it.
-        await fireEvent.blur(textarea);
-        expect(onSaveDescription).not.toHaveBeenCalled();
-
-        await fireEvent.input(textarea, { target: { value: "第一段\n第二段改" } });
-        await fireEvent.blur(textarea);
-        expect(onSaveDescription).toHaveBeenCalledWith(
-            "第一段\n第二段改\n![](assets/a.png)"
-        );
-    });
-
-    it("keeps mixed lines with inline image references as text", async () => {
-        const onSaveDescription = vi.fn();
-        const { getByTestId } = render(TaskDetail, {
-            props: baseProps({
-                task: task({ description: "看这行 ![](assets/inline.png) 保留" }),
-                onSaveDescription
-            })
-        });
-        const textarea = getByTestId("detail-description-input") as HTMLTextAreaElement;
-        expect(textarea.value).toBe("看这行 ![](assets/inline.png) 保留");
-        expect(getByTestId("desc-images-empty")).toBeTruthy();
-
-        await fireEvent.input(textarea, {
-            target: { value: "看这行 ![](assets/inline.png) 保留！" }
-        });
-        await fireEvent.blur(textarea);
-        expect(onSaveDescription).toHaveBeenCalledWith(
-            "看这行 ![](assets/inline.png) 保留！"
-        );
-    });
-
-    it("opens the description lightbox from a thumbnail", async () => {
-        const { getAllByTestId, getByTestId } = render(TaskDetail, {
-            props: baseProps({
-                task: task({
-                    description: "![](assets/a.png)\n![](assets/b.png)"
-                })
-            })
-        });
-
-        await fireEvent.click(getAllByTestId("desc-thumb")[1]);
-        expect(getByTestId("lightbox-image").getAttribute("src")).toBe(
-            "/assets/b.png"
-        );
-    });
-
-    it("attaches a pasted image to the log composer and submits it with the text", async () => {
-        configureAssetUpload(async () => "assets/log.png");
-        const onAddLog = vi.fn();
-        const { getByTestId } = render(TaskDetail, {
-            props: baseProps({ onAddLog })
-        });
-        const logInput = getByTestId("log-input") as HTMLTextAreaElement;
-
-        pasteFiles(logInput, [imageFile()]);
-        await flushPromises();
-        expect(getByTestId("log-pending-thumb")).toBeTruthy();
-
-        await fireEvent.input(logInput, { target: { value: "新的进展" } });
-        await fireEvent.click(getByTestId("add-log-button"));
-
-        expect(onAddLog).toHaveBeenCalledWith("新的进展", ["assets/log.png"]);
+        try {
+            const logs: LogEntry[] = [
+                {
+                    id: "r1",
+                    content: "2026-12-07 14:30",
+                    created: "",
+                    body: "**结论**\n\n![](assets/r.png)",
+                    parts: []
+                }
+            ];
+            const { getByTestId } = render(TaskDetail, { props: baseProps({ logs }) });
+            expect(getByTestId("log-rich-body").textContent).toContain("结论");
+            expect(getByTestId("log-rich-image")).toBeTruthy();
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
     it("blocks submitting while an image is still uploading", async () => {

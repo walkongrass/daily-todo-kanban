@@ -8,7 +8,8 @@ import {
     weekRange,
     type DateStr
 } from "@/model/dates";
-import { unescapeBlockMarkdown, unescapeBlockMarkdownLine } from "@/model/markdown";
+import { unescapeBlockMarkdownLine } from "@/model/markdown";
+import { readDescriptionFromBlocks } from "@/model/markdownText";
 
 export type TaskStatus = "todo" | "doing" | "done" | "cancelled";
 export type Priority = "0" | "1" | "2";
@@ -466,6 +467,7 @@ interface LogCountRow {
 
 interface DescRow {
     task_id: string;
+    type: string;
     markdown: string;
 }
 
@@ -534,24 +536,28 @@ export async function loadTasks(notebook: string): Promise<Task[]> {
     );
     const logCounts = new Map(logRows.map((row) => [row.task_id, Number(row.count)]));
 
-    // Description paragraphs are child blocks marked custom-todo-desc=1.
-    // Multiple paragraphs per task are joined in SQL creation order. Stored
-    // markdown escapes line-leading block markers (see `model/markdown`);
-    // unescape it so every view shows the text the user typed.
+    // Description blocks are child blocks marked custom-todo-desc=1. A legacy
+    // description is one escaped paragraph (unescaped again for display); a
+    // new description is several Markdown blocks joined with blank lines.
     const descRows = await sql<DescRow>(
-        `SELECT b.parent_id AS task_id, b.markdown FROM blocks b ` +
+        `SELECT b.parent_id AS task_id, b.type, b.markdown FROM blocks b ` +
             `WHERE b.parent_id IN (${quoteSqlList(taskIds)}) ` +
             `AND b.id IN (SELECT block_id FROM attributes WHERE name = 'custom-todo-desc' AND value = '1') ` +
             `ORDER BY b.created LIMIT ${SQL_ROW_LIMIT};`
     );
-    const descriptions = new Map<string, string>();
+    const descGroups = new Map<string, { type: string; markdown: string }[]>();
     for (const row of descRows) {
-        const text = unescapeBlockMarkdown(row.markdown);
-        const previous = descriptions.get(row.task_id);
-        descriptions.set(
-            row.task_id,
-            previous === undefined ? text : `${previous}\n${text}`
-        );
+        const bucket = descGroups.get(row.task_id);
+        const block = { type: row.type, markdown: row.markdown };
+        if (bucket === undefined) {
+            descGroups.set(row.task_id, [block]);
+        } else {
+            bucket.push(block);
+        }
+    }
+    const descriptions = new Map<string, string>();
+    for (const [taskId, blocks] of descGroups) {
+        descriptions.set(taskId, readDescriptionFromBlocks(blocks));
     }
 
     const tasks: Task[] = [];

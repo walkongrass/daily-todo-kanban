@@ -220,3 +220,24 @@ describe("conclusion rich-text messages", () => {
         }
     });
 });
+
+describe("task description and progress rich-text messages", () => {
+    it("defines the shared save/leave messages in both locales", () => {
+        const zh = loadLocale("zh_CN.json");
+        const en = loadLocale("en_US.json");
+        expect(zh.markdownImagesUploadingSave).toBe("图片还在上传，稍等一下再保存。");
+        expect(en.markdownImagesUploadingSave).toBe(
+            "Images are still uploading. Please try again in a moment."
+        );
+        expect(zh.markdownImagesFailedSave).toBe("有图片上传失败，先重试或移除再保存。");
+        expect(en.markdownImagesFailedSave).toBe(
+            "Some images failed to upload. Retry or remove them first."
+        );
+        expect(zh.taskDiscardMessage).toBe("描述或进展草稿尚未保存，关闭后将丢失。");
+        expect(en.taskDiscardMessage).toBe(
+            "Unsaved description or progress draft changes will be lost."
+        );
+        expect(zh.logSubmitting).toBe("记录中…");
+        expect(en.logSubmitting).toBe("Saving…");
+    });
+});

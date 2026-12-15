@@ -507,7 +507,7 @@ describe("KanbanTab", () => {
 
         const input = getByTestId("detail-description-input") as HTMLTextAreaElement;
         await fireEvent.input(input, { target: { value: "新的描述" } });
-        await fireEvent.blur(input);
+        await fireEvent.click(getByTestId("save-description-button"));
 
         // The container returns false and surfaces the failure; nothing is
         // applied optimistically.
@@ -522,9 +522,9 @@ describe("KanbanTab", () => {
         expect(input.value).toBe("新的描述");
 
         // Because the callback reported failure, the saved value did not
-        // advance: blurring again retries the same draft.
+        // advance: clicking save again retries the same draft.
         await flushPromises();
-        await fireEvent.blur(input);
+        await fireEvent.click(getByTestId("save-description-button"));
         await waitFor(() => expect(saveTaskDescription).toHaveBeenCalledTimes(2));
         expect(saveTaskDescription).toHaveBeenLastCalledWith(
             expect.objectContaining({ id: "t1" }),
@@ -847,7 +847,7 @@ describe("KanbanTab", () => {
             target: { value: "手动进展" }
         });
         await fireEvent.click(getByTestId("add-log-button"));
-        await waitFor(() => expect(addLog).toHaveBeenCalledWith("t1", "手动进展", undefined, []));
+        await waitFor(() => expect(addLog).toHaveBeenCalledWith("t1", "手动进展"));
         await waitFor(() => expect(getByText("手动进展")).toBeTruthy());
 
         // The manual reload is still in flight when an automatic entry lands.
@@ -910,7 +910,7 @@ describe("KanbanTab", () => {
         await fireEvent.click(
             entry.querySelector('[data-testid="log-add-image"]') as HTMLElement
         );
-        await fireEvent.change(getByTestId("log-file-input"), {
+        await fireEvent.change(getByTestId("log-legacy-file-input"), {
             target: { files: [imageFile()] }
         });
         await vi.advanceTimersByTimeAsync(10); // upload, append and immediate reload
@@ -1582,5 +1582,159 @@ describe("meeting conclusion unsaved changes guard", () => {
         await waitFor(() => expect(input.value).toBe("**回读**"));
         expect(queryByTestId("meeting-conclusion-dirty")).toBeNull();
         expect(getByTestId("meeting-conclusion-saved")).toBeTruthy();
+    });
+});
+
+describe("task description and progress rich-text container wiring", () => {
+    it("saves the description and applies the normalized read-back to the drawer", async () => {
+        const base = task();
+        const saved = { ...base, description: "**回读**" };
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+        vi.mocked(saveTaskDescription).mockResolvedValue(saved);
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-description-input")).toBeTruthy());
+
+        const input = getByTestId("detail-description-input") as HTMLTextAreaElement;
+        await fireEvent.input(input, { target: { value: "新描述" } });
+        expect(getByTestId("description-dirty")).toBeTruthy();
+        await fireEvent.click(getByTestId("save-description-button"));
+
+        await waitFor(() =>
+            expect(saveTaskDescription).toHaveBeenCalledWith(
+                expect.objectContaining({ id: "t1" }),
+                "新描述"
+            )
+        );
+        await waitFor(() => expect(input.value).toBe("**回读**"));
+        expect(queryByTestId("description-dirty")).toBeNull();
+        expect(getByTestId("description-saved")).toBeTruthy();
+        expect(get(taskState).tasks[0].description).toBe("**回读**");
+    });
+
+    it("asks before switching tasks with an unsaved description and stays on cancel", async () => {
+        const first = task();
+        const second = task({ id: "t2", title: "第二个任务" });
+        vi.mocked(loadTasks).mockResolvedValue([first, second]);
+
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-description-input")).toBeTruthy());
+        await fireEvent.input(getByTestId("detail-description-input"), {
+            target: { value: "未保存草稿" }
+        });
+        await tick();
+        vi.mocked(confirm).mockClear();
+
+        await fireEvent.click(getByTestId("task-t2"));
+        await waitFor(() => expect(confirm).toHaveBeenCalled());
+        expect(vi.mocked(confirm).mock.calls[0][0]).toBe("放弃未保存的修改？");
+        expect(vi.mocked(confirm).mock.calls[0][1]).toBe(
+            "描述或进展草稿尚未保存，关闭后将丢失。"
+        );
+        expect(
+            (getByTestId("detail-description-input") as HTMLTextAreaElement).value
+        ).toBe("未保存草稿");
+        const cancel = vi.mocked(confirm).mock.calls[0][3] as () => void;
+        cancel();
+        await flushPromises();
+        expect(
+            (getByTestId("detail-description-input") as HTMLTextAreaElement).value
+        ).toBe("未保存草稿");
+
+        await fireEvent.click(getByTestId("task-t2"));
+        await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+        const accept = vi.mocked(confirm).mock.calls[1][2] as () => void;
+        accept();
+        await waitFor(() =>
+            expect(
+                (getByTestId("detail-title-input") as HTMLInputElement).value
+            ).toBe("第二个任务")
+        );
+    });
+
+    it("asks before opening a meeting replaces a dirty task drawer", async () => {
+        const m = meeting();
+        arrangeCalendar([m]);
+        vi.mocked(readMeetingDetail).mockResolvedValue(m);
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-description-input")).toBeTruthy());
+        await fireEvent.input(getByTestId("detail-description-input"), {
+            target: { value: "未保存草稿" }
+        });
+        await tick();
+        vi.mocked(confirm).mockClear();
+
+        await fireEvent.click(getByTestId("meeting-card-c1"));
+        await waitFor(() => expect(confirm).toHaveBeenCalled());
+        expect(vi.mocked(confirm).mock.calls[0][1]).toBe(
+            "描述或进展草稿尚未保存，关闭后将丢失。"
+        );
+        expect(queryByTestId("meeting-detail")).toBeNull();
+        expect(getByTestId("detail-description-input")).toBeTruthy();
+
+        const accept = vi.mocked(confirm).mock.calls[0][2] as () => void;
+        accept();
+        await waitFor(() => expect(getByTestId("meeting-detail")).toBeTruthy());
+        expect(queryByTestId("detail-description-input")).toBeNull();
+    });
+
+    it("asks before a blank board click closes a dirty task drawer", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-description-input")).toBeTruthy());
+        await fireEvent.input(getByTestId("log-input"), {
+            target: { value: "进展草稿" }
+        });
+        await tick();
+        vi.mocked(confirm).mockClear();
+
+        await fireEvent.click(getByTestId("column-todo"));
+        await waitFor(() => expect(confirm).toHaveBeenCalled());
+        expect(vi.mocked(confirm).mock.calls[0][1]).toBe(
+            "描述或进展草稿尚未保存，关闭后将丢失。"
+        );
+        expect(getByTestId("detail-description-input")).toBeTruthy();
+
+        const accept = vi.mocked(confirm).mock.calls[0][2] as () => void;
+        accept();
+        await waitFor(() => expect(queryByTestId("detail-description-input")).toBeNull());
+    });
+
+    it("adds a rich progress entry through the container and clears the draft on success", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([task()]);
+        vi.mocked(addLog).mockResolvedValue({
+            id: "manual",
+            content: "2026-12-09 09:00",
+            created: "",
+            body: "**进展**",
+            parts: []
+        });
+        vi.mocked(loadLogs).mockResolvedValue([]);
+
+        const { getByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("log-input")).toBeTruthy());
+
+        await fireEvent.input(getByTestId("log-input"), {
+            target: { value: "**进展**" }
+        });
+        await fireEvent.click(getByTestId("add-log-button"));
+
+        await waitFor(() => expect(addLog).toHaveBeenCalledWith("t1", "**进展**"));
+        await waitFor(() =>
+            expect((getByTestId("log-input") as HTMLTextAreaElement).value).toBe("")
+        );
     });
 });

@@ -149,6 +149,8 @@ export interface BuildExportInput extends ExportOptions {
 export interface ExportLogView {
     content: string;
     images: string[];
+    /** Rich (v2) entries: Markdown body of the entry; absent for legacy/auto. */
+    body?: string;
 }
 
 /** One task as it appears in the export document. */
@@ -227,12 +229,18 @@ function buildTaskView(task: Task, input: BuildExportInput): ExportTaskView {
         task,
         meta: taskMetaLine(task, input.priorityLabels),
         description: task.description,
-        logs: ordered.map((entry) => ({
-            content: entry.content,
-            // Log images ride along as asset references; packaging reads them
-            // from this view so the log → image association stays intact.
-            images: (entry.images ?? []).map((image) => image.asset)
-        }))
+        logs: ordered.map((entry) => {
+            const view: ExportLogView = {
+                content: entry.content,
+                // Log images ride along as asset references; packaging reads them
+                // from this view so the log → image association stays intact.
+                images: (entry.images ?? []).map((image) => image.asset)
+            };
+            if (entry.body !== undefined) {
+                view.body = entry.body;
+            }
+            return view;
+        })
     };
 }
 
@@ -270,6 +278,11 @@ function renderTaskView(view: ExportTaskView): string {
         lines.push(`    - ${t("exportLogsHeading", "进展：")}`);
         for (const log of view.logs) {
             lines.push(`        - ${log.content}`);
+            if (log.body !== undefined) {
+                for (const line of log.body.split("\n")) {
+                    lines.push(line === "" ? "" : `          ${line}`);
+                }
+            }
             for (const image of log.images) {
                 lines.push(`          - ${imageRefMarkdown(image)}`);
             }

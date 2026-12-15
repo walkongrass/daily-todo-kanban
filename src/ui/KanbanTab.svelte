@@ -118,6 +118,7 @@
     let meetingConclusion = $state("");
     let meetingSource = $state("");
     let meetingDirty = $state(false);
+    let taskDirty = $state(false);
     let taskMeetingLink = $state<{ title: string; date: string } | null>(null);
 
     // Load the source meeting for the task drawer's backlink.
@@ -195,12 +196,12 @@
         };
     });
 
-    /** Asks before dropping unsaved meeting-conclusion edits. */
-    function confirmDiscardChanges(): Promise<boolean> {
+    /** Asks before dropping unsaved edits; `message` names what is at risk. */
+    function confirmDiscardChanges(message: string): Promise<boolean> {
         return new Promise((resolve) => {
             confirm(
                 t("meetingDiscardTitle", "放弃未保存的修改？"),
-                t("meetingDiscardMessage", "结论有未保存的修改，关闭后将丢失。"),
+                message,
                 () => resolve(true),
                 () => resolve(false)
             );
@@ -212,11 +213,21 @@
         // (unsaved edits follow the close semantics), including when the
         // request starts from the drawer's own meeting backlink.
         if (meetingDetail !== null && meetingDirty) {
-            const discard = await confirmDiscardChanges();
+            const discard = await confirmDiscardChanges(
+                t("meetingDiscardMessage", "结论有未保存的修改，关闭后将丢失。")
+            );
             if (!discard) {
                 return;
             }
             meetingDirty = false;
+        } else if (selectedTaskId !== null && taskDirty) {
+            const discard = await confirmDiscardChanges(
+                t("taskDiscardMessage", "描述或进展草稿尚未保存，关闭后将丢失。")
+            );
+            if (!discard) {
+                return;
+            }
+            taskDirty = false;
         }
         closeDetail();
         const detail = await readMeetingDetail(blockId);
@@ -246,7 +257,9 @@
     /** Blank-board click closes the meeting drawer unless edits are unsaved. */
     function handleBoardCloseMeeting(): void {
         if (meetingDetail !== null && meetingDirty) {
-            void confirmDiscardChanges().then((discard) => {
+            void confirmDiscardChanges(
+                t("meetingDiscardMessage", "结论有未保存的修改，关闭后将丢失。")
+            ).then((discard) => {
                 if (discard) {
                     closeMeeting();
                 }
@@ -254,6 +267,21 @@
             return;
         }
         closeMeeting();
+    }
+
+    /** Blank-board click closes the task drawer unless edits are unsaved. */
+    function handleBoardCloseDetail(): void {
+        if (selectedTaskId !== null && taskDirty) {
+            void confirmDiscardChanges(
+                t("taskDiscardMessage", "描述或进展草稿尚未保存，关闭后将丢失。")
+            ).then((discard) => {
+                if (discard) {
+                    closeDetail();
+                }
+            });
+            return;
+        }
+        closeDetail();
     }
 
     async function refreshCalendarMeetings(): Promise<void> {
@@ -598,6 +626,7 @@
 
     function closeDetail(): void {
         selectedTaskId = null;
+        taskDirty = false;
         logs = [];
         logsLoading = false;
         clearLogsRetry();
@@ -682,9 +711,22 @@
             return;
         }
         if (meetingDetail !== null && meetingDirty) {
-            void confirmDiscardChanges().then((discard) => {
+            void confirmDiscardChanges(
+                t("meetingDiscardMessage", "结论有未保存的修改，关闭后将丢失。")
+            ).then((discard) => {
                 if (discard) {
                     meetingDirty = false;
+                    openTaskDrawer(task);
+                }
+            });
+            return;
+        }
+        if (selectedTaskId !== null && taskDirty) {
+            void confirmDiscardChanges(
+                t("taskDiscardMessage", "描述或进展草稿尚未保存，关闭后将丢失。")
+            ).then((discard) => {
+                if (discard) {
+                    taskDirty = false;
                     openTaskDrawer(task);
                 }
             });
@@ -696,6 +738,7 @@
     function openTaskDrawer(task: Task): void {
         // One drawer at a time: opening a task closes the meeting drawer.
         closeMeeting();
+        taskDirty = false;
         selectedTaskId = task.id;
         logs = [];
         logsLoading = true;
@@ -748,7 +791,7 @@
      * only advances its saved value on success, keeping a failed draft so the
      * next blur or button click retries it.
      */
-    async function handleSaveDescription(text: string): Promise<boolean> {
+    async function handleSaveDescription(text: string): Promise<string | false> {
         const task = selectedTask;
         const notebook = settings.dailyNoteNotebook;
         if (!task || !notebook) {
@@ -760,7 +803,7 @@
             const updated = await saveTaskDescription(task, text);
             applyTask(updated, notebook);
             scheduleRefresh(notebook, 3500);
-            return true;
+            return updated.description;
         } catch (err) {
             showMessage(
                 `${t("updateDescriptionFailed", "更新任务描述失败")}: ${String(err)}`,
@@ -937,15 +980,15 @@
         }
     }
 
-    async function handleAddLog(text: string, images: string[] = []): Promise<void> {
+    async function handleAddLog(markdown: string): Promise<boolean> {
         const task = selectedTask;
         const notebook = settings.dailyNoteNotebook;
         if (!task || !notebook) {
-            return;
+            return false;
         }
         let entry: LogEntry;
         try {
-            entry = await addLog(task.id, text, undefined, images);
+            entry = await addLog(task.id, markdown);
             applyTask({ ...task, logCount: task.logCount + 1 }, notebook);
             if (selectedTaskId === task.id) {
                 logs = [...logs, entry];
@@ -953,7 +996,7 @@
             scheduleRefresh(notebook, 3500);
         } catch (err) {
             showMessage(`${t("addLogFailed")}: ${String(err)}`, 5000, "error");
-            return;
+            return false;
         }
         try {
             // SQL lags the write; keep the optimistic entry when the re-read
@@ -967,6 +1010,7 @@
             // open reload the persisted timeline.
             console.error("[daily-todo] failed to reload progress logs", err);
         }
+        return true;
     }
 
     /** Appends images to an existing log entry and refreshes the drawer. */
@@ -1184,7 +1228,7 @@
         onFilterChange={handleFilterChange}
         onCreate={handleCreate}
         onOpenDetail={handleOpenDetail}
-        onCloseDetail={closeDetail}
+        onCloseDetail={handleBoardCloseDetail}
         onCloseMeeting={handleBoardCloseMeeting}
         onOpenSource={openSource}
         onStatusChange={handleStatusChange}
@@ -1242,12 +1286,13 @@
             onClose={closeDetail}
             onSaveTitle={(title) => void handleSaveTitle(title)}
             onSaveDescription={handleSaveDescription}
+            onDirtyChange={(dirty) => (taskDirty = dirty)}
             onChangeStatus={handleDetailStatusChange}
             onChangeDates={(start, end) => void handleChangeDates(start, end)}
             onChangePriority={(priority) => void handleChangePriority(priority)}
             onChangeProgress={(progress) => void handleChangeProgress(progress)}
             onChangeRemind={(remind) => void handleChangeRemind(remind)}
-            onAddLog={(text, images) => void handleAddLog(text, images)}
+            onAddLog={(markdown) => handleAddLog(markdown)}
             onAddLogImages={(log, assets) => void handleAddLogImages(log, assets)}
             onDeleteLog={(log) => void handleDeleteLog(log)}
             onDeleteLogImage={(log, imageId) => void handleDeleteLogImage(log, imageId)}

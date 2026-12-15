@@ -17,6 +17,7 @@ import {
     unescapeBlockMarkdown,
     unescapeBlockMarkdownLine
 } from "@/model/markdown";
+import { readDescriptionFromBlocks } from "@/model/markdownText";
 import {
     parseTaskTitle,
     statusToMarker,
@@ -190,63 +191,66 @@ export async function updateTaskTitle(task: Task, title: string): Promise<Task> 
 }
 
 /**
- * Enumerates the task's description paragraphs.
+ * Enumerates the task's description blocks (children tagged
+ * `custom-todo-desc=1`) in document order.
  *
  * Immediate APIs (`getChildBlocks` + `getBlockAttrs`) are used instead of the
  * SQL index, which lags behind writes: a description added seconds ago would
- * be invisible and a save could append a duplicate paragraph.
+ * be invisible and a save could miss or duplicate blocks.
  */
-async function findDescriptionIds(taskId: string): Promise<string[]> {
+async function findDescriptionBlocks(
+    taskId: string
+): Promise<{ id: string; type: string; markdown?: string }[]> {
     const children = await getChildBlocks(taskId);
-    const descIds: string[] = [];
+    const blocks: { id: string; type: string; markdown?: string }[] = [];
     for (const child of children) {
         const attrs = await getBlockAttrs(child.id);
         if (attrs["custom-todo-desc"] === "1") {
-            descIds.push(child.id);
+            blocks.push({ id: child.id, type: child.type, markdown: child.markdown });
         }
     }
-    return descIds;
+    return blocks;
 }
 
 /**
- * Creates, updates or clears the task's description paragraph.
+ * Reads the task's description through the immediate API, tolerating both
+ * storage shapes: a legacy single escaped paragraph or new Markdown blocks.
+ */
+export async function readTaskDescription(taskId: string): Promise<string> {
+    const blocks = await findDescriptionBlocks(taskId);
+    return readDescriptionFromBlocks(blocks);
+}
+
+/**
+ * Replaces the task's description with `markdown` (new block format).
  *
- * The description is a single child paragraph tagged `custom-todo-desc=1`.
- * Line-leading block Markdown is backslash-escaped before the write (the
- * kernel would otherwise split the text into list/heading/... blocks), while
- * the returned task keeps the display text. `updateBlock` clears the
- * paragraph's block attributes (kernel probe), so the tag is always rewritten
- * after the update; the write order is update, then re-tag, then delete
- * surplus paragraphs. Blank text deletes every description paragraph. The
- * task list item itself is never written.
+ * Every existing `custom-todo-desc=1` block is deleted, then the whole
+ * Markdown payload is appended once right after the title paragraph; the
+ * kernel splits it into blocks natively (fenced code blocks with blank lines
+ * survive). Each newly created block is tagged `custom-todo-desc=1`; the
+ * title paragraph and progress blocks are never touched. Blank text clears
+ * the description. The returned task carries the normalized read-back built
+ * from the created blocks, so callers can reset their draft and baseline.
  */
 export async function saveTaskDescription(task: Task, text: string): Promise<Task> {
-    const description = unescapeBlockMarkdown(normalizeDescription(text));
-    const descIds = await findDescriptionIds(task.id);
-
-    if (description === "") {
-        for (const descId of descIds) {
-            await deleteBlock(descId);
-        }
-        return { ...task, description };
+    const payload = text.replace(/\r\n?/g, "\n").trim();
+    const existing = await findDescriptionBlocks(task.id);
+    for (const block of existing) {
+        await deleteBlock(block.id);
     }
-
-    const stored = escapeBlockMarkdown(description);
-
-    if (descIds.length === 0) {
-        const descId = await appendBlock(task.id, stored);
-        await setBlockAttrs(descId, { "custom-todo-desc": "1" });
-        return { ...task, description };
+    if (payload === "") {
+        return { ...task, description: "" };
     }
-
-    const [firstDescId, ...extraDescIds] = descIds;
-    await updateBlockMarkdown(firstDescId, stored);
-    // The kernel clears block attributes on update; without this re-tag the
-    // loader would stop seeing the paragraph as the task description.
-    await setBlockAttrs(firstDescId, { "custom-todo-desc": "1" });
-    for (const descId of extraDescIds) {
-        await deleteBlock(descId);
+    const before = await getChildBlocks(task.id);
+    const beforeIds = new Set(before.map((child) => child.id));
+    const titleId = before.find((child) => child.type === "p")?.id;
+    await appendBlock(task.id, payload, titleId);
+    const after = await getChildBlocks(task.id);
+    const created = after.filter((child) => !beforeIds.has(child.id));
+    for (const child of created) {
+        await setBlockAttrs(child.id, { "custom-todo-desc": "1" });
     }
+    const description = readDescriptionFromBlocks(created);
     return { ...task, description };
 }
 

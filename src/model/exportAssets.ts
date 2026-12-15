@@ -163,6 +163,11 @@ export function collectDocAssetHits(doc: ExportDoc): AssetRefHit[] {
                 for (const path of extractAssetRefs(log.content)) {
                     push(path, taskId, taskTitle, "progress");
                 }
+                if (log.body !== undefined) {
+                    for (const path of extractAssetRefs(log.body)) {
+                        push(path, taskId, taskTitle, "progress");
+                    }
+                }
                 for (const image of log.images) {
                     push(image, taskId, taskTitle, "progress");
                 }

@@ -9,6 +9,7 @@ import {
     formatLogLine,
     loadLogs,
     loadLogsForTasks,
+    logSnapshot,
     restoreLogEntry
 } from "@/model/logs";
 
@@ -40,7 +41,31 @@ const urls = (): string[] => calls.map((call) => call.url);
 const callsTo = (url: string): RecordedCall[] => calls.filter((call) => call.url === url);
 
 const NOW = new Date(2026, 11, 7, 14, 30);
+const STAMP = "2026-12-07 14:30";
 const LINE = "2026-12-07 14:30 · 完成联调";
+
+/** Stateful fake of the task's children for multi-step rich-log writes. */
+function fakeRichKernel(initial: { id: string; type: string; markdown?: string }[]) {
+    let children = initial.map((child) => ({ ...child }));
+    let seq = 0;
+    fakeKernel({
+        "/api/block/appendBlock": (body) => {
+            const previousIndex = body.previousID
+                ? children.findIndex((child) => child.id === body.previousID)
+                : -1;
+            // The kernel splits a multi-block payload natively.
+            const created = body.data.split(/\n{2,}/).map((markdown: string) => ({
+                id: `new-${++seq}`,
+                type: "p",
+                markdown
+            }));
+            children.splice(previousIndex + 1, 0, ...created);
+            return appendOk(created[0].id);
+        },
+        "/api/block/getChildBlocks": () => ok(children.map((child) => ({ ...child }))),
+        "/api/attr/setBlockAttrs": () => ok(null)
+    });
+}
 
 describe("formatLogLine", () => {
     it("prefixes the timestamp and trims the text", () => {
@@ -64,34 +89,86 @@ describe("formatLogLine", () => {
     );
 });
 
-describe("addLog", () => {
-    it("appends a paragraph and marks it as a progress log", async () => {
-        fakeKernel({
-            "/api/block/appendBlock": (body) => {
-                expect(body).toEqual({ parentID: "t1", dataType: "markdown", data: LINE });
-                return appendOk("p1");
-            },
-            "/api/attr/setBlockAttrs": (body) => {
-                expect(body).toEqual({ id: "p1", attrs: { "custom-todo-log": "1" } });
-                return ok(null);
+describe("addLog (rich v2)", () => {
+    it("writes a timestamp root, the whole markdown body once, and tags the new parts", async () => {
+        fakeRichKernel([{ id: "title", type: "p", markdown: "任务标题" }]);
+
+        const entry = await addLog("t1", "  **完成联调**\n\n- 项一\n- 项二 ", NOW);
+
+        expect(callsTo("/api/block/appendBlock").map((call) => call.body)).toEqual([
+            { parentID: "t1", dataType: "markdown", data: STAMP },
+            {
+                parentID: "t1",
+                dataType: "markdown",
+                data: "**完成联调**\n\n- 项一\n- 项二",
+                previousID: "new-1"
             }
-        });
-
-        const entry = await addLog("t1", " 完成联调 ", NOW);
-
+        ]);
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
+            { id: "new-1", attrs: { "custom-todo-log": "1" } },
+            { id: "new-2", attrs: { "custom-todo-log-part": "new-1", "custom-todo-log-seq": "1" } },
+            { id: "new-3", attrs: { "custom-todo-log-part": "new-1", "custom-todo-log-seq": "2" } }
+        ]);
         expect(entry).toEqual({
-            id: "p1",
-            content: LINE,
+            id: "new-1",
+            content: STAMP,
             created: "",
             auto: false,
-            images: []
+            body: "**完成联调**\n\n- 项一\n- 项二",
+            parts: [
+                { id: "new-2", seq: 1, markdown: "**完成联调**" },
+                { id: "new-3", seq: 2, markdown: "- 项一\n- 项二" }
+            ]
         });
-        expect(urls()).toEqual(["/api/block/appendBlock", "/api/attr/setBlockAttrs"]);
     });
 
-    it("marks an automatic entry separately from a manual one", async () => {
+    it("accepts an image-only body without writing placeholder text", async () => {
+        fakeRichKernel([]);
+
+        const entry = await addLog("t1", "![](assets/a.png)", NOW);
+
+        expect(callsTo("/api/block/appendBlock").map((call) => call.body.data)).toEqual([
+            STAMP,
+            "![](assets/a.png)"
+        ]);
+        expect(entry.body).toBe("![](assets/a.png)");
+        expect(entry.parts).toEqual([
+            { id: "new-2", seq: 1, markdown: "![](assets/a.png)" }
+        ]);
+    });
+
+    it("keeps a fenced code block with blank lines inside one body append", async () => {
+        fakeRichKernel([]);
+        const markdown = "```js\nconst a = 1;\n\nconst b = 2;\n```";
+
+        await addLog("t1", markdown, NOW);
+
+        const bodyCall = callsTo("/api/block/appendBlock")[1];
+        expect(bodyCall.body.data).toBe(markdown);
+        expect(bodyCall.body.previousID).toBe("new-1");
+    });
+
+    it.each(["", "   ", "\n", " \r\n "])(
+        "rejects blank markdown without touching the kernel (%j)",
+        async (text) => {
+            fakeKernel({});
+            await expect(addLog("t1", text, NOW)).rejects.toBeInstanceOf(TaskValidationError);
+            expect(calls).toHaveLength(0);
+        }
+    );
+});
+
+describe("addAutoLog", () => {
+    it("keeps the legacy single-line format and marks the entry automatic", async () => {
         fakeKernel({
-            "/api/block/appendBlock": () => appendOk("p2"),
+            "/api/block/appendBlock": (body) => {
+                expect(body).toEqual({
+                    parentID: "t1",
+                    dataType: "markdown",
+                    data: "2026-12-07 14:30 · 状态：未开始 → 进行中"
+                });
+                return appendOk("p2");
+            },
             "/api/attr/setBlockAttrs": (body) => {
                 expect(body).toEqual({
                     id: "p2",
@@ -114,44 +191,28 @@ describe("addLog", () => {
             images: []
         });
     });
-
-    it("normalizes the text before appending it", async () => {
-        fakeKernel({
-            "/api/block/appendBlock": (body) => {
-                expect(body.data).toBe("2026-12-07 14:30 · 完成联调 并记录结果");
-                return appendOk("p1");
-            },
-            "/api/attr/setBlockAttrs": () => ok(null)
-        });
-
-        await addLog("t1", " 完成联调\n并记录结果 ", NOW);
-
-        expect(callsTo("/api/attr/setBlockAttrs")).toHaveLength(1);
-    });
-
-    it.each(["", "   ", "\n", " \r\n "])(
-        "rejects blank text without touching the kernel (%j)",
-        async (text) => {
-            fakeKernel({});
-
-            await expect(addLog("t1", text, NOW)).rejects.toBeInstanceOf(TaskValidationError);
-            expect(calls).toHaveLength(0);
-        }
-    );
 });
 
 describe("loadLogs", () => {
-    it("queries only marked log children of the task, oldest first", async () => {
+    it("loads legacy roots with images and rich roots with their parts ordered by seq", async () => {
         fakeKernel({
             "/api/query/sql": (body) => {
                 const stmt: string = body.stmt;
+                if (stmt.includes("custom-todo-log-part")) {
+                    expect(stmt).toContain("b.parent_id='t1'");
+                    expect(stmt).toMatch(/\bLIMIT 1000000\b/);
+                    return ok([
+                        { id: "part2", markdown: "- 项二", log_id: "p2", seq: "2" },
+                        { id: "part1", markdown: "**结论**", log_id: "p2", seq: "1" },
+                        { id: "part0", markdown: "   ", log_id: "p2", seq: "3" }
+                    ]);
+                }
                 if (stmt.includes("custom-todo-image-log")) {
                     expect(stmt).toContain("b.parent_id='t1'");
                     expect(stmt).toContain("ORDER BY b.created ASC");
                     expect(stmt).toMatch(/\bLIMIT 1000000\b/);
                     return ok([
-                        { id: "img1", markdown: "![](assets/a.png)", log_id: "p1" },
-                        { id: "img2", markdown: "![](assets/b.jpg)", log_id: "p1" }
+                        { id: "img1", markdown: "![](assets/a.png)", log_id: "p1" }
                     ]);
                 }
                 expect(stmt).toContain("SELECT b.id, b.content, b.created");
@@ -173,9 +234,9 @@ describe("loadLogs", () => {
                     },
                     {
                         id: "p2",
-                        content: "2026-12-07 14:30 · 完成联调",
+                        content: "2026-12-07 14:30",
                         created: "20261207143000-bbbbbbb",
-                        auto: "1"
+                        auto: null
                     }
                 ]);
             }
@@ -187,20 +248,23 @@ describe("loadLogs", () => {
                 content: "2026-12-07 09:00 · 开始",
                 created: "20261207090000-aaaaaaa",
                 auto: false,
-                images: [
-                    { id: "img1", asset: "assets/a.png" },
-                    { id: "img2", asset: "assets/b.jpg" }
-                ]
+                images: [{ id: "img1", asset: "assets/a.png" }]
             },
             {
                 id: "p2",
-                content: "2026-12-07 14:30 · 完成联调",
+                content: "2026-12-07 14:30",
                 created: "20261207143000-bbbbbbb",
-                auto: true,
-                images: []
+                auto: false,
+                images: [],
+                body: "**结论**\n\n- 项二",
+                parts: [
+                    { id: "part1", seq: 1, markdown: "**结论**" },
+                    { id: "part2", seq: 2, markdown: "- 项二" },
+                    { id: "part0", seq: 3, markdown: "" }
+                ]
             }
         ]);
-        expect(urls()).toEqual(["/api/query/sql", "/api/query/sql"]);
+        expect(urls()).toEqual(["/api/query/sql", "/api/query/sql", "/api/query/sql"]);
     });
 
     it("returns an empty list when the task has no progress logs", async () => {
@@ -217,9 +281,16 @@ describe("loadLogsForTasks", () => {
         expect(calls).toHaveLength(0);
     });
 
-    it("queries all children in one statement and groups them by task", async () => {
+    it("loads roots, legacy images and rich body parts for every task", async () => {
         fakeKernel({
             "/api/query/sql": (body) => {
+                if (body.stmt.includes("custom-todo-log-part")) {
+                    expect(body.stmt).toContain("b.parent_id IN ('t1','t2')");
+                    return ok([
+                        { id: "part1", markdown: "第一段", log_id: "p2", seq: "1" },
+                        { id: "part2", markdown: "![](assets/r.png)", log_id: "p2", seq: "2" }
+                    ]);
+                }
                 if (body.stmt.includes("custom-todo-image-log")) {
                     expect(body.stmt).toContain("b.parent_id IN ('t1','t2')");
                     return ok([{ id: "img1", markdown: "![](assets/a.png)", log_id: "p3" }]);
@@ -228,8 +299,8 @@ describe("loadLogsForTasks", () => {
                 expect(body.stmt).toContain("ORDER BY b.created ASC");
                 expect(body.stmt).toMatch(/\bLIMIT 1000000\b/);
                 return ok([
-                    { task_id: "t1", id: "p1", content: "a", created: "1", auto: null },
-                    { task_id: "t2", id: "p2", content: "b", created: "2", auto: "1" },
+                    { task_id: "t1", id: "p1", content: "a", created: "1", auto: "1" },
+                    { task_id: "t2", id: "p2", content: "2026-12-07 14:30", created: "2", auto: null },
                     { task_id: "t1", id: "p3", content: "c", created: "3", auto: null }
                 ]);
             }
@@ -240,7 +311,18 @@ describe("loadLogsForTasks", () => {
             { id: "img1", asset: "assets/a.png" }
         ]);
         expect(result.get("t2")).toEqual([
-            { id: "p2", content: "b", created: "2", auto: true, images: [] }
+            {
+                id: "p2",
+                content: "2026-12-07 14:30",
+                created: "2",
+                auto: false,
+                images: [],
+                body: "第一段\n\n![](assets/r.png)",
+                parts: [
+                    { id: "part1", seq: 1, markdown: "第一段" },
+                    { id: "part2", seq: 2, markdown: "![](assets/r.png)" }
+                ]
+            }
         ]);
     });
 
@@ -252,66 +334,6 @@ describe("loadLogsForTasks", () => {
             }
         });
         await loadLogsForTasks(["t'1"]);
-    });
-});
-
-describe("addLog with images", () => {
-    it("appends each image right after the previous block and links it to the log", async () => {
-        fakeKernel({
-            "/api/block/appendBlock": (body) => {
-                if (body.data === LINE) {
-                    expect(body).toEqual({ parentID: "t1", dataType: "markdown", data: LINE });
-                    return appendOk("p1");
-                }
-                return appendOk(body.previousID === "p1" ? "img1" : "img2");
-            },
-            "/api/attr/setBlockAttrs": () => ok(null)
-        });
-
-        const entry = await addLog("t1", "完成联调", NOW, ["assets/a.png", "assets/b.png"]);
-
-        expect(entry.images).toEqual([
-            { id: "img1", asset: "assets/a.png" },
-            { id: "img2", asset: "assets/b.png" }
-        ]);
-    });
-
-    it("chains appendBlock previousID through the log and its images", async () => {
-        fakeKernel({
-            "/api/block/appendBlock": (body) => {
-                if (body.data === LINE) {
-                    return appendOk("p1");
-                }
-                return appendOk(body.previousID === "p1" ? "img1" : "img2");
-            },
-            "/api/attr/setBlockAttrs": () => ok(null)
-        });
-
-        await addLog("t1", "完成联调", NOW, ["assets/a.png", "assets/b.png"]);
-
-        expect(callsTo("/api/block/appendBlock").map((call) => call.body.previousID)).toEqual([
-            undefined,
-            "p1",
-            "img1"
-        ]);
-        expect(callsTo("/api/block/appendBlock").map((call) => call.body.data)).toEqual([
-            LINE,
-            "![](assets/a.png)",
-            "![](assets/b.png)"
-        ]);
-        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body.attrs)).toEqual([
-            { "custom-todo-log": "1" },
-            { "custom-todo-image-log": "p1" },
-            { "custom-todo-image-log": "p1" }
-        ]);
-    });
-
-    it("still rejects blank text when images are attached, without touching the kernel", async () => {
-        fakeKernel({});
-        await expect(
-            addLog("t1", "   ", NOW, ["assets/a.png"])
-        ).rejects.toBeInstanceOf(TaskValidationError);
-        expect(calls).toHaveLength(0);
     });
 });
 
@@ -338,7 +360,7 @@ describe("appendLogImages", () => {
 });
 
 describe("deleteLogEntry", () => {
-    it("deletes its images before the log paragraph so nothing is orphaned", async () => {
+    it("deletes legacy images before the log paragraph so nothing is orphaned", async () => {
         fakeKernel({ "/api/block/deleteBlock": () => ok(null) });
 
         await deleteLogEntry({
@@ -358,17 +380,48 @@ describe("deleteLogEntry", () => {
         ]);
     });
 
-    it("deletes a log without images in one call", async () => {
+    it("deletes a legacy log without images in one call", async () => {
         fakeKernel({ "/api/block/deleteBlock": () => ok(null) });
         await deleteLogEntry({ id: "p1", content: "x", created: "" });
         expect(callsTo("/api/block/deleteBlock").map((call) => call.body.id)).toEqual([
             "p1"
         ]);
     });
+
+    it("deletes every body part before the root for a rich entry", async () => {
+        fakeKernel({ "/api/block/deleteBlock": () => ok(null) });
+        await deleteLogEntry({
+            id: "p1",
+            content: "2026-12-07 14:30",
+            created: "",
+            body: "第一段\n\n![](assets/a.png)",
+            parts: [
+                { id: "part1", seq: 1, markdown: "第一段" },
+                { id: "part2", seq: 2, markdown: "![](assets/a.png)" }
+            ]
+        });
+        expect(callsTo("/api/block/deleteBlock").map((call) => call.body.id)).toEqual([
+            "part1",
+            "part2",
+            "p1"
+        ]);
+    });
 });
 
-describe("restoreLogEntry", () => {
-    it("re-appends the log content with its attributes and images", async () => {
+describe("logSnapshot / restoreLogEntry", () => {
+    it("snapshots a rich entry's timestamp and body only", () => {
+        expect(
+            logSnapshot({
+                id: "p1",
+                content: STAMP,
+                created: "",
+                body: "**结论**\n\n![](assets/a.png)",
+                parts: [{ id: "part1", seq: 1, markdown: "**结论**" }]
+            })
+        ).toEqual({ content: STAMP, auto: false, images: [], body: "**结论**\n\n![](assets/a.png)" });
+    });
+
+    it("re-appends a legacy log content with its attributes and images", async () => {
         fakeKernel({
             "/api/block/appendBlock": (body) => {
                 if (body.data === LINE) {
@@ -400,5 +453,37 @@ describe("restoreLogEntry", () => {
             { "custom-todo-log": "1", "custom-todo-log-auto": "1" },
             { "custom-todo-image-log": "p9" }
         ]);
+    });
+
+    it("rebuilds a rich entry as root + body parts with fresh part/seq tags", async () => {
+        fakeRichKernel([]);
+
+        const entry = await restoreLogEntry("t1", {
+            content: STAMP,
+            auto: false,
+            images: [],
+            body: "**结论**\n\n- 项一"
+        });
+
+        expect(callsTo("/api/block/appendBlock").map((call) => call.body.data)).toEqual([
+            STAMP,
+            "**结论**\n\n- 项一"
+        ]);
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
+            { id: "new-1", attrs: { "custom-todo-log": "1" } },
+            { id: "new-2", attrs: { "custom-todo-log-part": "new-1", "custom-todo-log-seq": "1" } },
+            { id: "new-3", attrs: { "custom-todo-log-part": "new-1", "custom-todo-log-seq": "2" } }
+        ]);
+        expect(entry).toEqual({
+            id: "new-1",
+            content: STAMP,
+            created: "",
+            auto: false,
+            body: "**结论**\n\n- 项一",
+            parts: [
+                { id: "new-2", seq: 1, markdown: "**结论**" },
+                { id: "new-3", seq: 2, markdown: "- 项一" }
+            ]
+        });
     });
 });

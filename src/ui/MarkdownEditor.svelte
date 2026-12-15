@@ -18,21 +18,41 @@
 
     let {
         value = $bindable(""),
-        heading,
+        heading = "",
         testId,
+        inputTestId = "",
+        previewTestId = "",
+        previewEmptyTestId = "",
+        previewImageTestId = "",
+        thumbTestId = "",
+        dropHintTestId = "",
         placeholder = "",
         imageSourceLabel,
-        mobile = false
+        readOnly = false,
+        mobile = false,
+        onPendingChange
     }: {
         /** Draft markdown; the owner of the editor keeps the saved baseline. */
         value: string;
-        heading: string;
+        /** Optional heading shown left of the edit/preview toggle. */
+        heading?: string;
         /** Prefix for every `data-testid` the editor renders. */
         testId: string;
+        /** Overrides for callers with existing test ids. */
+        inputTestId?: string;
+        previewTestId?: string;
+        previewEmptyTestId?: string;
+        previewImageTestId?: string;
+        thumbTestId?: string;
+        dropHintTestId?: string;
         placeholder?: string;
         /** Lightbox source label, e.g. "结论". */
         imageSourceLabel: string;
+        /** Read-only rendered preview (no toolbar, toggle or editing). */
+        readOnly?: boolean;
         mobile?: boolean;
+        /** Reports pending upload counts so a saver can block while uploading. */
+        onPendingChange?(counts: { uploading: number; failed: number }): void;
     } = $props();
 
     type EditorMode = "edit" | "preview";
@@ -78,8 +98,33 @@
     let imageCaret: number | null = null;
 
     const imageRefs = $derived(parseImageRefs(value));
-    const previewHtml = $derived(mode === "preview" ? renderMarkdownHtml(value) : "");
+    const previewHtml = $derived(
+        readOnly || mode === "preview" ? renderMarkdownHtml(value) : ""
+    );
+    const displayHtml = $derived(
+        previewImageTestId === "" || previewHtml === ""
+            ? previewHtml
+            : previewHtml.replace(/<img /g, `<img data-testid="${previewImageTestId}" `)
+    );
     const previewEmpty = $derived(value.trim() === "");
+    const inputId = $derived(inputTestId !== "" ? inputTestId : `${testId}-input`);
+    const previewId = $derived(previewTestId !== "" ? previewTestId : `${testId}-preview`);
+    const previewEmptyId = $derived(
+        previewEmptyTestId !== "" ? previewEmptyTestId : `${testId}-preview-empty`
+    );
+    const thumbId = $derived(thumbTestId !== "" ? thumbTestId : `${testId}-thumb`);
+    const dropHintId = $derived(
+        dropHintTestId !== "" ? dropHintTestId : `${testId}-drop-hint`
+    );
+
+    $effect(() => {
+        if (onPendingChange === undefined) {
+            return;
+        }
+        const uploading = pending.filter((entry) => entry.status === "uploading").length;
+        const failed = pending.filter((entry) => entry.status === "failed").length;
+        onPendingChange({ uploading, failed });
+    });
 
     function setMode(next: EditorMode): void {
         if (mode === next) {
@@ -200,6 +245,9 @@
      * advances the caret so a multi-file batch lands in order.
      */
     function enqueueFiles(files: File[], caret: number): void {
+        if (readOnly) {
+            return;
+        }
         const valid: File[] = [];
         for (const file of files) {
             const invalid = validateImageFile(file);
@@ -415,186 +463,196 @@
     class:is-drop-active={dropActive}
     use:dragHandlers
 >
-    <div class="md-editor-head">
-        <h3 class="md-editor-heading">{heading}</h3>
-        <div class="md-mode">
-            <button
-                class="md-mode-btn"
-                type="button"
-                data-testid="{testId}-mode-edit"
-                aria-pressed={mode === "edit"}
-                onclick={() => setMode("edit")}
-            >{t("meetingConclusionEdit", "编辑")}</button>
-            <button
-                class="md-mode-btn"
-                type="button"
-                data-testid="{testId}-mode-preview"
-                aria-pressed={mode === "preview"}
-                onclick={() => setMode("preview")}
-            >{t("meetingConclusionPreview", "预览")}</button>
-        </div>
-    </div>
-
-    <div class="md-edit" hidden={mode !== "edit"}>
-        <div class="md-toolbar" role="toolbar" data-testid="{testId}-toolbar">
-            {#each TOOLBAR as button (button.command)}
-                {#if SEPARATOR_BEFORE.has(button.command)}
-                    <span class="md-tool-sep" aria-hidden="true"></span>
-                {/if}
+    {#if !readOnly}
+        <div class="md-editor-head" class:is-bare={heading === ""}>
+            {#if heading !== ""}
+                <h3 class="md-editor-heading">{heading}</h3>
+            {/if}
+            <div class="md-mode">
                 <button
-                    class="md-tool"
+                    class="md-mode-btn"
                     type="button"
-                    data-testid="{testId}-tool-{button.suffix}"
-                    aria-label={t(button.labelKey, button.labelDefault)}
-                    title={t(button.labelKey, button.labelDefault)}
-                    onmousedown={(event) => event.preventDefault()}
-                    onclick={() => runToolbar(button.command)}
-                >
-                    {#if button.command === "heading"}
-                        <span class="md-tb-h">H<sub>2</sub></span>
-                    {:else if button.command === "bold"}
-                        <span class="md-tb-b">B</span>
-                    {:else if button.command === "italic"}
-                        <span class="md-tb-i">I</span>
-                    {:else if button.command === "ul"}
-                        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-                            <circle cx="2.5" cy="4" r="1.2" fill="currentColor" />
-                            <circle cx="2.5" cy="8" r="1.2" fill="currentColor" />
-                            <circle cx="2.5" cy="12" r="1.2" fill="currentColor" />
-                            <path
-                                d="M6 4h8M6 8h8M6 12h8"
-                                stroke="currentColor"
-                                stroke-width="1.5"
-                                stroke-linecap="round"
-                            />
-                        </svg>
-                    {:else if button.command === "ol"}
-                        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-                            <text x="0" y="5.2" font-size="4.6" fill="currentColor">1</text>
-                            <text x="0" y="9.8" font-size="4.6" fill="currentColor">2</text>
-                            <text x="0" y="14.4" font-size="4.6" fill="currentColor">3</text>
-                            <path
-                                d="M6 4h8M6 8h8M6 12h8"
-                                stroke="currentColor"
-                                stroke-width="1.5"
-                                stroke-linecap="round"
-                            />
-                        </svg>
-                    {:else if button.command === "link"}
-                        <svg
-                            viewBox="0 0 16 16"
-                            width="15"
-                            height="15"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="1.4"
-                            stroke-linecap="round"
-                            aria-hidden="true"
-                        >
-                            <path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-1 1" />
-                            <path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l1-1" />
-                        </svg>
-                    {:else}
-                        <svg
-                            viewBox="0 0 16 16"
-                            width="15"
-                            height="15"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="1.4"
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            aria-hidden="true"
-                        >
-                            <rect x="2" y="3" width="12" height="10" rx="1.6" />
-                            <circle cx="5.6" cy="6.4" r="1.1" />
-                            <path d="M2.5 11.2 6 8l2.4 2.2L10.5 8l3 3" />
-                        </svg>
-                    {/if}
-                </button>
-            {/each}
+                    data-testid="{testId}-mode-edit"
+                    aria-pressed={mode === "edit"}
+                    onclick={() => setMode("edit")}
+                >{t("meetingConclusionEdit", "编辑")}</button>
+                <button
+                    class="md-mode-btn"
+                    type="button"
+                    data-testid="{testId}-mode-preview"
+                    aria-pressed={mode === "preview"}
+                    onclick={() => setMode("preview")}
+                >{t("meetingConclusionPreview", "预览")}</button>
+            </div>
         </div>
 
-        <textarea
-            class="md-textarea"
-            data-testid="{testId}-input"
-            placeholder={placeholder}
-            bind:this={textareaEl}
-            bind:value={value}
-            onpaste={handlePaste}
-        ></textarea>
-        <input
-            class="md-file-input"
-            data-testid="{testId}-file-input"
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            multiple
-            hidden
-            bind:this={fileInputEl}
-            onchange={handleFileChange}
-        />
-        <div class="md-hint">{t("meetingConclusionHint", "支持 Markdown；可直接粘贴或拖拽图片")}</div>
-
-        {#if imageRefs.length > 0}
-            <div class="md-images" data-testid="{testId}-images">
-                <div class="md-images-head">
-                    <span class="md-images-title" data-testid="{testId}-image-count"
-                        >{tf("imageCount", { n: imageRefs.length })}</span
+        <div class="md-edit" hidden={mode !== "edit"}>
+            <div class="md-toolbar" role="toolbar" data-testid="{testId}-toolbar">
+                {#each TOOLBAR as button (button.command)}
+                    {#if SEPARATOR_BEFORE.has(button.command)}
+                        <span class="md-tool-sep" aria-hidden="true"></span>
+                    {/if}
+                    <button
+                        class="md-tool"
+                        type="button"
+                        data-testid="{testId}-tool-{button.suffix}"
+                        aria-label={t(button.labelKey, button.labelDefault)}
+                        title={t(button.labelKey, button.labelDefault)}
+                        onmousedown={(event) => event.preventDefault()}
+                        onclick={() => runToolbar(button.command)}
                     >
-                    <span class="md-images-note"
-                        >{t("meetingConclusionImagesNote", "点缩略图查看；可直接粘贴或拖拽图片")}</span
-                    >
-                </div>
-                <div class="md-thumbs">
-                    {#each imageRefs as ref, index (index)}
-                        <div class="md-thumb">
-                            <button
-                                class="md-thumb-open"
-                                type="button"
-                                data-testid="{testId}-thumb"
-                                aria-label={ref.alt !== "" ? ref.alt : tf("imageCount", { n: index + 1 })}
-                                onclick={() => openLightbox(index)}
+                        {#if button.command === "heading"}
+                            <span class="md-tb-h">H<sub>2</sub></span>
+                        {:else if button.command === "bold"}
+                            <span class="md-tb-b">B</span>
+                        {:else if button.command === "italic"}
+                            <span class="md-tb-i">I</span>
+                        {:else if button.command === "ul"}
+                            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                                <circle cx="2.5" cy="4" r="1.2" fill="currentColor" />
+                                <circle cx="2.5" cy="8" r="1.2" fill="currentColor" />
+                                <circle cx="2.5" cy="12" r="1.2" fill="currentColor" />
+                                <path
+                                    d="M6 4h8M6 8h8M6 12h8"
+                                    stroke="currentColor"
+                                    stroke-width="1.5"
+                                    stroke-linecap="round"
+                                />
+                            </svg>
+                        {:else if button.command === "ol"}
+                            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                                <text x="0" y="5.2" font-size="4.6" fill="currentColor">1</text>
+                                <text x="0" y="9.8" font-size="4.6" fill="currentColor">2</text>
+                                <text x="0" y="14.4" font-size="4.6" fill="currentColor">3</text>
+                                <path
+                                    d="M6 4h8M6 8h8M6 12h8"
+                                    stroke="currentColor"
+                                    stroke-width="1.5"
+                                    stroke-linecap="round"
+                                />
+                            </svg>
+                        {:else if button.command === "link"}
+                            <svg
+                                viewBox="0 0 16 16"
+                                width="15"
+                                height="15"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.4"
+                                stroke-linecap="round"
+                                aria-hidden="true"
                             >
-                                {#if missingAssets.has(ref.asset)}
-                                    <span class="md-thumb-missing"
-                                        >{tf("imageMissing", { asset: ref.asset })}</span
-                                    >
-                                {:else}
-                                    <img
-                                        src={imageAssetUrl(ref.asset)}
-                                        alt={ref.alt}
-                                        onerror={() => markMissing(ref.asset)}
-                                    />
-                                {/if}
-                            </button>
-                            <button
-                                class="md-thumb-remove"
-                                type="button"
-                                data-testid="{testId}-thumb-remove"
-                                aria-label={t("imageRemove", "移除")}
-                                onclick={() => removeImage(ref.asset)}
-                            >×</button>
-                        </div>
-                    {/each}
-                </div>
+                                <path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-1 1" />
+                                <path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l1-1" />
+                            </svg>
+                        {:else}
+                            <svg
+                                viewBox="0 0 16 16"
+                                width="15"
+                                height="15"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.4"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                            >
+                                <rect x="2" y="3" width="12" height="10" rx="1.6" />
+                                <circle cx="5.6" cy="6.4" r="1.1" />
+                                <path d="M2.5 11.2 6 8l2.4 2.2L10.5 8l3 3" />
+                            </svg>
+                        {/if}
+                    </button>
+                {/each}
             </div>
-        {/if}
-    </div>
+
+            <textarea
+                class="md-textarea"
+                data-testid={inputId}
+                placeholder={placeholder}
+                bind:this={textareaEl}
+                bind:value={value}
+                onpaste={handlePaste}
+            ></textarea>
+            <input
+                class="md-file-input"
+                data-testid="{testId}-file-input"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                multiple
+                hidden
+                bind:this={fileInputEl}
+                onchange={handleFileChange}
+            />
+            <div class="md-hint"
+                >{t("meetingConclusionHint", "支持 Markdown；可直接粘贴或拖拽图片")}</div
+            >
+
+            {#if imageRefs.length > 0}
+                <div class="md-images" data-testid="{testId}-images">
+                    <div class="md-images-head">
+                        <span class="md-images-title" data-testid="{testId}-image-count"
+                            >{tf("imageCount", { n: imageRefs.length })}</span
+                        >
+                        <span class="md-images-note"
+                            >{t("meetingConclusionImagesNote", "点缩略图查看；可直接粘贴或拖拽图片")}</span
+                        >
+                    </div>
+                    <div class="md-thumbs">
+                        {#each imageRefs as ref, index (index)}
+                            <div class="md-thumb">
+                                <button
+                                    class="md-thumb-open"
+                                    type="button"
+                                    data-testid={thumbId}
+                                    aria-label={ref.alt !== ""
+                                        ? ref.alt
+                                        : tf("imageCount", { n: index + 1 })}
+                                    onclick={() => openLightbox(index)}
+                                >
+                                    {#if missingAssets.has(ref.asset)}
+                                        <span class="md-thumb-missing"
+                                            >{tf("imageMissing", { asset: ref.asset })}</span
+                                        >
+                                    {:else}
+                                        <img
+                                            src={imageAssetUrl(ref.asset)}
+                                            alt={ref.alt}
+                                            onerror={() => markMissing(ref.asset)}
+                                        />
+                                    {/if}
+                                </button>
+                                <button
+                                    class="md-thumb-remove"
+                                    type="button"
+                                    data-testid="{thumbId}-remove"
+                                    aria-label={t("imageRemove", "移除")}
+                                    onclick={() => removeImage(ref.asset)}
+                                >×</button>
+                            </div>
+                        {/each}
+                    </div>
+                </div>
+            {/if}
+        </div>
+    {/if}
 
     <div
         class="md-preview"
-        data-testid="{testId}-preview"
-        hidden={mode !== "preview"}
+        data-testid={previewId}
+        hidden={readOnly ? false : mode !== "preview"}
         use:previewClick
     >
-        {#if previewEmpty}
-            <div class="md-preview-empty" data-testid="{testId}-preview-empty"
-                >{t("meetingConclusionPreviewEmpty", "还没有可预览的内容")}</div
-            >
-        {:else if previewHtml !== ""}
-            {@html previewHtml}
-        {:else}
-            <pre class="md-preview-plain">{value}</pre>
+        {#if readOnly || mode === "preview"}
+            {#if previewEmpty}
+                <div class="md-preview-empty" data-testid={previewEmptyId}
+                    >{t("meetingConclusionPreviewEmpty", "还没有可预览的内容")}</div
+                >
+            {:else if displayHtml !== ""}
+                {@html displayHtml}
+            {:else}
+                <pre class="md-preview-plain">{value}</pre>
+            {/if}
         {/if}
     </div>
 
@@ -625,7 +683,7 @@
     {/if}
 
     {#if dropActive}
-        <div class="md-drop-hint" data-testid="{testId}-drop-hint"
+        <div class="md-drop-hint" data-testid={dropHintId}
             >{t("meetingConclusionDropImage", "松开上传图片")}</div
         >
     {/if}
@@ -657,6 +715,10 @@
         justify-content: space-between;
         gap: 8px;
         margin-bottom: 6px;
+    }
+
+    .md-editor-head.is-bare {
+        justify-content: flex-end;
     }
 
     .md-editor-heading {

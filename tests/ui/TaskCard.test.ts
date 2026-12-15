@@ -85,17 +85,18 @@ describe("TaskCard description images", () => {
         expect(more.tagName).not.toBe("BUTTON");
     });
 
-    it("keeps mixed lines with inline references as text", () => {
-        const { getByTestId, queryByTestId } = render(TaskCard, {
+    it("strips inline references from the preview text and shows them as thumbnails", () => {
+        const { getByTestId, getAllByTestId } = render(TaskCard, {
             props: {
                 task: task({ description: "看这行 ![](assets/inline.png) 保留" })
             }
         });
 
-        expect(getByTestId("task-description-t1").textContent).toContain(
-            "![](assets/inline.png)"
-        );
-        expect(queryByTestId("card-desc-thumb")).toBeNull();
+        const text = getByTestId("task-description-t1").textContent ?? "";
+        expect(text).toContain("看这行");
+        expect(text).toContain("保留");
+        expect(text).not.toContain("![](");
+        expect(getAllByTestId("card-desc-thumb")).toHaveLength(1);
     });
 
     it("shows thumbnails without an empty text line when the description has only images", () => {
@@ -304,5 +305,21 @@ describe("TaskCard mobile interactions", () => {
 
         await fireEvent.click(getByTestId("task-t1"));
         expect(onOpenDetail).not.toHaveBeenCalled();
+    });
+});
+
+describe("TaskCard markdown preview", () => {
+    it("strips markdown syntax in the card preview text", () => {
+        const { getByTestId } = render(TaskCard, {
+            props: {
+                task: task({
+                    description:
+                        "## 标题\n\n**粗体** 与 [链接](https://x)\n\n- 项一\n```js\nconst a = 1;\n```"
+                })
+            }
+        });
+        expect(getByTestId("task-description-t1").textContent).toBe(
+            "标题\n粗体 与 链接\n项一\nconst a = 1;"
+        );
     });
 });
