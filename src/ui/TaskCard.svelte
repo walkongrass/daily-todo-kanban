@@ -13,6 +13,9 @@
     let {
         task,
         mobile = false,
+        recentDone = false,
+        completionLabel = "",
+        justDone = false,
         onOpenDetail,
         onToggleDone,
         onLongPress
@@ -20,6 +23,12 @@
         task: Task;
         /** Enables the touch affordances; desktop keeps the delegated board behavior. */
         mobile?: boolean;
+        /** The card sits in the done column's recent-done area. */
+        recentDone?: boolean;
+        /** Localized completion info shown on done cards (empty when unknown). */
+        completionLabel?: string;
+        /** Briefly highlights a card that just entered the done column. */
+        justDone?: boolean;
         onOpenDetail?(taskId: string): void;
         onToggleDone?(taskId: string, done: boolean): void;
         onLongPress?(taskId: string): void;
@@ -123,7 +132,9 @@
     class="task-card priority-{task.priority}"
     class:is-mobile={mobile}
     class:is-pressing={pressing}
+    class:is-just-done={justDone}
     data-testid="task-{task.id}"
+    data-recent-done={recentDone ? "1" : undefined}
     draggable={mobile ? undefined : "true"}
     onclick={mobile ? handleClick : undefined}
     onpointerdown={mobile ? handlePointerDown : undefined}
@@ -163,6 +174,11 @@
         <div class="task-card-heading">
             <span class="task-card-priority-label">{priorityText}</span>
             <span class="task-card-title" title={task.title}>{task.title}</span>
+            {#if justDone}
+                <span class="task-card-just-done" data-testid="just-done-tag"
+                    >{t("recentDoneJustNow")}</span
+                >
+            {/if}
             {#if reminderDue}
                 <span
                     class="task-card-reminder"
@@ -222,6 +238,11 @@
             </div>
         {/if}
         <div class="task-card-dates" class:overdue>{dateText}</div>
+        {#if completionLabel !== ""}
+            <div class="task-card-completion" data-testid="recent-done-label-{task.id}">
+                {completionLabel}
+            </div>
+        {/if}
         <div
             class="task-card-progress"
             data-testid="task-progress-{task.id}"

@@ -297,9 +297,11 @@ export async function setTaskRemindAck(taskId: string, remind: string): Promise<
 /**
  * Writes the four-state status and applies the "actual occurrence" date rules:
  * completing ends the task today, and starting or completing a task planned
- * for the future first moves it to today's daily note. `setTaskDates` may
- * rebuild the block under a new id, so status/progress/marker are written
- * against the resulting task. An already-correct marker is not rewritten.
+ * for the future first moves it to today's daily note. Entering `done` also
+ * stamps the explicit local completion time (`custom-todo-done-at`), and
+ * leaving `done` clears it. `setTaskDates` may rebuild the block under a new
+ * id, so status/progress/marker are written against the resulting task. An
+ * already-correct marker is not rewritten.
  */
 export async function setTaskStatus(
     task: Task,
@@ -331,11 +333,17 @@ export async function setTaskStatus(
         updated = { ...task, end };
     }
 
-    const attrs: Record<string, string> = { "custom-todo-status": status };
+    const attrs: Record<string, string | null> = { "custom-todo-status": status };
+    const doneAt = status === "done" ? nowStamp(now) : "";
     if (status === "done") {
         attrs["custom-todo-progress"] = "100";
-    } else if (status === "todo") {
-        attrs["custom-todo-progress"] = "0";
+        attrs["custom-todo-done-at"] = doneAt;
+    } else {
+        if (status === "todo") {
+            attrs["custom-todo-progress"] = "0";
+        }
+        // Leaving done always clears the explicit completion time.
+        attrs["custom-todo-done-at"] = null;
     }
     await setBlockAttrs(updated.id, attrs);
 
@@ -344,7 +352,13 @@ export async function setTaskStatus(
     if (updated.marker !== marker) {
         await setTaskMarker(updated.id, marker);
     }
-    return { ...updated, status, progress, marker };
+    const next: Task = { ...updated, status, progress, marker };
+    if (doneAt !== "") {
+        next.doneAt = doneAt;
+    } else {
+        delete next.doneAt;
+    }
+    return next;
 }
 
 /**

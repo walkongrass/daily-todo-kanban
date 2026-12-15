@@ -769,7 +769,14 @@ describe("setTaskStatus", () => {
 
         expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
             { id: "t1", attrs: { "custom-todo-end": TODAY } },
-            { id: "t1", attrs: { "custom-todo-status": "done", "custom-todo-progress": "100" } }
+            {
+                id: "t1",
+                attrs: {
+                    "custom-todo-status": "done",
+                    "custom-todo-progress": "100",
+                    "custom-todo-done-at": NOW_STAMP
+                }
+            }
         ]);
         expect(callsTo("/api/block/updateTaskListItemMarker").map((call) => call.body)).toEqual([
             { id: "t1", marker: "x" }
@@ -779,7 +786,8 @@ describe("setTaskStatus", () => {
             end: TODAY,
             status: "done",
             progress: 100,
-            marker: "x"
+            marker: "x",
+            doneAt: NOW_STAMP
         });
         expect(callsTo("/api/filetree/createDailyNote")).toHaveLength(0);
     });
@@ -797,9 +805,22 @@ describe("setTaskStatus", () => {
         const updated = await setTaskStatus(todayEnd, "done", "nb", NOW);
 
         expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
-            { id: "t1", attrs: { "custom-todo-status": "done", "custom-todo-progress": "100" } }
+            {
+                id: "t1",
+                attrs: {
+                    "custom-todo-status": "done",
+                    "custom-todo-progress": "100",
+                    "custom-todo-done-at": NOW_STAMP
+                }
+            }
         ]);
-        expect(updated).toEqual({ ...todayEnd, status: "done", progress: 100, marker: "x" });
+        expect(updated).toEqual({
+            ...todayEnd,
+            status: "done",
+            progress: 100,
+            marker: "x",
+            doneAt: NOW_STAMP
+        });
     });
 
     it("moves a future start to today's note before completing it", async () => {
@@ -824,7 +845,14 @@ describe("setTaskStatus", () => {
         expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
             { id: "dToday", attrs: { "custom-dailynote-20261207": "20261207" } },
             { id: "newId", attrs: { "custom-todo-start": TODAY, "custom-todo-end": TODAY } },
-            { id: "newId", attrs: { "custom-todo-status": "done", "custom-todo-progress": "100" } }
+            {
+                id: "newId",
+                attrs: {
+                    "custom-todo-status": "done",
+                    "custom-todo-progress": "100",
+                    "custom-todo-done-at": NOW_STAMP
+                }
+            }
         ]);
         expect(callsTo("/api/block/updateTaskListItemMarker").map((call) => call.body)).toEqual([
             { id: "newId", marker: "x" }
@@ -846,7 +874,8 @@ describe("setTaskStatus", () => {
             end: TODAY,
             status: "done",
             progress: 100,
-            marker: "x"
+            marker: "x",
+            doneAt: NOW_STAMP
         });
     });
 
@@ -871,7 +900,7 @@ describe("setTaskStatus", () => {
         expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
             { id: "dToday", attrs: { "custom-dailynote-20261207": "20261207" } },
             { id: "newId", attrs: { "custom-todo-start": TODAY, "custom-todo-end": null } },
-            { id: "newId", attrs: { "custom-todo-status": "doing" } }
+            { id: "newId", attrs: { "custom-todo-status": "doing", "custom-todo-done-at": null } }
         ]);
         expect(callsTo("/api/block/updateTaskListItemMarker")).toHaveLength(0);
         expect(updated).toEqual({
@@ -904,7 +933,7 @@ describe("setTaskStatus", () => {
         expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
             { id: "dToday", attrs: { "custom-dailynote-20261207": "20261207" } },
             { id: "newId", attrs: { "custom-todo-start": TODAY, "custom-todo-end": TODAY } },
-            { id: "newId", attrs: { "custom-todo-status": "doing" } }
+            { id: "newId", attrs: { "custom-todo-status": "doing", "custom-todo-done-at": null } }
         ]);
         expect(callsTo("/api/block/updateTaskListItemMarker")).toHaveLength(0);
         expect(updated.end).toBe(TODAY);
@@ -921,7 +950,7 @@ describe("setTaskStatus", () => {
         const updated = await setTaskStatus(task, "doing", "nb", NOW);
 
         expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
-            { id: "t1", attrs: { "custom-todo-status": "doing" } }
+            { id: "t1", attrs: { "custom-todo-status": "doing", "custom-todo-done-at": null } }
         ]);
         expect(callsTo("/api/block/updateTaskListItemMarker")).toHaveLength(0);
         expect(updated).toEqual({ ...task, status: "doing" });
@@ -940,7 +969,14 @@ describe("setTaskStatus", () => {
         const updated = await setTaskStatus(task, "todo", "nb", NOW);
 
         expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
-            { id: "t1", attrs: { "custom-todo-status": "todo", "custom-todo-progress": "0" } }
+            {
+                id: "t1",
+                attrs: {
+                    "custom-todo-status": "todo",
+                    "custom-todo-progress": "0",
+                    "custom-todo-done-at": null
+                }
+            }
         ]);
         expect(callsTo("/api/block/updateTaskListItemMarker").map((call) => call.body)).toEqual([
             { id: "t1", marker: " " }
@@ -963,7 +999,7 @@ describe("setTaskStatus", () => {
         const updated = await setTaskStatus(task, "cancelled", "nb", NOW);
 
         expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
-            { id: "t1", attrs: { "custom-todo-status": "cancelled" } }
+            { id: "t1", attrs: { "custom-todo-status": "cancelled", "custom-todo-done-at": null } }
         ]);
         expect(callsTo("/api/block/updateTaskListItemMarker")).toHaveLength(0);
         expect(updated).toEqual({ ...task, status: "cancelled" });
@@ -983,18 +1019,21 @@ describe("setTaskStatus", () => {
             status: "done",
             marker: "x",
             end: "2026-12-20",
-            progress: 100
+            progress: 100,
+            doneAt: "2026-12-06 09:00"
         };
         const updated = await setTaskStatus(task, "doing", "nb", NOW);
 
         expect(callsTo("/api/filetree/createDailyNote")).toHaveLength(0);
         expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
-            { id: "t1", attrs: { "custom-todo-status": "doing" } }
+            { id: "t1", attrs: { "custom-todo-status": "doing", "custom-todo-done-at": null } }
         ]);
         expect(callsTo("/api/block/updateTaskListItemMarker").map((call) => call.body)).toEqual([
             { id: "t1", marker: " " }
         ]);
-        expect(updated).toEqual({ ...task, status: "doing", marker: " " });
+        const { doneAt: _cleared, ...rest } = updated;
+        expect(updated.doneAt).toBeUndefined();
+        expect(rest).toEqual({ ...task, status: "doing", marker: " ", doneAt: undefined });
     });
 
     it("does not rewrite an already-correct marker", async () => {
@@ -1007,6 +1046,89 @@ describe("setTaskStatus", () => {
         expect(updated.status).toBe("doing");
         expect(updated.marker).toBe(" ");
         expect(callsTo("/api/block/updateTaskListItemMarker")).toHaveLength(0);
+    });
+
+    it("stamps completion time in local YYYY-MM-DD HH:mm when entering done", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": () => ok(null),
+            "/api/block/updateTaskListItemMarker": (body) => {
+                expect(body).toEqual({ id: "t1", marker: "x" });
+                return ok(null);
+            }
+        });
+        const todo: Task = { ...TASK, status: "todo", marker: " ", end: TODAY };
+
+        const updated = await setTaskStatus(todo, "done", "nb", new Date(2026, 11, 7, 9, 5));
+
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
+            {
+                id: "t1",
+                attrs: {
+                    "custom-todo-status": "done",
+                    "custom-todo-progress": "100",
+                    "custom-todo-done-at": "2026-12-07 09:05"
+                }
+            }
+        ]);
+        expect(updated.doneAt).toBe("2026-12-07 09:05");
+    });
+
+    it("refreshes the completion stamp when a done task is completed again", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": () => ok(null),
+            "/api/block/updateTaskListItemMarker": () => ok(null)
+        });
+        const done: Task = {
+            ...TASK,
+            status: "done",
+            marker: "x",
+            progress: 100,
+            end: TODAY,
+            doneAt: "2026-12-06 08:00"
+        };
+
+        const updated = await setTaskStatus(done, "done", "nb", new Date(2026, 11, 7, 16, 45));
+
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
+            {
+                id: "t1",
+                attrs: {
+                    "custom-todo-status": "done",
+                    "custom-todo-progress": "100",
+                    "custom-todo-done-at": "2026-12-07 16:45"
+                }
+            }
+        ]);
+        expect(updated.doneAt).toBe("2026-12-07 16:45");
+    });
+
+    it("clears the completion stamp when reopening to todo", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": () => ok(null),
+            "/api/block/updateTaskListItemMarker": () => ok(null)
+        });
+        const done: Task = {
+            ...TASK,
+            status: "done",
+            marker: "x",
+            progress: 100,
+            end: TODAY,
+            doneAt: "2026-12-07 09:05"
+        };
+
+        const updated = await setTaskStatus(done, "todo", "nb", NOW);
+
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body)).toEqual([
+            {
+                id: "t1",
+                attrs: {
+                    "custom-todo-status": "todo",
+                    "custom-todo-progress": "0",
+                    "custom-todo-done-at": null
+                }
+            }
+        ]);
+        expect(updated.doneAt).toBeUndefined();
     });
 });
 

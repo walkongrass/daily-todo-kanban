@@ -441,5 +441,13 @@
   "columnViewStart": "按开始日期",
   "columnViewDue": "按到期日期",
   "columnViewNoDue": "无到期日",
-  "columnViewAria": "显示方式"
+  "columnViewAria": "显示方式",
+  "recentDoneHeading": "最近完成",
+  "recentDoneRange": "近 7 天",
+  "recentDoneToday": "今天 {time} 完成",
+  "recentDoneYesterday": "昨天 {time} 完成",
+  "recentDoneDate": "{date} 完成",
+  "recentDoneTodayNoTime": "今天完成",
+  "recentDoneYesterdayNoTime": "昨天完成",
+  "recentDoneJustNow": "刚完成"
 }

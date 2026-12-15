@@ -441,5 +441,13 @@
   "columnViewStart": "By start date",
   "columnViewDue": "By due date",
   "columnViewNoDue": "No due date",
-  "columnViewAria": "Display mode"
+  "columnViewAria": "Display mode",
+  "recentDoneHeading": "Recently completed",
+  "recentDoneRange": "Last 7 days",
+  "recentDoneToday": "Completed today {time}",
+  "recentDoneYesterday": "Completed yesterday {time}",
+  "recentDoneDate": "Completed {date}",
+  "recentDoneTodayNoTime": "Completed today",
+  "recentDoneYesterdayNoTime": "Completed yesterday",
+  "recentDoneJustNow": "Just completed"
 }

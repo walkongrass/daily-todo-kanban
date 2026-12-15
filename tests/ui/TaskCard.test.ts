@@ -16,7 +16,8 @@ setMessages(
         progress: "进度",
         logs: "进展",
         imageMissing: "图片不存在：{asset}",
-        reminderDueIcon: "提醒时间到了"
+        reminderDueIcon: "提醒时间到了",
+        recentDoneJustNow: "刚完成"
     },
     "zh-CN"
 );
@@ -321,5 +322,61 @@ describe("TaskCard markdown preview", () => {
         expect(getByTestId("task-description-t1").textContent).toBe(
             "标题\n粗体 与 链接\n项一\nconst a = 1;"
         );
+    });
+});
+
+describe("TaskCard recent done states", () => {
+    it("marks a recent-done card and shows its completion label", () => {
+        const { getByTestId } = render(TaskCard, {
+            props: {
+                task: task({ status: "done", progress: 100, marker: "x" }),
+                recentDone: true,
+                completionLabel: "今天 11:05 完成"
+            }
+        });
+        const card = getByTestId("task-t1");
+        expect(card.getAttribute("data-recent-done")).toBe("1");
+        expect(getByTestId("recent-done-label-t1").textContent).toContain("今天 11:05 完成");
+    });
+
+    it("does not mark a card as recent-done by default", () => {
+        const { getByTestId, queryByTestId } = render(TaskCard, {
+            props: {
+                task: task({ status: "done", progress: 100, marker: "x" }),
+                completionLabel: "12月1日 完成"
+            }
+        });
+        expect(getByTestId("task-t1").getAttribute("data-recent-done")).toBeNull();
+        expect(getByTestId("recent-done-label-t1").textContent).toContain("12月1日 完成");
+    });
+
+    it("hides the completion label when no completion date is known", () => {
+        const { queryByTestId } = render(TaskCard, {
+            props: { task: task({ status: "done", progress: 100, marker: "x" }) }
+        });
+        expect(queryByTestId("recent-done-label-t1")).toBeNull();
+    });
+
+    it("shows the just-completed tag and highlight only while justDone is set", () => {
+        const first = render(TaskCard, {
+            props: {
+                task: task({ id: "t1", status: "done", progress: 100, marker: "x" }),
+                recentDone: true,
+                justDone: true
+            }
+        });
+        expect(first.getByTestId("task-t1").classList.contains("is-just-done")).toBe(true);
+        expect(first.getByTestId("just-done-tag").textContent).toBe("刚完成");
+        first.unmount();
+
+        const second = render(TaskCard, {
+            props: {
+                task: task({ id: "t1", status: "done", progress: 100, marker: "x" }),
+                recentDone: true,
+                justDone: false
+            }
+        });
+        expect(second.getByTestId("task-t1").classList.contains("is-just-done")).toBe(false);
+        expect(second.queryByTestId("just-done-tag")).toBeNull();
     });
 });

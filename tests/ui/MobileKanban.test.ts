@@ -1,4 +1,5 @@
 import { fireEvent, render } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setMessages } from "@/i18n";
 import type { PendingMeeting } from "@/model/calendar/apply";
@@ -67,7 +68,15 @@ setMessages(
         columnViewStart: "按开始日期",
         columnViewDue: "按到期日期",
         columnViewNoDue: "无到期日",
-        columnViewAria: "显示方式"
+        columnViewAria: "显示方式",
+        recentDoneHeading: "最近完成",
+        recentDoneRange: "近 7 天",
+        recentDoneToday: "今天 {time} 完成",
+        recentDoneYesterday: "昨天 {time} 完成",
+        recentDoneDate: "{date} 完成",
+        recentDoneTodayNoTime: "今天完成",
+        recentDoneYesterdayNoTime: "昨天完成",
+        recentDoneJustNow: "刚完成"
     },
     "zh-CN"
 );
@@ -678,5 +687,244 @@ describe("MobileKanban column display modes", () => {
             "no-due"
         ]);
         expect(page?.textContent).toContain("无到期日");
+    });
+});
+
+describe("MobileKanban recent done", () => {
+    // NOW is 2026-12-11, so the recent window is 12-05..12-11.
+    function doneTasks(): Task[] {
+        return [
+            task("r1", "done", {
+                title: "今天最新",
+                start: "2026-11-20",
+                end: "2026-12-11",
+                doneAt: "2026-12-11 11:05",
+                marker: "x",
+                progress: 100
+            }),
+            task("r2", "done", {
+                title: "昨天完成",
+                start: "2026-12-01",
+                end: "2026-12-10",
+                doneAt: "2026-12-10 09:00",
+                marker: "x",
+                progress: 100
+            }),
+            task("old1", "done", {
+                title: "十一月旧任务",
+                start: "2026-11-10",
+                doneAt: "2026-11-10 10:00",
+                marker: "x",
+                progress: 100
+            }),
+            task("old2", "done", {
+                title: "十二月旧任务",
+                start: "2026-12-01",
+                doneAt: "2026-11-30 10:00",
+                marker: "x",
+                progress: 100
+            })
+        ];
+    }
+
+    it("puts the recent-done area at the top of the done group and excludes it from months", () => {
+        render(MobileKanban, { props: props({ tasks: doneTasks() }) });
+        const group = document.querySelector('[data-testid="mobile-group-done"]');
+        expect(group).not.toBeNull();
+        const body = group?.querySelector(".mobile-group-body");
+        expect(body?.firstElementChild?.getAttribute("data-testid")).toBe(
+            "mobile-recent-done-group"
+        );
+        expect(group?.querySelector(".mobile-group-title")?.textContent).toContain("4");
+
+        const recent = group?.querySelector('[data-testid="mobile-recent-done-group"]');
+        const label = recent?.querySelector('[data-testid="mobile-recent-done-label"]');
+        expect(label?.textContent).toContain("最近完成");
+        expect(label?.textContent).toContain("近 7 天");
+        expect(
+            recent?.querySelector('[data-testid="mobile-recent-done-count"]')?.textContent
+        ).toBe("2");
+
+        const recentCards = Array.from(recent?.querySelectorAll(".task-card") ?? []);
+        expect(recentCards.map((card) => card.getAttribute("data-testid"))).toEqual([
+            "task-r1",
+            "task-r2"
+        ]);
+        for (const card of recentCards) {
+            expect(card.getAttribute("data-recent-done")).toBe("1");
+        }
+        expect(
+            recent?.querySelector('[data-testid="recent-done-label-r1"]')?.textContent
+        ).toBe("今天 11:05 完成");
+        expect(
+            recent?.querySelector('[data-testid="recent-done-label-r2"]')?.textContent
+        ).toBe("昨天 09:00 完成");
+
+        const decLabel = document.querySelector('[data-testid="mobile-month-done-2026-12"]');
+        const novLabel = document.querySelector('[data-testid="mobile-month-done-2026-11"]');
+        expect(decLabel?.textContent).toContain("2026年12月");
+        expect(novLabel?.textContent).toContain("2026年11月");
+        const oldDec = group?.querySelector('[data-testid="task-old2"]');
+        const oldNov = group?.querySelector('[data-testid="task-old1"]');
+        expect(oldDec?.getAttribute("data-recent-done")).toBeNull();
+        expect(oldNov?.getAttribute("data-recent-done")).toBeNull();
+        // Month labels sit after the recent area and before their rest cards.
+        expect(
+            decLabel!.compareDocumentPosition(oldDec!) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+        expect(
+            novLabel!.compareDocumentPosition(oldNov!) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+        expect(recent?.querySelector('[data-testid="task-old2"]')).toBeNull();
+        expect(recent?.querySelector('[data-testid="task-old1"]')).toBeNull();
+        expect(
+            document
+                .querySelector('[data-testid="mobile-month-done-2026-12"]')
+                ?.querySelector('[data-testid="task-r1"]')
+        ).toBeNull();
+        expect(
+            document
+                .querySelector('[data-testid="mobile-month-done-2026-11"]')
+                ?.querySelector('[data-testid="task-r2"]')
+        ).toBeNull();
+    });
+
+    it("hides the mobile recent-done area when no completion is recent", () => {
+        render(MobileKanban, {
+            props: props({
+                tasks: [
+                    task("old", "done", {
+                        start: "2026-11-10",
+                        doneAt: "2026-11-10 10:00",
+                        marker: "x",
+                        progress: 100
+                    })
+                ]
+            })
+        });
+        expect(
+            document.querySelector(
+                '[data-testid="mobile-group-done"] [data-testid="mobile-recent-done-group"]'
+            )
+        ).toBeNull();
+        expect(document.querySelector('[data-testid="mobile-month-done-2026-11"]')).toBeNull();
+    });
+
+    it("highlights a newly completed mobile card for 3 seconds without scrolling", async () => {
+        const original = HTMLElement.prototype.scrollIntoView;
+        const scrolled: string[] = [];
+        HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+            scrolled.push(this.dataset.testid ?? "");
+        } as typeof HTMLElement.prototype.scrollIntoView;
+        vi.useFakeTimers();
+        try {
+            const todo = task("t1", "todo", { title: "刚做完", start: "2026-12-11" });
+            const done = task("r0", "done", {
+                title: "更早完成",
+                start: "2026-12-11",
+                doneAt: "2026-12-11 09:00",
+                marker: "x",
+                progress: 100
+            });
+            const { rerender } = render(MobileKanban, {
+                props: props({ tasks: [todo, done] })
+            });
+            expect(document.querySelector('[data-testid="just-done-tag"]')).toBeNull();
+
+            await rerender({
+                ...props({
+                    tasks: [
+                        {
+                            ...todo,
+                            status: "done",
+                            marker: "x",
+                            progress: 100,
+                            end: "2026-12-11",
+                            doneAt: "2026-12-11 11:05"
+                        },
+                        done
+                    ]
+                })
+            });
+            await tick();
+
+            const card = document.querySelector('[data-testid="task-t1"]');
+            expect(card?.getAttribute("data-recent-done")).toBe("1");
+            expect(card?.classList.contains("is-just-done")).toBe(true);
+            expect(card?.querySelector('[data-testid="just-done-tag"]')?.textContent).toBe(
+                "刚完成"
+            );
+            expect(
+                card?.querySelector('[data-testid="recent-done-label-t1"]')?.textContent
+            ).toBe("今天 11:05 完成");
+            expect(scrolled).toEqual([]);
+
+            vi.advanceTimersByTime(3000);
+            await tick();
+            expect(
+                document
+                    .querySelector('[data-testid="task-t1"]')
+                    ?.classList.contains("is-just-done")
+            ).toBe(false);
+            expect(document.querySelector('[data-testid="just-done-tag"]')).toBeNull();
+            expect(
+                document
+                    .querySelector('[data-testid="mobile-recent-done-group"]')
+                    ?.querySelector('[data-testid="task-t1"]')
+            ).not.toBeNull();
+        } finally {
+            vi.useRealTimers();
+            HTMLElement.prototype.scrollIntoView = original;
+        }
+    });
+
+    it("shows the recent-done area on the done page in the paged layout", () => {
+        localStorage.setItem("daily-todo-mobile-layout", "paged");
+        render(MobileKanban, { props: props({ tasks: doneTasks() }) });
+        const page = document.querySelector('[data-testid="mobile-page-done"]');
+        expect(page).not.toBeNull();
+        const recent = page?.querySelector('[data-testid="mobile-recent-done-group"]');
+        expect(recent).not.toBeNull();
+        expect(
+            recent?.querySelector('[data-testid="mobile-recent-done-count"]')?.textContent
+        ).toBe("2");
+        expect(page?.querySelector('[data-testid="mobile-month-done-2026-12"]')).not.toBeNull();
+        expect(page?.querySelector('[data-testid="mobile-month-done-2026-11"]')).not.toBeNull();
+        const oldDec = page?.querySelector('[data-testid="task-old2"]');
+        const oldNov = page?.querySelector('[data-testid="task-old1"]');
+        expect(oldDec).not.toBeNull();
+        expect(oldDec?.getAttribute("data-recent-done")).toBeNull();
+        expect(oldDec?.closest('[data-testid="mobile-recent-done-group"]')).toBeNull();
+        expect(oldNov).not.toBeNull();
+        expect(oldNov?.getAttribute("data-recent-done")).toBeNull();
+        expect(
+            page?.querySelector('[data-testid="task-r1"]')?.closest(
+                '[data-testid="mobile-recent-done-group"]'
+            )
+        ).not.toBeNull();
+        // The pill count stays the filtered done total.
+        expect(
+            document.querySelector('[data-testid="mobile-pill-done"]')?.textContent
+        ).toContain("4");
+    });
+
+    it("leaves the cancelled group and timeline view without a recent-done area", () => {
+        const cancelled = task("c1", "cancelled", {
+            start: "2026-12-11",
+            end: "2026-12-11",
+            doneAt: "2026-12-11 11:05"
+        });
+        const first = render(MobileKanban, { props: props({ tasks: [cancelled] }) });
+        expect(document.querySelector('[data-testid="mobile-recent-done-group"]')).toBeNull();
+        expect(
+            document.querySelector('[data-testid="mobile-cancelled-row"]')
+        ).not.toBeNull();
+        first.unmount();
+
+        localStorage.setItem("daily-todo-mobile-layout", "timeline");
+        render(MobileKanban, { props: props({ tasks: doneTasks() }) });
+        expect(document.querySelector('[data-testid="mobile-timeline"]')).not.toBeNull();
+        expect(document.querySelector('[data-testid="mobile-recent-done-group"]')).toBeNull();
+        expect(document.querySelector('[data-testid="task-r1"]')).not.toBeNull();
     });
 });

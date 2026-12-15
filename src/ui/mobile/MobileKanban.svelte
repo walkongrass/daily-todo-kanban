@@ -1,10 +1,11 @@
 <script lang="ts">
-    import { onMount, tick } from "svelte";
+    import { onDestroy, onMount, tick } from "svelte";
     import { formatMonthLabel, formatPriorityLabel, t, tf } from "@/i18n";
     import type { PendingMeeting } from "@/model/calendar/apply";
     import { localDateTime } from "@/model/calendar/ical";
     import type { StoredMeeting } from "@/model/calendar/meetings";
     import { meetingDayLabel, splitMeetingDays } from "@/model/calendar/meetingDays";
+    import { completionLabel, partitionRecentDone } from "@/model/recentDone";
     import { settingsStore } from "@/model/settings";
     import {
         filterTasks,
@@ -103,6 +104,7 @@
 
     const visibleTasks = $derived(filterTasks(tasks, filter));
     const columnViewPrefs = $derived($columnViewStore);
+    const todayDate = $derived(localDateTime(current).date);
 
     function groupsForMode(mode: ColumnViewMode, statusTasks: Task[]): TaskColumnGroup[] {
         switch (mode) {
@@ -126,10 +128,19 @@
                 definition.status === "todo" || definition.status === "doing"
                     ? columnViewPrefs[definition.status]
                     : "flat";
+            // The done group leads with its recent-done area (last 7 days);
+            // only the remaining tasks stay in the month groups.
+            const split =
+                definition.status === "done"
+                    ? partitionRecentDone(statusTasks, todayDate)
+                    : null;
+            const rest = split !== null ? split.rest : statusTasks;
             return {
                 ...definition,
                 tasks: statusTasks,
-                months: groupTasksByMonth(statusTasks),
+                recent: split?.recent ?? [],
+                rest,
+                months: groupTasksByMonth(rest),
                 viewMode,
                 viewGroups:
                     viewMode !== "flat" ? groupsForMode(viewMode, statusTasks) : []
@@ -168,7 +179,6 @@
     const sortedMeetings = $derived(
         [...meetings].sort((left, right) => left.event.start.localeCompare(right.event.start))
     );
-    const todayDate = $derived(localDateTime(current).date);
     const meetingSplit = $derived(splitMeetingDays(sortedMeetings, todayDate));
     const meetingFuture = $derived(
         calendarForwardDays > 0 ? meetingSplit.future : []
@@ -182,10 +192,114 @@
         status: TaskStatus;
         labelKey: string;
         tasks: Task[];
+        recent: Task[];
+        rest: Task[];
         months: ReturnType<typeof groupTasksByMonth>;
         viewMode: ColumnViewMode;
         viewGroups: TaskColumnGroup[];
     }
+
+    // Newly completed cards are highlighted with the "just completed" tag for
+    // 3 seconds. Mobile never scrolls the list on its own: the done group sits
+    // below the working columns, so completing a todo must not pull the view.
+    const JUST_DONE_MS = 3000;
+    let justDoneIds = $state<string[]>([]);
+    const justDoneTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+    function markJustDone(ids: string[]): void {
+        if (ids.length === 0) {
+            return;
+        }
+        const next = new Set(justDoneIds);
+        for (const id of ids) {
+            next.add(id);
+            const existing = justDoneTimers.get(id);
+            if (existing !== undefined) {
+                clearTimeout(existing);
+            }
+            justDoneTimers.set(
+                id,
+                setTimeout(() => {
+                    justDoneTimers.delete(id);
+                    justDoneIds = justDoneIds.filter((item) => item !== id);
+                }, JUST_DONE_MS)
+            );
+        }
+        justDoneIds = [...next];
+    }
+
+    function clearJustDone(ids: string[]): void {
+        if (ids.length === 0) {
+            return;
+        }
+        for (const id of ids) {
+            const timer = justDoneTimers.get(id);
+            if (timer !== undefined) {
+                clearTimeout(timer);
+                justDoneTimers.delete(id);
+            }
+        }
+        const remove = new Set(ids);
+        justDoneIds = justDoneIds.filter((item) => !remove.has(item));
+    }
+
+    interface TaskSnapshot {
+        id: string;
+        status: TaskStatus;
+        title: string;
+    }
+
+    let previousTaskSnapshot: TaskSnapshot[] | null = null;
+
+    $effect(() => {
+        const currentTasks = tasks;
+        const snapshot: TaskSnapshot[] = currentTasks.map((task) => ({
+            id: task.id,
+            status: task.status,
+            title: task.title
+        }));
+        const previous = previousTaskSnapshot;
+        previousTaskSnapshot = snapshot;
+        if (previous === null) {
+            return;
+        }
+
+        const currentById = new Map(currentTasks.map((task) => [task.id, task]));
+        clearJustDone(justDoneIds.filter((id) => currentById.get(id)?.status !== "done"));
+
+        const previousById = new Map(previous.map((item) => [item.id, item]));
+        const currentIds = new Set(currentTasks.map((task) => task.id));
+        const vanishedNonDone = previous.filter(
+            (item) => item.status !== "done" && !currentIds.has(item.id)
+        );
+        const newlyDone: string[] = [];
+        for (const task of currentTasks) {
+            if (task.status !== "done") {
+                continue;
+            }
+            const before = previousById.get(task.id);
+            if (before !== undefined) {
+                if (before.status !== "done") {
+                    newlyDone.push(task.id);
+                }
+                continue;
+            }
+            const matches = vanishedNonDone.filter((item) => item.title === task.title);
+            if (matches.length === 1) {
+                newlyDone.push(task.id);
+            }
+        }
+        if (newlyDone.length > 0) {
+            markJustDone(newlyDone);
+        }
+    });
+
+    onDestroy(() => {
+        for (const timer of justDoneTimers.values()) {
+            clearTimeout(timer);
+        }
+        justDoneTimers.clear();
+    });
 
     // The cancelled group starts folded into one row each time the board
     // opens; expanding is a temporary view, not a saved preference.
@@ -279,6 +393,19 @@
         return group?.tasks.length ?? 0;
     }
 </script>
+
+{#snippet mobileTaskCard(card: Task, recent: boolean)}
+    <TaskCard
+        task={card}
+        mobile
+        recentDone={recent}
+        completionLabel={card.status === "done" ? completionLabel(card, todayDate) : ""}
+        justDone={justDoneIds.includes(card.id)}
+        {onOpenDetail}
+        {onToggleDone}
+        {onLongPress}
+    />
+{/snippet}
 
 <div class="mobile-kanban" data-testid="mobile-kanban" data-layout={layout}>
     <header class="mobile-kanban-header">
@@ -507,6 +634,32 @@
                             {/if}
                         </header>
                         <div class="mobile-group-body">
+                            {#if group.recent.length > 0}
+                                <section
+                                    class="mobile-recent-done"
+                                    data-testid="mobile-recent-done-group"
+                                >
+                                    <div
+                                        class="mobile-recent-done-label"
+                                        data-testid="mobile-recent-done-label"
+                                    >
+                                        <span class="mobile-recent-done-title"
+                                            >{t("recentDoneHeading")}</span
+                                        >
+                                        <span class="mobile-recent-done-range"
+                                            >{t("recentDoneRange")}</span
+                                        >
+                                        <span
+                                            class="mobile-recent-done-count"
+                                            data-testid="mobile-recent-done-count"
+                                            >{group.recent.length}</span
+                                        >
+                                    </div>
+                                    {#each group.recent as card (card.id)}
+                                        {@render mobileTaskCard(card, true)}
+                                    {/each}
+                                </section>
+                            {/if}
                             {#if group.viewMode !== "flat"}
                                 {#each group.viewGroups as viewGroup (groupKey(viewGroup))}
                                     {@const key = groupKey(viewGroup)}
@@ -536,13 +689,7 @@
                                             >
                                         </div>
                                         {#each viewGroup.tasks as card (card.id)}
-                                            <TaskCard
-                                                task={card}
-                                                mobile
-                                                {onOpenDetail}
-                                                {onToggleDone}
-                                                {onLongPress}
-                                            />
+                                            {@render mobileTaskCard(card, false)}
                                         {/each}
                                     </section>
                                 {/each}
@@ -555,24 +702,12 @@
                                         {formatMonthLabel(monthGroup.month)}
                                     </div>
                                     {#each monthGroup.tasks as card (card.id)}
-                                        <TaskCard
-                                            task={card}
-                                            mobile
-                                            {onOpenDetail}
-                                            {onToggleDone}
-                                            {onLongPress}
-                                        />
+                                        {@render mobileTaskCard(card, false)}
                                     {/each}
                                 {/each}
                             {:else}
-                                {#each group.tasks as card (card.id)}
-                                    <TaskCard
-                                        task={card}
-                                        mobile
-                                        {onOpenDetail}
-                                        {onToggleDone}
-                                        {onLongPress}
-                                    />
+                                {#each group.rest as card (card.id)}
+                                    {@render mobileTaskCard(card, false)}
                                 {/each}
                             {/if}
                             {#if group.tasks.length === 0}
@@ -716,6 +851,32 @@
                                             />
                                         </div>
                                     {/if}
+                                    {#if group.recent.length > 0}
+                                        <section
+                                            class="mobile-recent-done"
+                                            data-testid="mobile-recent-done-group"
+                                        >
+                                            <div
+                                                class="mobile-recent-done-label"
+                                                data-testid="mobile-recent-done-label"
+                                            >
+                                                <span class="mobile-recent-done-title"
+                                                    >{t("recentDoneHeading")}</span
+                                                >
+                                                <span class="mobile-recent-done-range"
+                                                    >{t("recentDoneRange")}</span
+                                                >
+                                                <span
+                                                    class="mobile-recent-done-count"
+                                                    data-testid="mobile-recent-done-count"
+                                                    >{group.recent.length}</span
+                                                >
+                                            </div>
+                                            {#each group.recent as card (card.id)}
+                                                {@render mobileTaskCard(card, true)}
+                                            {/each}
+                                        </section>
+                                    {/if}
                                     {#if group.viewMode !== "flat"}
                                         {#each group.viewGroups as viewGroup (groupKey(viewGroup))}
                                             {@const groupKeyValue = groupKey(viewGroup)}
@@ -748,13 +909,7 @@
                                                     >
                                                 </div>
                                                 {#each viewGroup.tasks as card (card.id)}
-                                                    <TaskCard
-                                                        task={card}
-                                                        mobile
-                                                        {onOpenDetail}
-                                                        {onToggleDone}
-                                                        {onLongPress}
-                                                    />
+                                                    {@render mobileTaskCard(card, false)}
                                                 {/each}
                                             </section>
                                         {/each}
@@ -767,24 +922,12 @@
                                                 {formatMonthLabel(monthGroup.month)}
                                             </div>
                                             {#each monthGroup.tasks as card (card.id)}
-                                                <TaskCard
-                                                    task={card}
-                                                    mobile
-                                                    {onOpenDetail}
-                                                    {onToggleDone}
-                                                    {onLongPress}
-                                                />
+                                                {@render mobileTaskCard(card, false)}
                                             {/each}
                                         {/each}
                                     {:else}
-                                        {#each group.tasks as card (card.id)}
-                                            <TaskCard
-                                                task={card}
-                                                mobile
-                                                {onOpenDetail}
-                                                {onToggleDone}
-                                                {onLongPress}
-                                            />
+                                        {#each group.rest as card (card.id)}
+                                            {@render mobileTaskCard(card, false)}
                                         {/each}
                                     {/if}
                                     {#if group.tasks.length === 0}
@@ -1016,6 +1159,44 @@
         font-size: 12px;
         font-weight: 600;
         color: var(--b3-theme-on-surface-light, #6b7280);
+    }
+
+    .mobile-recent-done {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-bottom: 8px;
+    }
+
+    .mobile-recent-done-label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--b3-theme-on-surface, #6b7280);
+    }
+
+    .mobile-recent-done-range {
+        padding: 0 5px;
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--daily-todo-accent) 14%, transparent);
+        color: var(--daily-todo-accent);
+        font-size: 10px;
+        font-weight: 600;
+        line-height: 16px;
+    }
+
+    .mobile-recent-done-count {
+        margin-left: auto;
+        min-width: 20px;
+        padding: 0 6px;
+        border-radius: 10px;
+        background: var(--b3-theme-surface, #f2f3f5);
+        font-size: 11px;
+        font-weight: 500;
+        line-height: 18px;
+        text-align: center;
     }
 
     .mobile-month-label {

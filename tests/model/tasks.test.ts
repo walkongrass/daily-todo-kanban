@@ -432,6 +432,74 @@ describe("normalizeTask reminders", () => {
     });
 });
 
+describe("normalizeTask completion stamp", () => {
+    const doneBlock = { ...block, markdown: "- [x] Write" };
+
+    it("reads a valid completion stamp on a done task", () => {
+        const r = normalizeTask({
+            block: doneBlock,
+            attrs: {
+                ...attrs,
+                "custom-todo-status": "done",
+                "custom-todo-done-at": "2026-12-15 11:05"
+            },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.doneAt).toBe("2026-12-15 11:05");
+        expect(r.attrWrites["custom-todo-done-at"]).toBeUndefined();
+    });
+
+    it("treats a malformed completion stamp as missing and clears it", () => {
+        const r = normalizeTask({
+            block: doneBlock,
+            attrs: {
+                ...attrs,
+                "custom-todo-status": "done",
+                "custom-todo-done-at": "2026-12-15"
+            },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.doneAt).toBeUndefined();
+        expect(r.attrWrites["custom-todo-done-at"]).toBeNull();
+        expect(r.attrWrites["custom-todo-status"]).toBeUndefined();
+    });
+
+    it("ignores and clears a stale completion stamp on a non-done task", () => {
+        const r = normalizeTask({
+            block,
+            attrs: {
+                ...attrs,
+                "custom-todo-done-at": "2026-12-15 11:05"
+            },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.status).toBe("doing");
+        expect(r.task.doneAt).toBeUndefined();
+        expect(r.attrWrites["custom-todo-done-at"]).toBeNull();
+    });
+
+    it("leaves legacy done tasks without a completion stamp untouched", () => {
+        const r = normalizeTask({
+            block: doneBlock,
+            attrs: { ...attrs, "custom-todo-status": "done" },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.doneAt).toBeUndefined();
+        expect(r.attrWrites["custom-todo-done-at"]).toBeUndefined();
+    });
+
+    it("does not invent a completion stamp when the checkbox was ticked in the note", () => {
+        const r = normalizeTask({
+            block: doneBlock,
+            attrs: { ...attrs, "custom-todo-status": "todo" },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.status).toBe("done");
+        expect(r.task.doneAt).toBeUndefined();
+        expect(r.attrWrites["custom-todo-done-at"]).toBeUndefined();
+    });
+});
+
 describe("meeting backlink", () => {
     it("reads custom-todo-meeting into task.meetingId", () => {
         const r = normalizeTask({

@@ -5,6 +5,7 @@
     import type { StoredMeeting } from "@/model/calendar/meetings";
     import { meetingDayLabel } from "@/model/calendar/meetingDays";
     import { compareDates } from "@/model/dates";
+    import { completionLabel, partitionRecentDone } from "@/model/recentDone";
     import { settingsStore } from "@/model/settings";
     import {
         filterTasks,
@@ -133,6 +134,12 @@
                 visibleTasks.filter((task) => task.status === definition.status)
             );
             const grouped = GROUPED_STATUSES.has(definition.status);
+            // The done column shows the recent-done area (last 7 days, newest
+            // completion first) first; everything else stays month-grouped.
+            const split =
+                definition.status === "done"
+                    ? partitionRecentDone(columnTasks, filter.today)
+                    : null;
             const viewMode: ColumnViewMode =
                 definition.status === "todo" || definition.status === "doing"
                     ? columnViewPrefs[definition.status]
@@ -142,7 +149,10 @@
                 label: t(definition.labelKey),
                 tasks: columnTasks,
                 grouped,
-                groups: grouped ? groupTasksByMonth(columnTasks) : [],
+                recent: split?.recent ?? [],
+                groups: grouped
+                    ? groupTasksByMonth(split !== null ? split.rest : columnTasks)
+                    : [],
                 viewMode,
                 viewGroups:
                     !grouped && viewMode !== "flat"
@@ -157,6 +167,7 @@
         label: string;
         tasks: Task[];
         grouped: boolean;
+        recent: Task[];
         groups: ReturnType<typeof groupTasksByMonth>;
         viewMode: ColumnViewMode;
         viewGroups: TaskColumnGroup[];
@@ -248,10 +259,15 @@
         expandedMonths[monthStateKey(status, month)] = !expanded;
     }
 
+    // The recent-done area starts expanded and can be collapsed from its
+    // header; a new completion auto-expands it. Dropping never expands a month.
+    let recentCollapsed = $state(false);
+
     // Light feedback after archiving by drag: counts flash for ~0.9s and a
     // status line offers an 8-second undo. The notice is view state only.
     const FLASH_MS = 900;
     const UNDO_MS = 8000;
+    const JUST_DONE_MS = 3000;
 
     interface LastMove {
         taskId: string;
@@ -263,12 +279,141 @@
         progress: number;
         month: string;
         expanded: Record<string, boolean>;
+        recentCollapsed: boolean;
     }
 
     let lastMove = $state<LastMove | null>(null);
     let flashKeys = $state<string[]>([]);
     let flashTimer: ReturnType<typeof setTimeout> | null = null;
     let undoTimer: ReturnType<typeof setTimeout> | null = null;
+
+    // Cards that just entered the done column stay highlighted (with the
+    // "just completed" tag) for 3 seconds. Multiple cards can overlap.
+    let justDoneIds = $state<string[]>([]);
+    const justDoneTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    let boardEl = $state<HTMLElement | null>(null);
+
+    function markJustDone(ids: string[]): void {
+        if (ids.length === 0) {
+            return;
+        }
+        const next = new Set(justDoneIds);
+        for (const id of ids) {
+            next.add(id);
+            const existing = justDoneTimers.get(id);
+            if (existing !== undefined) {
+                clearTimeout(existing);
+            }
+            justDoneTimers.set(
+                id,
+                setTimeout(() => {
+                    justDoneTimers.delete(id);
+                    justDoneIds = justDoneIds.filter((item) => item !== id);
+                }, JUST_DONE_MS)
+            );
+        }
+        justDoneIds = [...next];
+    }
+
+    function clearJustDone(ids: string[]): void {
+        if (ids.length === 0) {
+            return;
+        }
+        for (const id of ids) {
+            const timer = justDoneTimers.get(id);
+            if (timer !== undefined) {
+                clearTimeout(timer);
+                justDoneTimers.delete(id);
+            }
+        }
+        const remove = new Set(ids);
+        justDoneIds = justDoneIds.filter((item) => !remove.has(item));
+    }
+
+    function scrollCardIntoView(taskId: string): void {
+        const root = boardEl;
+        if (root === null) {
+            return;
+        }
+        for (const card of root.querySelectorAll<HTMLElement>(".task-card")) {
+            if (card.dataset.testid === `task-${taskId}`) {
+                if (typeof card.scrollIntoView === "function") {
+                    card.scrollIntoView({ block: "nearest" });
+                }
+                return;
+            }
+        }
+    }
+
+    interface TaskSnapshot {
+        id: string;
+        status: TaskStatus;
+        title: string;
+    }
+
+    // The previous task list lets the board react to completions from every
+    // entry point (drag, detail status, progress 100%, strip checkbox, mobile)
+    // without threading a "just completed" signal through the parent.
+    let previousTaskSnapshot: TaskSnapshot[] | null = null;
+
+    $effect(() => {
+        const currentTasks = tasks;
+        const snapshot: TaskSnapshot[] = currentTasks.map((task) => ({
+            id: task.id,
+            status: task.status,
+            title: task.title
+        }));
+        const previous = previousTaskSnapshot;
+        previousTaskSnapshot = snapshot;
+        if (previous === null) {
+            return;
+        }
+
+        // A highlight only lasts while the task is still done in the column.
+        const currentById = new Map(currentTasks.map((task) => [task.id, task]));
+        const stale = justDoneIds.filter((id) => currentById.get(id)?.status !== "done");
+        clearJustDone(stale);
+
+        const previousById = new Map(previous.map((item) => [item.id, item]));
+        const currentIds = new Set(currentTasks.map((task) => task.id));
+        const vanishedNonDone = previous.filter(
+            (item) => item.status !== "done" && !currentIds.has(item.id)
+        );
+        const newlyDone: string[] = [];
+        for (const task of currentTasks) {
+            if (task.status !== "done") {
+                continue;
+            }
+            const before = previousById.get(task.id);
+            if (before !== undefined) {
+                if (before.status !== "done") {
+                    newlyDone.push(task.id);
+                }
+                continue;
+            }
+            // A future-dated completion moves the block and may rebuild it
+            // under a new id; match the new done task to the vanished one.
+            const matches = vanishedNonDone.filter((item) => item.title === task.title);
+            if (matches.length === 1) {
+                newlyDone.push(task.id);
+            }
+        }
+        if (newlyDone.length === 0) {
+            return;
+        }
+
+        markJustDone(newlyDone);
+        recentCollapsed = false;
+        flashCounts(["done", "done:recent"]);
+        const scrollId = newlyDone[0];
+        void tick().then(() => {
+            scrollCardIntoView(scrollId);
+        });
+    });
+
+    function toggleRecentDone(): void {
+        recentCollapsed = !recentCollapsed;
+    }
 
     function flashCounts(keys: string[]): void {
         flashKeys = keys;
@@ -310,8 +455,22 @@
             return;
         }
         expandedMonths = move.expanded;
+        if (move.to === "done") {
+            recentCollapsed = move.recentCollapsed;
+        }
         const taskId = undoTaskId(move);
         clearMoveNotice();
+        const clearIds = justDoneIds.filter((id) => {
+            if (id === move.taskId || id === taskId) {
+                return true;
+            }
+            if (move.to !== "done") {
+                return false;
+            }
+            const task = tasks.find((item) => item.id === id);
+            return task !== undefined && task.title === move.title;
+        });
+        clearJustDone(clearIds);
         if (taskId !== null) {
             onUndoStatusChange?.(taskId, move.from, move.start, move.end, move.progress);
         }
@@ -324,6 +483,10 @@
         if (undoTimer !== null) {
             clearTimeout(undoTimer);
         }
+        for (const timer of justDoneTimers.values()) {
+            clearTimeout(timer);
+        }
+        justDoneTimers.clear();
     });
 
     function handleScopeChange(event: Event): void {
@@ -469,6 +632,7 @@
         // Archiving (done/cancelled) keeps month groups exactly as they are:
         // the date rule lives in setTaskStatus, the view only updates counts.
         const previousExpanded = { ...expandedMonths };
+        const previousRecentCollapsed = recentCollapsed;
         onStatusChange(taskId, status);
 
         if (GROUPED_STATUSES.has(status)) {
@@ -488,9 +652,12 @@
                 end: draggedTask.end,
                 progress: draggedTask.progress,
                 month,
-                expanded: previousExpanded
+                expanded: previousExpanded,
+                recentCollapsed: previousRecentCollapsed
             };
-            flashCounts([status, `${status}:${month}`]);
+            flashCounts(
+                status === "done" ? [status, `${status}:recent`] : [status, `${status}:${month}`]
+            );
             if (undoTimer !== null) {
                 clearTimeout(undoTimer);
             }
@@ -508,7 +675,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_element_interactions -->
-<div class="kanban-board">
+<div class="kanban-board" bind:this={boardEl}>
     <header class="kanban-topbar">
         <div class="kanban-topbar-left">
             <h1 class="kanban-title">{t("topBarTitle")}</h1>
@@ -747,6 +914,72 @@
                 </header>
                 {#if column.grouped}
                     <div class="kanban-column-body kanban-column-body-monthly">
+                        {#if column.status === "done" && column.recent.length > 0}
+                            {@const recentExpanded = !recentCollapsed}
+                            <section
+                                class="task-month-group recent-done-group"
+                                class:is-expanded={recentExpanded}
+                                data-testid="recent-done-group"
+                            >
+                                <button
+                                    class="task-month-header recent-done-header"
+                                    type="button"
+                                    data-testid="recent-done-header"
+                                    aria-expanded={recentExpanded}
+                                    aria-controls="recent-done-cards"
+                                    onclick={toggleRecentDone}
+                                >
+                                    <svg
+                                        class="task-month-chevron"
+                                        width="14"
+                                        height="14"
+                                        viewBox="0 0 16 16"
+                                        aria-hidden="true"
+                                    >
+                                        <path
+                                            d="M6 4l4 4-4 4"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            stroke-width="1.6"
+                                            stroke-linecap="round"
+                                            stroke-linejoin="round"
+                                        />
+                                    </svg>
+                                    <span class="task-month-name"
+                                        >{t("recentDoneHeading")}</span
+                                    >
+                                    <span class="task-month-chip"
+                                        >{t("recentDoneRange")}</span
+                                    >
+                                    <span
+                                        class="task-month-count"
+                                        data-testid="recent-done-count"
+                                        class:is-flashing={flashKeys.includes("done:recent")}
+                                        >{column.recent.length}</span
+                                    >
+                                </button>
+                                <div
+                                    class="task-month-cards"
+                                    id="recent-done-cards"
+                                    data-testid="recent-done-cards"
+                                    aria-hidden={!recentExpanded}
+                                >
+                                    <div class="task-month-cards-inner">
+                                        {#each column.recent as task (task.id)}
+                                            <TaskCard
+                                                {task}
+                                                recentDone
+                                                completionLabel={completionLabel(
+                                                    task,
+                                                    filter.today
+                                                )}
+                                                justDone={justDoneIds.includes(task.id)}
+                                            />
+                                        {/each}
+                                    </div>
+                                </div>
+                            </section>
+                        {/if}
                         {#each column.groups as group (group.month)}
                             {@const expanded = isMonthExpanded(
                                 column.status,
@@ -806,13 +1039,20 @@
                                 >
                                     <div class="task-month-cards-inner">
                                         {#each group.tasks as task (task.id)}
-                                            <TaskCard {task} />
+                                            <TaskCard
+                                                {task}
+                                                completionLabel={column.status === "done"
+                                                    ? completionLabel(task, filter.today)
+                                                    : ""}
+                                                justDone={column.status === "done" &&
+                                                    justDoneIds.includes(task.id)}
+                                            />
                                         {/each}
                                     </div>
                                 </div>
                             </section>
                         {/each}
-                        {#if column.groups.length === 0}
+                        {#if column.groups.length === 0 && column.recent.length === 0}
                             <div class="kanban-column-empty">{t("noTasks")}</div>
                         {/if}
                     </div>
@@ -920,7 +1160,10 @@
                 {tf("moveNotice", {
                     title: lastMove.title,
                     column: t(lastMove.to === "done" ? "columnDone" : "columnCancelled"),
-                    month: formatMonthLabel(lastMove.month)
+                    month:
+                        lastMove.to === "done"
+                            ? t("recentDoneHeading")
+                            : formatMonthLabel(lastMove.month)
                 })}
             </span>
             <button

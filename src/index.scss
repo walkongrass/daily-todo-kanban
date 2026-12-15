@@ -544,6 +544,48 @@
     font-weight: 500;
 }
 
+/* Recent-done cards: completion info, just-completed tag and 3s highlight */
+.task-card-completion {
+    color: var(--daily-todo-accent, #409eba);
+    font-size: 11px;
+    font-weight: 500;
+}
+
+.task-card-just-done {
+    flex: 0 0 auto;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--daily-todo-accent) 16%, transparent);
+    color: var(--daily-todo-accent);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 16px;
+    white-space: nowrap;
+}
+
+.task-card.is-just-done {
+    outline: 2px solid var(--daily-todo-accent, #409eba);
+    outline-offset: -1px;
+    background: color-mix(
+        in srgb,
+        var(--daily-todo-accent) 10%,
+        var(--b3-theme-background, #fff)
+    );
+}
+
+.recent-done-group .task-month-header {
+    border-color: color-mix(
+        in srgb,
+        var(--daily-todo-accent) 45%,
+        var(--b3-border-color, #d7dae0)
+    );
+    background: color-mix(
+        in srgb,
+        var(--daily-todo-accent) 6%,
+        var(--b3-theme-background, #fff)
+    );
+}
+
 .task-card-meta {
     display: flex;
     justify-content: space-between;

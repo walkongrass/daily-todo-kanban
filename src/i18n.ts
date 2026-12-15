@@ -98,3 +98,16 @@ export function formatMonthDayLabel(date: string): string {
         return date;
     }
 }
+
+/** Formats a date with its year (`2025年12月31日` / `December 31, 2025`). */
+export function formatYearMonthDayLabel(date: string): string {
+    try {
+        return new Intl.DateTimeFormat(currentLocale(), {
+            year: "numeric",
+            month: "long",
+            day: "numeric"
+        }).format(parseDateStr(date));
+    } catch {
+        return date;
+    }
+}

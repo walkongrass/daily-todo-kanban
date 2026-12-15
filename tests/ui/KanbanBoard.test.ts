@@ -79,7 +79,15 @@ setMessages({
     columnViewStart: "按开始日期",
     columnViewDue: "按到期日期",
     columnViewNoDue: "无到期日",
-    columnViewAria: "显示方式"
+    columnViewAria: "显示方式",
+    recentDoneHeading: "最近完成",
+    recentDoneRange: "近 7 天",
+    recentDoneToday: "今天 {time} 完成",
+    recentDoneYesterday: "昨天 {time} 完成",
+    recentDoneDate: "{date} 完成",
+    recentDoneTodayNoTime: "今天完成",
+    recentDoneYesterdayNoTime: "昨天完成",
+    recentDoneJustNow: "刚完成"
 }, "zh-CN");
 
 interface BoardProps {
@@ -746,8 +754,8 @@ describe("KanbanBoard", () => {
     it("groups done tasks by start month, newest month first", () => {
         const { getByTestId } = render(KanbanBoard, {
             props: baseProps([
-                task("dec", "done", "十二月完成", { start: "2026-12-02", end: "2026-12-05" }),
-                task("nov", "done", "十一月完成", { start: "2026-11-15", end: "2026-12-01" })
+                task("dec", "done", "十二月完成", { start: "2026-12-02" }),
+                task("nov", "done", "十一月完成", { start: "2026-11-15" })
             ])
         });
         const groups = Array.from(
@@ -853,32 +861,33 @@ describe("KanbanBoard", () => {
         expect(getByTestId("column-done").textContent).toContain("1");
     });
 
-    it("keeps the target month collapsed when a task is dropped into a grouped column", async () => {
+    it("keeps the target month collapsed when a task is dropped into the cancelled column", async () => {
         const onStatusChange = vi.fn();
-        const existing = task("existing", "done", "已有完成", { start: "2026-12-02" });
+        const existing = task("existing", "cancelled", "已有取消", { start: "2026-12-02" });
         const moving = task("moving", "todo", "移动任务", { start: "2026-11-20" });
         const { getByTestId, queryByTestId, rerender } = render(KanbanBoard, {
             props: { ...baseProps([existing, moving]), onStatusChange }
         });
-        expect(queryByTestId("month-header-done-2026-11")).toBeNull();
+        await fireEvent.click(getByTestId("cancelled-bin"));
+        expect(queryByTestId("month-header-cancelled-2026-11")).toBeNull();
 
         await fireEvent.dragStart(getByTestId("task-moving"));
-        await fireEvent.drop(getByTestId("column-done"));
-        expect(onStatusChange).toHaveBeenCalledWith("moving", "done");
+        await fireEvent.drop(getByTestId("column-cancelled"));
+        expect(onStatusChange).toHaveBeenCalledWith("moving", "cancelled");
 
         await rerender({
-            ...baseProps([existing, { ...moving, status: "done", marker: "x" }]),
+            ...baseProps([existing, { ...moving, status: "cancelled", marker: " " }]),
             onStatusChange
         });
         expect(
-            getByTestId("month-header-done-2026-11").getAttribute("aria-expanded")
+            getByTestId("month-header-cancelled-2026-11").getAttribute("aria-expanded")
         ).toBe("false");
         expect(
-            getByTestId("month-cards-done-2026-11").getAttribute("aria-hidden")
+            getByTestId("month-cards-cancelled-2026-11").getAttribute("aria-hidden")
         ).toBe("true");
     });
 
-    it("shows a move notice with undo after dropping into a grouped column", async () => {
+    it("shows a move notice with undo after dropping a task into the done column", async () => {
         const onStatusChange = vi.fn();
         const onUndoStatusChange = vi.fn();
         const moving = task("moving", "todo", "移动任务", { start: "2026-11-20" });
@@ -896,23 +905,38 @@ describe("KanbanBoard", () => {
         const notice = getByTestId("move-notice");
         expect(notice.textContent).toContain("移动任务");
         expect(notice.textContent).toContain("已完成");
-        expect(notice.textContent).toContain("2026年11月");
+        expect(notice.textContent).toContain("最近完成");
 
         await rerender({
-            ...baseProps([{ ...moving, status: "done", marker: "x" }]),
+            ...baseProps([
+                {
+                    ...moving,
+                    status: "done",
+                    marker: "x",
+                    end: "2026-12-07",
+                    doneAt: "2026-12-07 10:05"
+                }
+            ]),
             onStatusChange,
             onUndoStatusChange
         });
+        await tick();
         expect(
             getByTestId("column-done")
                 .querySelector(".kanban-column-count")
                 ?.classList.contains("is-flashing")
         ).toBe(true);
         expect(
-            getByTestId("month-done-2026-11")
-                .querySelector(".task-month-count")
-                ?.classList.contains("is-flashing")
+            getByTestId("recent-done-count").classList.contains("is-flashing")
         ).toBe(true);
+        expect(
+            getByTestId("recent-done-header").getAttribute("aria-expanded")
+        ).toBe("true");
+        expect(
+            getByTestId("recent-done-group").querySelector('[data-testid="task-moving"]')
+        ).not.toBeNull();
+        expect(queryByTestId("month-done-2026-11")).toBeNull();
+        expect(getByTestId("just-done-tag")).toBeTruthy();
 
         await fireEvent.click(getByTestId("undo-move"));
         expect(onUndoStatusChange).toHaveBeenCalledWith(
@@ -923,6 +947,7 @@ describe("KanbanBoard", () => {
             0
         );
         expect(queryByTestId("move-notice")).toBeNull();
+        expect(queryByTestId("just-done-tag")).toBeNull();
     });
 
     it("passes the previous progress to undo so 100% can be rolled back", async () => {
@@ -1015,6 +1040,491 @@ describe("KanbanBoard", () => {
         expect(
             (loading.getByTestId("export-button") as HTMLButtonElement).disabled
         ).toBe(true);
+    });
+});
+
+describe("KanbanBoard recent done", () => {
+    // baseProps.filter.today is 2026-12-07, so the recent window is 12-01..12-07.
+    function recentFixture(): Task[] {
+        return [
+            task("r1", "done", "今天最新", {
+                start: "2026-11-20",
+                end: "2026-12-07",
+                doneAt: "2026-12-07 11:05"
+            }),
+            task("r2", "done", "昨天完成", {
+                start: "2026-11-28",
+                end: "2026-12-06",
+                doneAt: "2026-12-06 18:20"
+            }),
+            task("legacy", "done", "旧数据今天", {
+                start: "2026-11-15",
+                end: "2026-12-07"
+            }),
+            task("boundary", "done", "六天前", {
+                start: "2026-12-01",
+                end: "2026-12-01",
+                doneAt: "2026-12-01 00:00"
+            }),
+            task("old", "done", "七天前", {
+                start: "2026-12-01",
+                doneAt: "2026-11-30 23:59"
+            }),
+            task("nodate", "done", "无日期", { start: "2026-11-10" }),
+            task("future", "done", "未来结束", {
+                start: "2026-12-02",
+                end: "2026-12-20"
+            })
+        ];
+    }
+
+    function stubScrollIntoView(): {
+        calls: Array<{ testId: string; options: unknown }>;
+        restore: () => void;
+    } {
+        const original = HTMLElement.prototype.scrollIntoView;
+        const calls: Array<{ testId: string; options: unknown }> = [];
+        HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, options?: unknown) {
+            calls.push({ testId: this.dataset.testid ?? "", options });
+        } as typeof HTMLElement.prototype.scrollIntoView;
+        return {
+            calls,
+            restore: () => {
+                HTMLElement.prototype.scrollIntoView = original;
+            }
+        };
+    }
+
+    it("shows recent completions at the top of the done column, excluded from month groups", () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps(recentFixture())
+        });
+        const column = getByTestId("column-done");
+        const sections = Array.from(
+            column.querySelectorAll(".kanban-column-body-monthly > .task-month-group")
+        ).map((section) => section.getAttribute("data-testid"));
+        expect(sections).toEqual([
+            "recent-done-group",
+            "month-done-2026-12",
+            "month-done-2026-11"
+        ]);
+
+        const header = getByTestId("recent-done-header");
+        expect(header.getAttribute("aria-expanded")).toBe("true");
+        expect(header.textContent).toContain("最近完成");
+        expect(header.textContent).toContain("近 7 天");
+        expect(getByTestId("recent-done-count").textContent).toBe("4");
+        expect(getByTestId("recent-done-cards").getAttribute("aria-hidden")).toBe("false");
+
+        const recentCards = Array.from(
+            getByTestId("recent-done-cards").querySelectorAll(".task-card")
+        );
+        expect(recentCards.map((card) => card.getAttribute("data-testid"))).toEqual([
+            "task-r1",
+            "task-legacy",
+            "task-r2",
+            "task-boundary"
+        ]);
+        for (const card of recentCards) {
+            expect(card.getAttribute("data-recent-done")).toBe("1");
+        }
+        expect(getByTestId("recent-done-label-r1").textContent).toBe("今天 11:05 完成");
+        expect(getByTestId("recent-done-label-legacy").textContent).toBe("今天完成");
+        expect(getByTestId("recent-done-label-r2").textContent).toBe("昨天 18:20 完成");
+        expect(getByTestId("recent-done-label-boundary").textContent).toBe("12月1日 完成");
+
+        // Rest tasks stay in their start-month groups, with mutually exclusive counts.
+        const monthDec = getByTestId("month-done-2026-12");
+        const monthNov = getByTestId("month-done-2026-11");
+        expect(monthDec.querySelectorAll(".task-card").length).toBe(2);
+        expect(monthNov.querySelectorAll(".task-card").length).toBe(1);
+        expect(monthDec.textContent).toContain("七天前");
+        expect(monthDec.textContent).toContain("未来结束");
+        expect(monthNov.textContent).toContain("无日期");
+        for (const hidden of ["r1", "r2", "legacy", "boundary"]) {
+            expect(monthDec.querySelector(`[data-testid="task-${hidden}"]`)).toBeNull();
+            expect(monthNov.querySelector(`[data-testid="task-${hidden}"]`)).toBeNull();
+        }
+        expect(monthDec.querySelector('[data-testid="task-old"]')?.getAttribute("data-recent-done")).toBeNull();
+        expect(getByTestId("recent-done-label-old").textContent).toBe("11月30日 完成");
+        // Column header count is the filtered done total (recent + months).
+        expect(column.querySelector(".kanban-column-count")?.textContent).toBe("7");
+    });
+
+    it("hides the recent-done area when no completion is recent", () => {
+        const { getByTestId, queryByTestId } = render(KanbanBoard, {
+            props: baseProps([
+                task("old", "done", "较早完成", {
+                    start: "2026-12-01",
+                    doneAt: "2026-11-30 10:00"
+                })
+            ])
+        });
+        expect(queryByTestId("recent-done-group")).toBeNull();
+        expect(getByTestId("month-done-2026-12")).toBeTruthy();
+        expect(getByTestId("column-done").querySelector(".kanban-column-count")?.textContent).toBe("1");
+    });
+
+    it("shows the empty state in the done column when there are no done tasks", () => {
+        const { getByTestId, queryByTestId } = render(KanbanBoard, {
+            props: baseProps([task("t1", "todo", "待办")])
+        });
+        expect(queryByTestId("recent-done-group")).toBeNull();
+        expect(getByTestId("column-done").textContent).toContain("暂无任务");
+    });
+
+    it("collapses and expands the recent-done area from its header", async () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([task("r1", "done", "最近完成", { doneAt: "2026-12-07 11:05" })])
+        });
+        const header = getByTestId("recent-done-header");
+        const cards = getByTestId("recent-done-cards");
+        await fireEvent.click(header);
+        expect(header.getAttribute("aria-expanded")).toBe("false");
+        expect(cards.getAttribute("aria-hidden")).toBe("true");
+        expect(getByTestId("recent-done-count").textContent).toBe("1");
+        await fireEvent.click(header);
+        expect(header.getAttribute("aria-expanded")).toBe("true");
+        expect(cards.getAttribute("aria-hidden")).toBe("false");
+    });
+
+    it("does not highlight or scroll recent completions on initial render", () => {
+        const scroll = stubScrollIntoView();
+        try {
+            const { queryByTestId, getByTestId } = render(KanbanBoard, {
+                props: baseProps(recentFixture())
+            });
+            expect(queryByTestId("just-done-tag")).toBeNull();
+            expect(getByTestId("task-r1").classList.contains("is-just-done")).toBe(false);
+            expect(scroll.calls).toEqual([]);
+        } finally {
+            scroll.restore();
+        }
+    });
+
+    it("auto-expands, highlights for 3 seconds and scrolls a newly completed card into view", async () => {
+        const scroll = stubScrollIntoView();
+        try {
+            const onStatusChange = vi.fn();
+            const existing = task("r0", "done", "更早完成", {
+                doneAt: "2026-12-07 09:00"
+            });
+            const completing = task("t1", "todo", "刚做完", {
+                start: "2026-12-07",
+                end: "2026-12-07"
+            });
+            const { getByTestId, queryByTestId, rerender } = render(KanbanBoard, {
+                props: { ...baseProps([existing, completing]), onStatusChange }
+            });
+            await fireEvent.click(getByTestId("recent-done-header"));
+            expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
+                "false"
+            );
+
+            await rerender({
+                ...baseProps([
+                    existing,
+                    {
+                        ...completing,
+                        status: "done",
+                        marker: "x",
+                        progress: 100,
+                        doneAt: "2026-12-07 11:05"
+                    }
+                ]),
+                onStatusChange
+            });
+            await tick();
+
+            expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
+                "true"
+            );
+            const cards = Array.from(
+                getByTestId("recent-done-cards").querySelectorAll(".task-card")
+            );
+            expect(cards.map((card) => card.getAttribute("data-testid"))).toEqual([
+                "task-t1",
+                "task-r0"
+            ]);
+            const card = getByTestId("task-t1");
+            expect(card.getAttribute("data-recent-done")).toBe("1");
+            expect(card.classList.contains("is-just-done")).toBe(true);
+            expect(getByTestId("just-done-tag").textContent).toBe("刚完成");
+            expect(getByTestId("recent-done-label-t1").textContent).toBe("今天 11:05 完成");
+            expect(scroll.calls).toEqual([
+                { testId: "task-t1", options: { block: "nearest" } }
+            ]);
+            expect(
+                getByTestId("column-done")
+                    .querySelector(".kanban-column-count")
+                    ?.classList.contains("is-flashing")
+            ).toBe(true);
+            expect(
+                getByTestId("recent-done-count").classList.contains("is-flashing")
+            ).toBe(true);
+
+            vi.advanceTimersByTime(2999);
+            await tick();
+            expect(card.classList.contains("is-just-done")).toBe(true);
+            expect(queryByTestId("just-done-tag")).not.toBeNull();
+
+            vi.advanceTimersByTime(1);
+            await tick();
+            expect(getByTestId("task-t1").classList.contains("is-just-done")).toBe(false);
+            expect(queryByTestId("just-done-tag")).toBeNull();
+            // The card stays at the top of the recent area after the highlight ends.
+            expect(
+                getByTestId("recent-done-cards").querySelector(".task-card")?.getAttribute(
+                    "data-testid"
+                )
+            ).toBe("task-t1");
+            expect(
+                getByTestId("recent-done-count").classList.contains("is-flashing")
+            ).toBe(false);
+        } finally {
+            scroll.restore();
+        }
+    });
+
+    it("keeps separate 3-second highlights for multiple newly completed cards", async () => {
+        const scroll = stubScrollIntoView();
+        try {
+            const first = task("t1", "todo", "任务一", { start: "2026-12-07" });
+            const second = task("t2", "todo", "任务二", { start: "2026-12-07" });
+            const { getByTestId, rerender } = render(KanbanBoard, {
+                props: baseProps([first, second])
+            });
+            await rerender({
+                ...baseProps([
+                    { ...first, status: "done", marker: "x", doneAt: "2026-12-07 10:00" },
+                    second
+                ])
+            });
+            await tick();
+            expect(getByTestId("task-t1").classList.contains("is-just-done")).toBe(true);
+
+            vi.advanceTimersByTime(1000);
+            await tick();
+            await rerender({
+                ...baseProps([
+                    { ...first, status: "done", marker: "x", doneAt: "2026-12-07 10:00" },
+                    { ...second, status: "done", marker: "x", doneAt: "2026-12-07 10:01" }
+                ])
+            });
+            await tick();
+            expect(getByTestId("task-t1").classList.contains("is-just-done")).toBe(true);
+            expect(getByTestId("task-t2").classList.contains("is-just-done")).toBe(true);
+            expect(document.querySelectorAll('[data-testid="just-done-tag"]').length).toBe(2);
+
+            vi.advanceTimersByTime(2000);
+            await tick();
+            expect(getByTestId("task-t1").classList.contains("is-just-done")).toBe(false);
+            expect(getByTestId("task-t2").classList.contains("is-just-done")).toBe(true);
+            expect(document.querySelectorAll('[data-testid="just-done-tag"]').length).toBe(1);
+
+            vi.advanceTimersByTime(1000);
+            await tick();
+            expect(getByTestId("task-t2").classList.contains("is-just-done")).toBe(false);
+        } finally {
+            scroll.restore();
+        }
+    });
+
+    it("highlights a future-dated completion whose block was rebuilt under a new id", async () => {
+        const scroll = stubScrollIntoView();
+        try {
+            const future = task("oldId", "todo", "未来任务", { start: "2026-12-10" });
+            const { getByTestId, queryByTestId, rerender } = render(KanbanBoard, {
+                props: baseProps([future])
+            });
+            await rerender({
+                ...baseProps([
+                    {
+                        ...future,
+                        id: "newId",
+                        start: "2026-12-07",
+                        end: "2026-12-07",
+                        status: "done",
+                        marker: "x",
+                        progress: 100,
+                        doneAt: "2026-12-07 11:05"
+                    }
+                ])
+            });
+            await tick();
+            expect(queryByTestId("task-oldId")).toBeNull();
+            const card = getByTestId("task-newId");
+            expect(card.getAttribute("data-recent-done")).toBe("1");
+            expect(card.classList.contains("is-just-done")).toBe(true);
+            expect(getByTestId("just-done-tag")).toBeTruthy();
+            expect(scroll.calls).toEqual([
+                { testId: "task-newId", options: { block: "nearest" } }
+            ]);
+        } finally {
+            scroll.restore();
+        }
+    });
+
+    it("partitions the filtered done tasks and keeps counts consistent", () => {
+        const { getByTestId, queryByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([
+                    task("r1", "done", "写周报-最近", {
+                        start: "2026-12-01",
+                        doneAt: "2026-12-07 11:00"
+                    }),
+                    task("r2", "done", "别的最近", {
+                        start: "2026-12-01",
+                        doneAt: "2026-12-07 10:00"
+                    }),
+                    task("old", "done", "旧周报", {
+                        start: "2026-11-10",
+                        doneAt: "2026-11-10 10:00"
+                    })
+                ]),
+                filter: { scope: "all", priority: "all", search: "周报", today: "2026-12-07" }
+            }
+        });
+        expect(getByTestId("recent-done-count").textContent).toBe("1");
+        expect(queryByTestId("task-r2")).toBeNull();
+        expect(getByTestId("recent-done-cards").querySelector('[data-testid="task-r1"]')).not.toBeNull();
+        expect(getByTestId("month-done-2026-11").querySelector('[data-testid="task-old"]')).not.toBeNull();
+        expect(getByTestId("column-done").querySelector(".kanban-column-count")?.textContent).toBe("2");
+    });
+
+    it("restores the collapsed recent-done state and clears the highlight on undo", async () => {
+        const scroll = stubScrollIntoView();
+        try {
+            const onStatusChange = vi.fn();
+            const onUndoStatusChange = vi.fn();
+            const existing = task("r0", "done", "更早完成", {
+                doneAt: "2026-12-07 09:00"
+            });
+            const moving = task("moving", "todo", "移动任务", { start: "2026-11-20" });
+            const { getByTestId, queryByTestId, rerender } = render(KanbanBoard, {
+                props: {
+                    ...baseProps([existing, moving]),
+                    onStatusChange,
+                    onUndoStatusChange
+                }
+            });
+            await fireEvent.click(getByTestId("recent-done-header"));
+            expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
+                "false"
+            );
+
+            await fireEvent.dragStart(getByTestId("task-moving"));
+            await fireEvent.drop(getByTestId("column-done"));
+            await rerender({
+                ...baseProps([
+                    existing,
+                    {
+                        ...moving,
+                        status: "done",
+                        marker: "x",
+                        end: "2026-12-07",
+                        doneAt: "2026-12-07 11:05"
+                    }
+                ]),
+                onStatusChange,
+                onUndoStatusChange
+            });
+            await tick();
+            expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
+                "true"
+            );
+            expect(getByTestId("just-done-tag")).toBeTruthy();
+
+            await fireEvent.click(getByTestId("undo-move"));
+            expect(onUndoStatusChange).toHaveBeenCalledWith(
+                "moving",
+                "todo",
+                "2026-11-20",
+                "",
+                0
+            );
+            expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
+                "false"
+            );
+            expect(queryByTestId("just-done-tag")).toBeNull();
+            expect(getByTestId("task-moving").classList.contains("is-just-done")).toBe(false);
+        } finally {
+            scroll.restore();
+        }
+    });
+
+    it("keeps undo available after the 3-second highlight has expired", async () => {
+        const scroll = stubScrollIntoView();
+        try {
+            const onStatusChange = vi.fn();
+            const onUndoStatusChange = vi.fn();
+            const moving = task("moving", "todo", "移动任务", { start: "2026-11-20" });
+            const { getByTestId, queryByTestId, rerender } = render(KanbanBoard, {
+                props: {
+                    ...baseProps([moving]),
+                    onStatusChange,
+                    onUndoStatusChange
+                }
+            });
+            await fireEvent.dragStart(getByTestId("task-moving"));
+            await fireEvent.drop(getByTestId("column-done"));
+            await rerender({
+                ...baseProps([
+                    {
+                        ...moving,
+                        status: "done",
+                        marker: "x",
+                        end: "2026-12-07",
+                        doneAt: "2026-12-07 10:05"
+                    }
+                ]),
+                onStatusChange,
+                onUndoStatusChange
+            });
+            await tick();
+            expect(getByTestId("just-done-tag")).toBeTruthy();
+
+            vi.advanceTimersByTime(3000);
+            await tick();
+            expect(queryByTestId("just-done-tag")).toBeNull();
+            expect(getByTestId("move-notice")).toBeTruthy();
+
+            await fireEvent.click(getByTestId("undo-move"));
+            expect(onUndoStatusChange).toHaveBeenCalledWith(
+                "moving",
+                "todo",
+                "2026-11-20",
+                "",
+                0
+            );
+            expect(queryByTestId("move-notice")).toBeNull();
+        } finally {
+            scroll.restore();
+        }
+    });
+
+    it("leaves the cancelled column month-grouped with a month notice", async () => {
+        const onStatusChange = vi.fn();
+        const cancelled = task("c1", "cancelled", "已取消", {
+            start: "2026-12-07",
+            end: "2026-12-07",
+            doneAt: "2026-12-07 11:05"
+        });
+        const moving = task("moving", "todo", "移动任务", { start: "2026-11-20" });
+        const { getByTestId, queryByTestId } = render(KanbanBoard, {
+            props: { ...baseProps([cancelled, moving]), onStatusChange }
+        });
+        await fireEvent.click(getByTestId("cancelled-bin"));
+        expect(queryByTestId("recent-done-group")).toBeNull();
+        expect(getByTestId("task-c1").getAttribute("data-recent-done")).toBeNull();
+        expect(getByTestId("month-cancelled-2026-12").querySelector('[data-testid="task-c1"]')).not.toBeNull();
+
+        await fireEvent.dragStart(getByTestId("task-moving"));
+        await fireEvent.drop(getByTestId("column-cancelled"));
+        const notice = getByTestId("move-notice");
+        expect(notice.textContent).toContain("已取消");
+        expect(notice.textContent).toContain("2026年11月");
+        expect(notice.textContent).not.toContain("最近完成");
     });
 });
 

@@ -36,6 +36,8 @@ export interface Task {
     remindAck?: string;
     /** Meeting callout this task was converted from (`custom-todo-meeting`). */
     meetingId?: string;
+    /** Explicit completion stamp `YYYY-MM-DD HH:mm` (local); absent when unset. */
+    doneAt?: string;
 }
 
 export interface TaskFilter {
@@ -248,6 +250,20 @@ export function normalizeTask(input: {
         }
     }
 
+    // Completion stamp: only meaningful on a done task. A malformed or stale
+    // value (non-done task, e.g. unchecked directly in the note) is ignored
+    // and repaired away; a missing stamp is left untouched (legacy tasks fall
+    // back to `end` in the view, without migration).
+    const rawDoneAt = attrs["custom-todo-done-at"] ?? "";
+    let doneAt = "";
+    if (rawDoneAt !== "") {
+        if (status === "done" && isReminderStamp(rawDoneAt)) {
+            doneAt = rawDoneAt;
+        } else {
+            attrWrites["custom-todo-done-at"] = null;
+        }
+    }
+
     const meetingId = attrs["custom-todo-meeting"] ?? "";
     const task: Task = {
         id: block.id,
@@ -263,7 +279,8 @@ export function normalizeTask(input: {
         marker: parsed.marker,
         progress,
         description,
-        ...(meetingId !== "" ? { meetingId } : {})
+        ...(meetingId !== "" ? { meetingId } : {}),
+        ...(doneAt !== "" ? { doneAt } : {})
     };
     if (remind !== "") {
         task.remind = remind;

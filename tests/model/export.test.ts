@@ -475,3 +475,28 @@ it("exports rich log entries as a timestamp line plus indented markdown body", (
         ].join("\n")
     );
 });
+
+describe("completion stamp in export", () => {
+    it("does not export custom-todo-done-at", () => {
+        const markdown = buildExportMarkdown({
+            tasks: [
+                task({
+                    status: "done",
+                    progress: 100,
+                    marker: "x",
+                    end: "2026-12-07",
+                    doneAt: "2026-12-07 11:05"
+                })
+            ],
+            logsByTask: new Map(),
+            range: RANGE_ALL,
+            logOrder: "asc",
+            includeAuto: false,
+            priorityLabels: { "0": "", "1": "", "2": "" } as any,
+            now: new Date(2026, 11, 10, 21, 30)
+        });
+        expect(markdown).not.toContain("11:05");
+        expect(markdown).not.toContain("doneAt");
+        expect(markdown).not.toContain("done-at");
+    });
+});

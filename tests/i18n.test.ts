@@ -6,6 +6,7 @@ import {
     formatMonthLabel,
     formatMonthShortLabel,
     formatPriorityLabel,
+    formatYearMonthDayLabel,
     setMessages,
     t,
     tf
@@ -80,6 +81,27 @@ describe("locale files", () => {
         expect(zh.columnViewAria).toBe("显示方式");
         expect(en.columnViewAria).toBe("Display mode");
     });
+
+    it("defines the recent-done messages in every locale", () => {
+        const zh = loadLocale("zh_CN.json");
+        const en = loadLocale("en_US.json");
+        expect(zh.recentDoneHeading).toBe("最近完成");
+        expect(en.recentDoneHeading).toBe("Recently completed");
+        expect(zh.recentDoneRange).toBe("近 7 天");
+        expect(en.recentDoneRange).toBe("Last 7 days");
+        expect(zh.recentDoneToday).toBe("今天 {time} 完成");
+        expect(en.recentDoneToday).toBe("Completed today {time}");
+        expect(zh.recentDoneYesterday).toBe("昨天 {time} 完成");
+        expect(en.recentDoneYesterday).toBe("Completed yesterday {time}");
+        expect(zh.recentDoneDate).toBe("{date} 完成");
+        expect(en.recentDoneDate).toBe("Completed {date}");
+        expect(zh.recentDoneTodayNoTime).toBe("今天完成");
+        expect(en.recentDoneTodayNoTime).toBe("Completed today");
+        expect(zh.recentDoneYesterdayNoTime).toBe("昨天完成");
+        expect(en.recentDoneYesterdayNoTime).toBe("Completed yesterday");
+        expect(zh.recentDoneJustNow).toBe("刚完成");
+        expect(en.recentDoneJustNow).toBe("Just completed");
+    });
 });
 
 describe("i18n", () => {
@@ -150,6 +172,13 @@ describe("timeline date labels", () => {
         setMessages({}, "zh_CN");
         expect(formatMonthShortLabel("2026-12-07")).toBe("2026-12-07");
         expect(formatMonthDayLabel("not-a-date")).toBe("not-a-date");
+    });
+
+    it("formats a date with its year for cross-year labels", () => {
+        setMessages({}, "zh_CN");
+        expect(formatYearMonthDayLabel("2025-12-31")).toBe("2025年12月31日");
+        setMessages({}, "en_US");
+        expect(formatYearMonthDayLabel("2025-12-31")).toBe("December 31, 2025");
     });
 });
 
