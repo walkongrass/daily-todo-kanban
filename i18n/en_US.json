@@ -459,5 +459,11 @@
   "recentDoneDate": "Completed {date}",
   "recentDoneTodayNoTime": "Completed today",
   "recentDoneYesterdayNoTime": "Completed yesterday",
-  "recentDoneJustNow": "Just completed"
+  "recentDoneJustNow": "Just completed",
+  "updateAvailable": "Update v{version}",
+  "updateAvailableAria": "Version v{version} is available. Click to update.",
+  "updateUpdating": "Updating…",
+  "updateUpdated": "Updated",
+  "updateRetry": "Retry update",
+  "updateFailedAria": "Update failed: {message}. Click to retry."
 }

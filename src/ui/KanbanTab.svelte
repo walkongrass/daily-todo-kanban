@@ -47,6 +47,11 @@
     import type { CreateTaskInput } from "@/model/taskActions";
     import { reminderUnseen } from "@/model/reminders";
     import type { Priority, Task, TaskFilter, TaskStatus } from "@/model/tasks";
+    import {
+        initialUpdateState,
+        type PluginUpdateController,
+        type PluginUpdateState
+    } from "@/model/pluginUpdate";
     import { nowStore } from "@/stores/nowStore";
     import {
         applyTask,
@@ -84,13 +89,16 @@
         app,
         onOpenSettings,
         mobile = false,
-        onClose = () => undefined
+        onClose = () => undefined,
+        update
     }: {
         app: App;
         onOpenSettings: () => void;
         /** Mobile frontend: render the full-screen mobile board instead of the desktop tab. */
         mobile?: boolean;
         onClose?(): void;
+        /** Plugin update controller; omitted in tests, so the notice stays hidden. */
+        update?: PluginUpdateController;
     } = $props();
 
     let settings = $state(get(settingsStore));
@@ -105,6 +113,20 @@
     let submitting = $state(false);
     let exportOpen = $state(false);
     let exporting = $state(false);
+    let updateState = $state<PluginUpdateState>(initialUpdateState(""));
+
+    $effect(() => {
+        if (!update) {
+            return;
+        }
+        return update.subscribe((value) => {
+            updateState = value;
+        });
+    });
+
+    function handlePluginUpdate(): void {
+        void update?.update();
+    }
 
     let selectedTaskId = $state<string | null>(null);
     let logs = $state<LogEntry[]>([]);
@@ -166,6 +188,7 @@
     );
 
     onMount(() => {
+        void update?.check();
         const unsubscribeSettings = settingsStore.subscribe((value) => {
             const previousNotebook = settings.dailyNoteNotebook;
             settings = value;
@@ -1241,6 +1264,8 @@
         onSyncNow={handleCalendarSyncNow}
         onFixAccounts={onOpenSettings}
         onRefresh={handleRefresh}
+        updateState={update ? updateState : undefined}
+        onUpdatePlugin={handlePluginUpdate}
     />
 {:else}
     <KanbanBoard
@@ -1275,6 +1300,8 @@
         onOpenHistory={openHistory}
         onSyncNow={handleCalendarSyncNow}
         onFixAccounts={onOpenSettings}
+        updateState={update ? updateState : undefined}
+        onUpdatePlugin={handlePluginUpdate}
     />
 {/if}
 

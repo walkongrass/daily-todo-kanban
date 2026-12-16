@@ -1,10 +1,13 @@
-import { existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { viteStaticCopy } from "vite-plugin-static-copy";
 import zipPack from "vite-plugin-zip-pack";
 
+const pkg = JSON.parse(readFileSync(resolve(import.meta.dirname, "package.json"), "utf8")) as {
+    version: string;
+};
 const isDev = process.env.NODE_ENV === "development";
 const outDir = isDev ? "dev" : "dist";
 
@@ -24,7 +27,10 @@ export default defineConfig({
             ]
         })
     ],
-    define: { "process.env.NODE_ENV": JSON.stringify(process.env.NODE_ENV ?? "production") },
+    define: {
+        "process.env.NODE_ENV": JSON.stringify(process.env.NODE_ENV ?? "production"),
+        __APP_VERSION__: JSON.stringify(pkg.version)
+    },
     build: {
         outDir,
         emptyOutDir: true,

@@ -3,6 +3,7 @@ import { defineConfig } from "vitest/config";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 
 export default defineConfig({
+    define: { __APP_VERSION__: JSON.stringify("1.5.6-test") },
     plugins: [svelte()],
     resolve: {
         alias: {

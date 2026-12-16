@@ -5,6 +5,7 @@
     import type { StoredMeeting } from "@/model/calendar/meetings";
     import { meetingDayLabel } from "@/model/calendar/meetingDays";
     import { compareDates } from "@/model/dates";
+    import type { PluginUpdateState } from "@/model/pluginUpdate";
     import { completionLabel, partitionRecentDone } from "@/model/recentDone";
     import { settingsStore } from "@/model/settings";
     import {
@@ -28,6 +29,7 @@
     import MeetingColumn from "@/ui/MeetingColumn.svelte";
     import TaskCard from "@/ui/TaskCard.svelte";
     import TimelineView from "@/ui/TimelineView.svelte";
+    import UpdateNoticeButton from "@/ui/UpdateNoticeButton.svelte";
 
     let {
         tasks,
@@ -59,7 +61,9 @@
         onOpenMeeting = () => undefined,
         onOpenHistory = () => undefined,
         onSyncNow = () => undefined,
-        onFixAccounts = () => undefined
+        onFixAccounts = () => undefined,
+        updateState = undefined,
+        onUpdatePlugin = () => undefined
     }: {
         tasks: Task[];
         filter: TaskFilter;
@@ -99,6 +103,8 @@
         onOpenHistory?(): void;
         onSyncNow?(): void;
         onFixAccounts?(): void;
+        updateState?: PluginUpdateState;
+        onUpdatePlugin?(): void;
     } = $props();
 
     let view = $state<"board" | "timeline">("board");
@@ -701,6 +707,9 @@
             </nav>
         </div>
         <div class="kanban-filters">
+            {#if updateState}
+                <UpdateNoticeButton state={updateState} onUpdate={onUpdatePlugin} />
+            {/if}
             <button
                 class="kanban-button kanban-icon-button"
                 data-testid="open-settings"

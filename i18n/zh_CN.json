@@ -459,5 +459,11 @@
   "recentDoneDate": "{date} 完成",
   "recentDoneTodayNoTime": "今天完成",
   "recentDoneYesterdayNoTime": "昨天完成",
-  "recentDoneJustNow": "刚完成"
+  "recentDoneJustNow": "刚完成",
+  "updateAvailable": "有更新 v{version}",
+  "updateAvailableAria": "发现新版本 v{version}，点击更新",
+  "updateUpdating": "更新中…",
+  "updateUpdated": "已更新",
+  "updateRetry": "重试更新",
+  "updateFailedAria": "更新失败：{message}，点击重试"
 }

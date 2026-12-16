@@ -6,6 +6,7 @@ import {
     Setting,
     confirm,
     fetchSyncPost,
+    getFrontend,
     openMobileFileById,
     openTab,
     showMessage,
@@ -24,6 +25,7 @@ import {
 } from "@/api";
 import type { Notebook } from "@/api";
 import { formatPriorityLabel, setMessages, t, tf } from "@/i18n";
+import { PLUGIN_VERSION } from "@/version";
 import { isMobileFrontend } from "@/platform";
 import { CalDavError, listCalendars } from "@/model/calendar/caldav";
 import {
@@ -38,6 +40,7 @@ import type { NotebookInfo } from "@/model/dailyNote";
 import { todayStr } from "@/model/dates";
 import type { ExportOptions, ExportProgress } from "@/model/export";
 import { getMonthNoteInfo, monthOfDate, updateMonthNote } from "@/model/monthNote";
+import { createPluginUpdateController, type PluginUpdateController } from "@/model/pluginUpdate";
 import { parseTaskTitle } from "@/model/tasks";
 import type { Priority, Task } from "@/model/tasks";
 import {
@@ -161,6 +164,7 @@ export default class DailyTodoPlugin extends Plugin {
     private reminderTimer: ReturnType<typeof setInterval> | null = null;
     private calendarRuntimeStop: (() => void) | null = null;
     /** Full-screen mobile board; one instance at a time (spec §4.2). */
+    private updateController: PluginUpdateController | null = null;
     private mobileKanbanDialog: Dialog | null = null;
     private mobileKanbanComponent: Record<string, any> | null = null;
     private unloaded = false;
@@ -202,6 +206,10 @@ export default class DailyTodoPlugin extends Plugin {
             return parseAssetUploadResponse(payload);
         });
         setMessages(this.i18n as Record<string, string>, window.siyuan?.config?.lang);
+        this.updateController = createPluginUpdateController({
+            currentVersion: PLUGIN_VERSION,
+            frontend: getFrontend()
+        });
 
         // R17: a transient kernel/settings error must not abort plugin startup.
         let settings: Settings;
@@ -313,6 +321,7 @@ export default class DailyTodoPlugin extends Plugin {
     }
 
     private openKanban(): void {
+        void this.updateController?.check();
         if (isMobileFrontend()) {
             this.openKanbanMobile();
             return;
@@ -370,7 +379,8 @@ export default class DailyTodoPlugin extends Plugin {
                 app: this.app,
                 onOpenSettings: () => this.openSetting(),
                 mobile: true,
-                onClose: () => dialog.destroy()
+                onClose: () => dialog.destroy(),
+                update: this.updateController ?? undefined
             }
         });
     }
@@ -387,7 +397,8 @@ export default class DailyTodoPlugin extends Plugin {
                     target: custom.element,
                     props: {
                         app: plugin.app,
-                        onOpenSettings: () => plugin.openSetting()
+                        onOpenSettings: () => plugin.openSetting(),
+                        update: plugin.updateController ?? undefined
                     }
                 });
                 plugin.mountedTabs.set(custom, component);

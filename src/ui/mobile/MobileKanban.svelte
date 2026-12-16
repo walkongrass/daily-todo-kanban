@@ -37,6 +37,8 @@
         type MobileLayout
     } from "@/ui/mobile/layoutPreference";
     import MobileTimeline from "@/ui/mobile/MobileTimeline.svelte";
+    import UpdateNoticeButton from "@/ui/UpdateNoticeButton.svelte";
+    import type { PluginUpdateState } from "@/model/pluginUpdate";
 
     let {
         tasks,
@@ -65,6 +67,8 @@
         onSyncNow = () => undefined,
         onFixAccounts = () => undefined,
         onRefresh = () => undefined,
+        updateState = undefined,
+        onUpdatePlugin = () => undefined,
         now
     }: {
         tasks: Task[];
@@ -93,6 +97,8 @@
         onSyncNow?(): void;
         onFixAccounts?(): void;
         onRefresh?(): void;
+        updateState?: PluginUpdateState;
+        onUpdatePlugin?(): void;
         now?: Date;
     } = $props();
 
@@ -471,6 +477,9 @@
                 </svg>
             {/if}
         </button>
+        {#if updateState}
+            <UpdateNoticeButton state={updateState} onUpdate={onUpdatePlugin} mobile />
+        {/if}
         <button
             class="mobile-kanban-icon-button"
             type="button"
