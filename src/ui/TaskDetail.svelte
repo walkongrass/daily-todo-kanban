@@ -646,6 +646,7 @@
 
 
 <aside class="task-detail" class:is-mobile={mobile}>
+    <div class="task-detail-scroll">
     <header class="task-detail-header">
         <h2 class="task-detail-heading">{t("taskDetail", "任务详情")}</h2>
         <button
@@ -1036,6 +1037,19 @@
         {/if}
     </section>
 
+    {#if undoNotice}
+        <div class="task-undo-notice" data-testid="undo-notice">
+            <span>{undoNotice.message}</span>
+            <button
+                class="task-undo-button"
+                data-testid="undo-button"
+                type="button"
+                onclick={runUndo}
+            >{t("undo", "撤销")}</button>
+        </div>
+    {/if}
+    </div>
+
     <footer class="task-detail-actions">
         <button
             class="task-detail-button"
@@ -1073,18 +1087,6 @@
             onClose={() => (lightbox = null)}
         />
     {/if}
-
-    {#if undoNotice}
-        <div class="task-undo-notice" data-testid="undo-notice">
-            <span>{undoNotice.message}</span>
-            <button
-                class="task-undo-button"
-                data-testid="undo-button"
-                type="button"
-                onclick={runUndo}
-            >{t("undo", "撤销")}</button>
-        </div>
-    {/if}
 </aside>
 
 <style>
@@ -1093,10 +1095,17 @@
         box-sizing: border-box;
         width: 100vw;
         max-width: 100vw;
-        padding: calc(12px + env(safe-area-inset-top)) 16px
-            calc(16px + env(safe-area-inset-bottom));
+        padding: 0;
         border-left: 0;
         box-shadow: none;
+    }
+
+    .task-detail.is-mobile .task-detail-scroll {
+        padding: calc(16px + env(safe-area-inset-top)) 16px 16px;
+    }
+
+    .task-detail.is-mobile .task-detail-actions {
+        padding: 8px 16px calc(12px + env(safe-area-inset-bottom));
     }
 
     .task-detail {
@@ -1109,13 +1118,32 @@
         z-index: 20;
         display: flex;
         flex-direction: column;
-        gap: 12px;
-        width: min(420px, 100vw);
-        padding: 16px;
-        overflow-y: auto;
+        box-sizing: border-box;
+        width: min(453px, 100vw);
+        overflow: hidden;
         border-left: 1px solid var(--b3-border-color, #d0d0d0);
         background: var(--b3-theme-background, #fff);
         box-shadow: -4px 0 16px rgb(0 0 0 / 12%);
+    }
+
+    /* Only the content region scrolls; the footer sits below it in normal
+       flow, so the action buttons stay pinned to the bottom and never cover
+       task content. */
+    .task-detail-scroll {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        gap: 12px;
+        min-height: 0;
+        padding: 16px;
+        overflow-y: auto;
+    }
+
+    /* Scrolling flex children keep their natural height; otherwise a
+       min-height: 0 section such as the logs shrinks and its content spills
+       underneath the footer. */
+    .task-detail-scroll > * {
+        flex-shrink: 0;
     }
 
     .task-detail-header {
@@ -1166,7 +1194,6 @@
         display: flex;
         flex-direction: column;
         gap: 8px;
-        min-height: 0;
     }
 
     .task-detail-section-title {
@@ -1281,11 +1308,12 @@
 
     .task-detail-actions {
         display: flex;
+        flex: 0 0 auto;
         flex-wrap: wrap;
         gap: 8px;
-        margin-top: auto;
-        padding-top: 8px;
+        padding: 8px 16px 12px;
         border-top: 1px solid var(--b3-border-color, #d0d0d0);
+        background: var(--b3-theme-background, #fff);
     }
 
     .task-image-file {

@@ -653,6 +653,7 @@
 
     <div
         class="md-preview"
+        class:is-readonly={readOnly}
         data-testid={previewId}
         hidden={readOnly ? false : mode !== "preview"}
         use:previewClick
@@ -923,6 +924,12 @@
         overflow-wrap: anywhere;
     }
 
+    /* Read-only previews (progress logs, finished descriptions) size to their
+       content instead of reserving the editor's 150px minimum height. */
+    .md-preview.is-readonly {
+        min-height: 0;
+    }
+
     .md-preview-empty {
         font-size: 13px;
         color: var(--b3-theme-on-surface-light, #6b7280);
@@ -1067,6 +1074,10 @@
     .md-editor.is-mobile .md-preview {
         min-height: 160px;
         font-size: 16px;
+    }
+
+    .md-editor.is-mobile .md-preview.is-readonly {
+        min-height: 0;
     }
 
     .md-editor.is-mobile .md-thumbs {
