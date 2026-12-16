@@ -381,7 +381,13 @@ export function createPluginUpdateController(
             return;
         }
         try {
-            storage.setItem(cacheKey, JSON.stringify(cache));
+            // Keep the public shape {checkedAt, latest}; handledVersion is only
+            // added once a version was actually updated to.
+            const payload: UpdateCache =
+                cache.handledVersion && cache.handledVersion !== ""
+                    ? { checkedAt: cache.checkedAt, latest: cache.latest, handledVersion: cache.handledVersion }
+                    : { checkedAt: cache.checkedAt, latest: cache.latest };
+            storage.setItem(cacheKey, JSON.stringify(payload));
         } catch {
             // Storage unavailable/full: fall back to no cache.
         }
