@@ -42,35 +42,35 @@
 
 四列看板与会议列：会议列展示今日与未来会议、今日待补 / 历史待补与「历史会议」入口；已完成列顶部是近 7 天「最近完成」置顶区。
 
-![看板与会议列](images/kanban-board.png)
+![看板与会议列](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/kanban-board.png)
 
 历史会议：按日期倒序浏览全部过去会议，标题搜索、状态徽标与加载更多；点条目即可补写或修改结论。
 
-![历史会议](images/meeting-history.png)
+![历史会议](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/meeting-history.png)
 
 任务详情：Markdown 富文本描述与进展——工具栏、图片嵌入与缩略图、显式保存与编辑｜预览切换。
 
-![任务详情](images/task-detail.png)
+![任务详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/task-detail.png)
 
 会议详情：会议结论采用同款 Markdown 富文本编辑器，支持图片与编辑｜预览切换，行动项可转为任务。
 
-![会议详情](images/meeting-conclusion.png)
+![会议详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/meeting-conclusion.png)
 
 时间线视图：任务与会议按日期排列，同一天多任务聚合，右侧年份索引。
 
-![时间线视图](images/timeline-view.png)
+![时间线视图](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/timeline-view.png)
 
 一键导出：全部或指定年月范围，打包 Markdown、HTML 分享页与附件。
 
-![导出弹窗](images/export-dialog.png)
+![导出弹窗](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/export-dialog.png)
 
 新建任务：打开即聚焦标题，可设置描述、起止日期、提醒与优先级。
 
-![新建任务](images/create-task.png)
+![新建任务](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/create-task.png)
 
 日记中的原生任务、跨日任务条与会议记录。
 
-![跨日任务条](images/daily-note-strip.png)
+![跨日任务条](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/daily-note-strip.png)
 
 ## 版本过程
 
@@ -86,7 +86,7 @@
 
 如果这个插件对你有帮助，欢迎扫码赞赏支持。
 
-![微信赞赏码](images/wechat-reward.png)
+![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/wechat-reward.png)
 
 ## License
 
