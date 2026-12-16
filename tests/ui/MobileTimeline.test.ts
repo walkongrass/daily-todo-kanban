@@ -183,6 +183,24 @@ describe("MobileTimeline", () => {
         expect(onOpenHistory).toHaveBeenCalledTimes(1);
     });
 
+    it("renders the history entry as a pill with the shared history icon and no arrow", () => {
+        const { getByTestId } = render(MobileTimeline, {
+            props: props({ tasks: [task("t1", "2026-12-11")] })
+        });
+        const entry = getByTestId("mobile-history-entry");
+        expect(entry.classList.contains("mobile-history-entry")).toBe(true);
+        expect(entry.getAttribute("type")).toBe("button");
+        expect(entry.getAttribute("aria-label")).toBe("历史会议");
+        const icon = entry.querySelector("svg");
+        expect(icon).not.toBeNull();
+        expect(icon?.getAttribute("aria-hidden")).toBe("true");
+        expect(icon?.getAttribute("viewBox")).toBe("0 0 24 24");
+        expect(icon?.querySelectorAll("path")).toHaveLength(3);
+        const text = (entry.textContent ?? "").replace(/\s+/g, " ").trim();
+        expect(text).toBe("历史会议");
+        expect(entry.textContent).not.toContain("›");
+    });
+
     it("hides the history entry when no calendar is visible", () => {
         const { queryByTestId } = render(MobileTimeline, {
             props: props({ calendarVisible: false })

@@ -7,6 +7,7 @@
     import type { Task } from "@/model/tasks";
     import { buildTimelineDays } from "@/model/timeline";
     import { nowStore } from "@/stores/nowStore";
+    import HistoryIcon from "@/ui/HistoryIcon.svelte";
     import TaskCard from "@/ui/TaskCard.svelte";
     import TimelineMeetingItem from "@/ui/TimelineMeetingItem.svelte";
 
@@ -57,9 +58,11 @@
                 class="mobile-history-entry"
                 type="button"
                 data-testid="mobile-history-entry"
+                aria-label={t("meetingHistoryEntry", "历史会议")}
                 onclick={onOpenHistory}
             >
-                {t("meetingHistoryEntry", "历史会议")}<span aria-hidden="true"> ›</span>
+                <HistoryIcon />
+                <span>{t("meetingHistoryEntry", "历史会议")}</span>
             </button>
         </div>
     {/if}
@@ -116,14 +119,36 @@
     }
 
     .mobile-history-entry {
-        border: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        box-sizing: border-box;
+        min-height: 28px;
+        padding: 4px 10px 4px 8px;
+        border: 1px solid var(--b3-border-color, #d0d0d0);
+        border-radius: 6px;
         background: transparent;
-        color: var(--b3-theme-primary, #3b82f6);
+        color: var(--b3-theme-on-surface, #5f6368);
         cursor: pointer;
-        padding: 0;
         font: inherit;
         font-size: 12px;
+        line-height: 18px;
         font-weight: 500;
+        white-space: nowrap;
+    }
+
+    .mobile-history-entry:hover {
+        background: var(--b3-list-hover, rgb(0 0 0 / 5%));
+        color: var(--b3-theme-on-background, #1f2328);
+    }
+
+    .mobile-history-entry:active {
+        background: var(--b3-list-hover, rgb(0 0 0 / 9%));
+    }
+
+    .mobile-history-entry:focus-visible {
+        outline: 2px solid var(--b3-theme-primary);
+        outline-offset: 1px;
     }
 
     .mobile-timeline-day {

@@ -6,6 +6,7 @@
     import { meetingDayLabel, splitMeetingDays } from "@/model/calendar/meetingDays";
     import { meetingCardStatus } from "@/stores/calendarStore";
     import { nowStore } from "@/stores/nowStore";
+    import HistoryIcon from "@/ui/HistoryIcon.svelte";
     import MeetingCard from "@/ui/MeetingCard.svelte";
     import MeetingPendingRow from "@/ui/MeetingPendingRow.svelte";
     import MeetingSyncBar from "@/ui/MeetingSyncBar.svelte";
@@ -101,13 +102,23 @@
                 {t("meetingColumnTitle", "会议")}
                 {split.today.length + futureCount}
             </span>
+            <button
+                class="meeting-history-entry"
+                type="button"
+                data-testid="meeting-history-entry"
+                aria-label={t("meetingHistoryEntry", "历史会议")}
+                onclick={onOpenHistory}
+            >
+                <HistoryIcon />
+                <span>{t("meetingHistoryEntry", "历史会议")}</span>
+            </button>
             <span class="meeting-column-subtitle">
                 {forwardDays > 0
                     ? tf("meetingColumnSubtitleFuture", { count: forwardDays })
                     : t("meetingColumnSubtitle", "今日 · 按时间 · 不计入任务统计")}
             </span>
-            <div class="meeting-column-actions">
-                {#if todayPending.length > 0}
+            {#if todayPending.length > 0}
+                <div class="meeting-column-actions">
                     <button
                         class="meeting-pending-entry"
                         type="button"
@@ -116,16 +127,8 @@
                     >
                         {tf("meetingPendingEntry", { count: todayPending.length })}
                     </button>
-                {/if}
-                <button
-                    class="meeting-history-entry"
-                    type="button"
-                    data-testid="meeting-history-entry"
-                    onclick={onOpenHistory}
-                >
-                    {t("meetingHistoryEntry", "历史会议")}<span aria-hidden="true"> ›</span>
-                </button>
-            </div>
+                </div>
+            {/if}
         </header>
 
         <MeetingSyncBar
@@ -218,14 +221,39 @@
     }
 
     .meeting-history-entry {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
         margin-left: auto;
-        border: none;
+        padding: 2px 8px 2px 6px;
+        border: 1px solid var(--b3-border-color, #d0d0d0);
+        border-radius: 4px;
         background: transparent;
-        color: var(--b3-theme-primary, #3b82f6);
+        color: var(--b3-theme-on-surface, #5f6368);
+        font: inherit;
+        font-size: 12px;
+        line-height: 18px;
+        font-weight: 400;
         cursor: pointer;
-        padding: 0;
-        font-size: 0.78rem;
-        font-weight: 600;
+        white-space: nowrap;
+        transition:
+            background 0.12s ease,
+            color 0.12s ease,
+            border-color 0.12s ease;
+    }
+
+    .meeting-history-entry:hover {
+        background: var(--b3-list-hover, rgb(0 0 0 / 5%));
+        color: var(--b3-theme-on-background, #1f2328);
+    }
+
+    .meeting-history-entry:active {
+        background: var(--b3-list-hover, rgb(0 0 0 / 9%));
+    }
+
+    .meeting-history-entry:focus-visible {
+        outline: 2px solid var(--b3-theme-primary);
+        outline-offset: 1px;
     }
 
     .meeting-pending-history {

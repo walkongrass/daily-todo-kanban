@@ -602,6 +602,39 @@ describe("MobileKanban paged layout (A)", () => {
         expect(onOpenHistory).toHaveBeenCalledTimes(1);
     });
 
+    it("renders the history entry as a pill with the history icon in all three layouts", () => {
+        const targets: Record<string, string> = {
+            grouped: '[data-testid="mobile-group-meeting"] .mobile-group-header',
+            paged: '[data-testid="mobile-page-meeting"] .mobile-page-toolbar',
+            timeline: '[data-testid="mobile-timeline"] .mobile-timeline-history-row'
+        };
+        for (const [layout, container] of Object.entries(targets)) {
+            localStorage.setItem("daily-todo-mobile-layout", layout);
+            const view = render(MobileKanban, {
+                props: props({
+                    calendarVisible: true,
+                    meetings: [meeting()],
+                    calendarAccountCount: 1
+                })
+            });
+            const entry = document.querySelector(
+                `${container} [data-testid="mobile-history-entry"]`
+            );
+            expect(entry, layout).not.toBeNull();
+            expect(entry?.classList.contains("mobile-history-entry")).toBe(true);
+            expect(entry?.getAttribute("type")).toBe("button");
+            expect(entry?.getAttribute("aria-label")).toBe("历史会议");
+            const icon = entry?.querySelector("svg");
+            expect(icon?.getAttribute("aria-hidden")).toBe("true");
+            expect(icon?.getAttribute("viewBox")).toBe("0 0 24 24");
+            expect(icon?.querySelectorAll("path")).toHaveLength(3);
+            const text = (entry?.textContent ?? "").replace(/\s+/g, " ").trim();
+            expect(text).toBe("历史会议");
+            expect(entry?.textContent).not.toContain("›");
+            view.unmount();
+        }
+    });
+
     it("hides the history entry in the timeline layout when no calendar is visible", () => {
         localStorage.setItem("daily-todo-mobile-layout", "timeline");
         render(MobileKanban, { props: props() });

@@ -5,38 +5,37 @@ import type { StoredMeeting } from "@/model/calendar/meetings";
 import type { MeetingEvent } from "@/model/calendar/types";
 import MeetingColumn from "@/ui/MeetingColumn.svelte";
 
-setMessages(
-    {
-        meetingColumnTitle: "会议",
-        meetingColumnSubtitle: "今日 · 按时间 · 不计入任务统计",
-        meetingColumnSubtitleFuture: "今天与未来 {count} 天 · 不计入任务统计",
-        meetingTomorrow: "明天",
-        meetingEmpty: "今天没有会议",
-        meetingUpcoming: "未开始",
-        meetingOngoing: "进行中",
-        meetingPending: "待补结论",
-        meetingRecorded: "已记录结论",
-        meetingCancelled: "已取消",
-        meetingRemoved: "已从日历移除",
-        meetingSyncNormal: "日历同步正常",
-        meetingSyncFailed: "{count} 个账号同步失败",
-        meetingAccountCount: "{count} 个账号",
-        meetingLastSync: "上次同步 {time}",
-        meetingSyncLastData: "上次同步的数据",
-        meetingFixAccounts: "去修复",
-        meetingSyncNow: "立即同步",
-        meetingSyncing: "同步中…",
-        meetingPendingEntry: "今日待补 {count}",
-        meetingPendingHistory: "历史待补 {count}",
-        meetingHistoryEntry: "历史会议",
-        meetingRescheduled: "已改期",
-        meetingRecurring: "循环",
-        meetingAttendeesCount: "{count} 人",
-        meetingUntitled: "（无标题会议）",
-        meetingAllDay: "全天"
-    },
-    "zh-CN"
-);
+const MESSAGES = {
+    meetingColumnTitle: "会议",
+    meetingColumnSubtitle: "今日 · 按时间 · 不计入任务统计",
+    meetingColumnSubtitleFuture: "今天与未来 {count} 天 · 不计入任务统计",
+    meetingTomorrow: "明天",
+    meetingEmpty: "今天没有会议",
+    meetingUpcoming: "未开始",
+    meetingOngoing: "进行中",
+    meetingPending: "待补结论",
+    meetingRecorded: "已记录结论",
+    meetingCancelled: "已取消",
+    meetingRemoved: "已从日历移除",
+    meetingSyncNormal: "日历同步正常",
+    meetingSyncFailed: "{count} 个账号同步失败",
+    meetingAccountCount: "{count} 个账号",
+    meetingLastSync: "上次同步 {time}",
+    meetingSyncLastData: "上次同步的数据",
+    meetingFixAccounts: "去修复",
+    meetingSyncNow: "立即同步",
+    meetingSyncing: "同步中…",
+    meetingPendingEntry: "今日待补 {count}",
+    meetingPendingHistory: "历史待补 {count}",
+    meetingHistoryEntry: "历史会议",
+    meetingRescheduled: "已改期",
+    meetingRecurring: "循环",
+    meetingAttendeesCount: "{count} 人",
+    meetingUntitled: "（无标题会议）",
+    meetingAllDay: "全天"
+};
+
+setMessages(MESSAGES, "zh-CN");
 
 const NOW = new Date(2026, 11, 11, 12, 0, 0);
 
@@ -262,21 +261,71 @@ describe("MeetingColumn", () => {
 
     it("shows the history entry even when nothing is pending and opens it", async () => {
         const onOpenHistory = vi.fn();
-        const { getByTestId, queryByTestId } = render(MeetingColumn, {
+        const { getByTestId, queryByTestId, container } = render(MeetingColumn, {
             props: props({ meetings: [], pending: [], onOpenHistory })
         });
         expect(queryByTestId("meeting-pending-entry")).toBeNull();
+        expect(container.querySelector(".meeting-column-actions")).toBeNull();
         const entry = getByTestId("meeting-history-entry");
         expect(entry.textContent).toContain("历史会议");
         await fireEvent.click(entry);
         expect(onOpenHistory).toHaveBeenCalledTimes(1);
     });
 
-    it("puts the history entry beside today's pending entry", () => {
+    it("moves the history entry into the column header's first row, before the subtitle", () => {
         const { getByTestId } = render(MeetingColumn, { props: props() });
-        const pendingEntry = getByTestId("meeting-pending-entry");
+        const header = getByTestId("meeting-column").querySelector("header");
+        const title = header?.querySelector(".kanban-column-title");
+        const subtitle = header?.querySelector(".meeting-column-subtitle");
         const historyEntry = getByTestId("meeting-history-entry");
-        expect(pendingEntry.parentElement).toBe(historyEntry.parentElement);
+        const pendingEntry = getByTestId("meeting-pending-entry");
+        const actions = pendingEntry.closest(".meeting-column-actions");
+
+        // The history pill sits in row 1 beside the title (margin-left:auto
+        // pushes it right), not in the pending row below the subtitle.
+        expect(historyEntry.parentElement).toBe(header);
+        expect(actions).not.toBeNull();
+        expect(actions?.contains(historyEntry)).toBe(false);
+        expect(pendingEntry.parentElement).toBe(actions);
+
+        const children = [...(header?.children ?? [])];
+        expect(children.indexOf(title as Element)).toBeGreaterThanOrEqual(0);
+        expect(children.indexOf(title as Element)).toBeLessThan(children.indexOf(historyEntry));
+        expect(children.indexOf(historyEntry)).toBeLessThan(children.indexOf(subtitle as Element));
+        expect(children.indexOf(subtitle as Element)).toBeLessThan(
+            children.indexOf(actions as Element)
+        );
+    });
+
+    it("renders the history entry as a quiet pill with the shared history icon and no arrow", () => {
+        const { getByTestId } = render(MeetingColumn, { props: props() });
+        const entry = getByTestId("meeting-history-entry");
+        expect(entry.getAttribute("type")).toBe("button");
+        expect(entry.getAttribute("aria-label")).toBe("历史会议");
+        expect(entry.classList.contains("meeting-history-entry")).toBe(true);
+
+        const icon = entry.querySelector("svg");
+        expect(icon).not.toBeNull();
+        expect(icon?.getAttribute("aria-hidden")).toBe("true");
+        expect(icon?.getAttribute("viewBox")).toBe("0 0 24 24");
+        expect(icon?.querySelectorAll("path")).toHaveLength(3);
+
+        const text = (entry.textContent ?? "").replace(/\s+/g, " ").trim();
+        expect(text).toBe("历史会议");
+        expect(entry.textContent).not.toContain("›");
+    });
+
+    it("uses the localized label for the history pill", () => {
+        setMessages({ ...MESSAGES, meetingHistoryEntry: "Meeting history" }, "en-US");
+        try {
+            const { getByTestId } = render(MeetingColumn, { props: props() });
+            const entry = getByTestId("meeting-history-entry");
+            const text = (entry.textContent ?? "").replace(/\s+/g, " ").trim();
+            expect(text).toBe("Meeting history");
+            expect(entry.getAttribute("aria-label")).toBe("Meeting history");
+        } finally {
+            setMessages(MESSAGES, "zh-CN");
+        }
     });
 
     it("keeps today's list without the empty state when only history is pending", () => {
