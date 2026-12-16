@@ -1,6 +1,6 @@
 # Daily Todo Kanban
 
-**Version 1.5.4** · Requires SiYuan 3.8.3 or later (desktop / browser desktop / mobile app)
+**Version 1.5.5** · Requires SiYuan 3.8.3 or later (desktop / browser desktop / mobile app)
 
 Gathers the native task checkboxes scattered across your daily notes into one
 kanban board. Tasks stay `- [ ]` list items in their daily notes; descriptions
@@ -80,11 +80,11 @@ Native tasks in a daily note, the cross-day strip and a meeting record.
 
 | Version | Date | Highlights |
 | --- | --- | --- |
+| 1.5.5 | 2026-12-16 | New Meeting history: the entry in the meeting column header (and in the three mobile layouts) opens any past meeting recorded in the daily notes, not limited to the sync window; date groups newest first, title search across pages, 20 meetings per page with load more, pending / recorded / cancelled / removed badges; open an entry in the existing meeting detail and the badge and pending counts update right away after saving or clearing; the index is queried on demand when the panel opens and released on close; follows the enabled-account and selected-calendar filter; Chinese and English READMEs refreshed with matching-language screenshots |
 | 1.5.4 | 2026-12-15 | Meeting conclusions are editable at any time (upcoming meetings too) and become a Markdown rich-text editor with image upload, paste and drag plus preview; task descriptions and progress entries get the same Markdown editor with explicit save, embedded images, legacy-format compatibility and updated exports; the done column gains a "Recently completed" pinned area for the last 7 days with a 3-second "just completed" highlight, auto-expand, scroll-into-view and undo (desktop and mobile) |
 | 1.5.3 | 2026-12-14 | Settings entry on the filter bar as a gear button (desktop and mobile header share the same cog); task/meeting detail drawers start below SiYuan's tab bar, so on Windows the close button no longer overlaps the window/tab controls, and meeting detail closes with the same Close text button as task detail; meeting-column date group headings use the primary text colour while the count stays secondary; todo and doing columns switch between flat, priority-grouped, start-date-grouped and due-date-grouped display, remembered per column and shared with the mobile layouts |
 | 1.5.2 | 2026-12-12 | Configurable calendar sync window (past N days + future N days, 0–90, defaults 7/0) with future meetings written to daily notes and shown in the meeting column; meetings now appear in the timeline (desktop shows meetings before tasks per day; mobile gains a third timeline layout cycling through grouped/paged/timeline); meetings are no longer duplicated when insertion fails midway |
 | 1.5.1 | 2026-12-12 | Historical meetings that still need notes are listed inside the meeting column/group (click a row to fill in), replacing the top pending banner; today's and historical pending counts are labeled separately |
-| 1.5.0 | 2026-12-12 | Mobile app support: full-screen board with grouped and paged layouts, touch long-press actions, full-screen details/dialogs and export through the system save/share bridge. Read-only CalDAV meeting sync: today's meetings in a dedicated column, meeting records in daily notes, conclusions and action items (convertible to tasks) |
 
 ## WeChat support
 
