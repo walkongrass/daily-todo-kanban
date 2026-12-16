@@ -38,7 +38,8 @@ describe("mobile full-screen rules include padding in their width", () => {
         ["src/ui/MeetingDetail.svelte", ".meeting-detail.is-mobile"],
         ["src/ui/MobileMoveSheet.svelte", ".mobile-sheet-panel"],
         ["src/ui/CreateTaskDialog.svelte", ".task-dialog-backdrop.is-mobile .task-dialog"],
-        ["src/ui/ExportDialog.svelte", ".export-dialog-backdrop.is-mobile .export-dialog"]
+        ["src/ui/ExportDialog.svelte", ".export-dialog-backdrop.is-mobile .export-dialog"],
+        ["src/ui/MeetingHistoryPanel.svelte", ".meeting-history-panel.is-mobile"]
     ])("%s → %s", (file, selector) => {
         expect(ruleBlock(source(file), selector)).toContain("box-sizing: border-box");
     });
