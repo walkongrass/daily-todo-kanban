@@ -1,6 +1,6 @@
 # 日记任务看板
 
-**V1.5.5** · 需要思源 3.8.3 或更高版本（桌面端 / 浏览器桌面 / 手机 App）
+**V1.5.6** · 需要思源 3.8.3 或更高版本（桌面端 / 浏览器桌面 / 手机 App）
 
 把散落在各天日记里的原生任务汇总成一个看板。任务仍是日记中的 `- [ ]` 列表项，
 描述和进展是任务下的普通子段落；停用插件后文档依然可读。
@@ -42,51 +42,51 @@
 
 四列看板与会议列：会议列展示今日与未来会议、今日待补 / 历史待补与「历史会议」入口；已完成列顶部是近 7 天「最近完成」置顶区。
 
-![看板与会议列](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/kanban-board.png)
+![看板与会议列](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/kanban-board.png)
 
 历史会议：按日期倒序浏览全部过去会议，标题搜索、状态徽标与加载更多；点条目即可补写或修改结论。
 
-![历史会议](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/meeting-history.png)
+![历史会议](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/meeting-history.png)
 
 任务详情：Markdown 富文本描述与进展——工具栏、图片嵌入与缩略图、显式保存与编辑｜预览切换。
 
-![任务详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/task-detail.png)
+![任务详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/task-detail.png)
 
 会议详情：会议结论采用同款 Markdown 富文本编辑器，支持图片与编辑｜预览切换，行动项可转为任务。
 
-![会议详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/meeting-conclusion.png)
+![会议详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/meeting-conclusion.png)
 
 时间线视图：任务与会议按日期排列，同一天多任务聚合，右侧年份索引。
 
-![时间线视图](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/timeline-view.png)
+![时间线视图](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/timeline-view.png)
 
 一键导出：全部或指定年月范围，打包 Markdown、HTML 分享页与附件。
 
-![导出弹窗](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/export-dialog.png)
+![导出弹窗](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/export-dialog.png)
 
 新建任务：打开即聚焦标题，可设置描述、起止日期、提醒与优先级。
 
-![新建任务](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/create-task.png)
+![新建任务](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/create-task.png)
 
 日记中的原生任务、跨日任务条与会议记录。
 
-![跨日任务条](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/daily-note-strip.png)
+![跨日任务条](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/daily-note-strip.png)
 
 ## 版本过程
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
+| 1.5.6 | 2026-12-16 | 时间线视图修复：节点卡片宽度计入内边距与边框，相邻卡片不再重叠，每行节点数随看板宽度自动换行（窗口缩放、侧栏开合即时重排，脊线、圆点与年份索引同步）；「历史会议」入口改为安静的胶囊按钮——桌面会议列列头第 1 行右侧，与「全部展示 ▾」同位置同款，手机分组 / 分页 / 时间线三版式统一为同款 28px 胶囊；中英文 README 图片改用 jsDelivr 绝对地址（gcore 镜像，随版本号固定），在线集市插件详情在受限网络下也能显示截图与赞赏码 |
 | 1.5.5 | 2026-12-16 | 新增「历史会议」：会议列列头入口（手机分组 / 分页 / 时间线三版式入口）可打开任意过去已记录在日记里的会议补写或修改结论，不受同步窗口限制；按日期倒序分组、标题搜索（跨页）、每次 20 场加载更多、待补 / 已记录 / 已取消 / 已移除徽标；点条目进入现有会议详情，保存 / 清空后徽标与历史待补计数即时联动；打开面板才按需查询索引、关闭即释放；沿用启用账号 + 已勾选日历过滤；README 中英文整体功能说明与截图更新（中文 / 英文界面各自对应） |
 | 1.5.4 | 2026-12-15 | 会议结论不受时间限制（未开始的会议也可编辑），升级为 Markdown 富文本编辑器，支持图片上传 / 粘贴 / 拖拽与预览；任务描述与进展采用同款 Markdown 编辑器，显式保存、内嵌图片、兼容旧描述 / 旧进展 / 自动进展，导出同步适配；已完成列新增近 7 天「最近完成」置顶区，刚完成 3 秒高亮、自动展开、滚入视区与撤销（桌面与手机一致） |
 | 1.5.3 | 2026-12-14 | 筛选栏新增设置齿轮按钮（桌面与手机头部共用同一齿轮图标）；任务/会议详情抽屉从思源标签栏下方开始，Windows 上关闭按钮不再与窗口/标签关闭按钮重合，会议详情关闭统一为「关闭」文字按钮；会议列日期分组标题改用正文主色、数量保持次要色；未开始、进行中两列可切换「全部展示 / 按优先级 / 按开始日期 / 按到期日期」分组展示，每列独立记忆并与手机端共享 |
 | 1.5.2 | 2026-12-12 | 日历同步范围可配置「过去 N 天 + 未来 N 天」（0–90，默认 7/0），未来会议写入日记并进会议列；会议进入时间线（桌面按天先会议后任务；手机新增时间线版式，分组/分页/时间线三态循环）；修复插入会议中途失败时留下无属性空壳、导致重复的问题 |
-| 1.5.1 | 2026-12-12 | 历史待补结论改为会议列表内展示（桌面会议列 / 手机分组与会议页，点行补结论），移除顶部待补横栏；「今日待补」与「历史待补」分开计数 |
 
 ## 微信赞赏
 
 如果这个插件对你有帮助，欢迎扫码赞赏支持。
 
-![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/wechat-reward.png)
+![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/wechat-reward.png)
 
 ## License
 

@@ -1,6 +1,6 @@
 # Daily Todo Kanban
 
-**Version 1.5.5** · Requires SiYuan 3.8.3 or later (desktop / browser desktop / mobile app)
+**Version 1.5.6** · Requires SiYuan 3.8.3 or later (desktop / browser desktop / mobile app)
 
 Gathers the native task checkboxes scattered across your daily notes into one
 kanban board. Tasks stay `- [ ]` list items in their daily notes; descriptions
@@ -46,51 +46,51 @@ The screenshots show the English UI; a Chinese interface is also available.
 
 Four-column board and meeting column: the meeting column shows today's and upcoming meetings, pending notes and the Meeting history entry; the Done column starts with the Recently completed area for the last 7 days.
 
-![Board and meeting column](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/en/kanban-board.png)
+![Board and meeting column](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/en/kanban-board.png)
 
 Meeting history: browse every past meeting newest first with title search, status badges and load more; open an entry to add or edit its conclusion.
 
-![Meeting history](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/en/meeting-history.png)
+![Meeting history](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/en/meeting-history.png)
 
 Task details: Markdown-rich description and progress with a toolbar, embedded images and thumbnails, explicit save and Edit / Preview.
 
-![Task details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/en/task-detail.png)
+![Task details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/en/task-detail.png)
 
 Meeting details: conclusions use the same Markdown editor with images and Edit / Preview; action items can be converted to tasks.
 
-![Meeting details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/en/meeting-conclusion.png)
+![Meeting details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/en/meeting-conclusion.png)
 
 Timeline view: tasks and meetings by date, same-day tasks grouped, year index on the right.
 
-![Timeline view](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/en/timeline-view.png)
+![Timeline view](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/en/timeline-view.png)
 
 One-click export: all tasks or a year-month range as Markdown, an HTML share page and attachments.
 
-![Export dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/en/export-dialog.png)
+![Export dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/en/export-dialog.png)
 
 New task dialog: the title is focused on open; set description, dates, reminder and priority.
 
-![New task dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/en/create-task.png)
+![New task dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/en/create-task.png)
 
 Native tasks in a daily note, the cross-day strip and a meeting record.
 
-![Cross-day task strip](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/en/daily-note-strip.png)
+![Cross-day task strip](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/en/daily-note-strip.png)
 
 ## Version history
 
 | Version | Date | Highlights |
 | --- | --- | --- |
+| 1.5.6 | 2026-12-16 | Timeline view fix: node cards count padding and borders inside their column width, so adjacent cards no longer overlap, and the number of nodes per row adapts to the board width (reflow on window resize or sidebar toggle, with the spine, dots and year index kept in sync); the Meeting history entry becomes a quiet pill in the meeting column header row 1 on the right, matching the column-view button, and the same 28px pill across the three mobile layouts; README images (zh/en) now use absolute jsDelivr URLs pinned to the release tag so the bazaar plugin details still show screenshots and the reward QR on restricted networks |
 | 1.5.5 | 2026-12-16 | New Meeting history: the entry in the meeting column header (and in the three mobile layouts) opens any past meeting recorded in the daily notes, not limited to the sync window; date groups newest first, title search across pages, 20 meetings per page with load more, pending / recorded / cancelled / removed badges; open an entry in the existing meeting detail and the badge and pending counts update right away after saving or clearing; the index is queried on demand when the panel opens and released on close; follows the enabled-account and selected-calendar filter; Chinese and English READMEs refreshed with matching-language screenshots |
 | 1.5.4 | 2026-12-15 | Meeting conclusions are editable at any time (upcoming meetings too) and become a Markdown rich-text editor with image upload, paste and drag plus preview; task descriptions and progress entries get the same Markdown editor with explicit save, embedded images, legacy-format compatibility and updated exports; the done column gains a "Recently completed" pinned area for the last 7 days with a 3-second "just completed" highlight, auto-expand, scroll-into-view and undo (desktop and mobile) |
 | 1.5.3 | 2026-12-14 | Settings entry on the filter bar as a gear button (desktop and mobile header share the same cog); task/meeting detail drawers start below SiYuan's tab bar, so on Windows the close button no longer overlaps the window/tab controls, and meeting detail closes with the same Close text button as task detail; meeting-column date group headings use the primary text colour while the count stays secondary; todo and doing columns switch between flat, priority-grouped, start-date-grouped and due-date-grouped display, remembered per column and shared with the mobile layouts |
 | 1.5.2 | 2026-12-12 | Configurable calendar sync window (past N days + future N days, 0–90, defaults 7/0) with future meetings written to daily notes and shown in the meeting column; meetings now appear in the timeline (desktop shows meetings before tasks per day; mobile gains a third timeline layout cycling through grouped/paged/timeline); meetings are no longer duplicated when insertion fails midway |
-| 1.5.1 | 2026-12-12 | Historical meetings that still need notes are listed inside the meeting column/group (click a row to fill in), replacing the top pending banner; today's and historical pending counts are labeled separately |
 
 ## WeChat support
 
 If this plugin helps you, you can scan the QR code to support the author.
 
-![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.5/images/wechat-reward.png)
+![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.6/images/wechat-reward.png)
 
 ## License
 
