@@ -7,7 +7,11 @@ import {
     buildTimelineRows,
     buildTimelineSpine,
     groupTasksByDay,
-    groupTasksByYear
+    groupTasksByYear,
+    TIMELINE_NODE_GAP,
+    TIMELINE_NODE_MIN_WIDTH,
+    TIMELINE_SCROLL_PADDING_X,
+    timelineFitPerRow
 } from "@/model/timeline";
 
 function task(id: string, start: string, overrides: Partial<Task> = {}): Task {
@@ -178,6 +182,86 @@ describe("buildTimelineRows", () => {
         const rows = buildTimelineRows(days);
         expect(rows).toHaveLength(5);
         expect(rows.every((row) => row.days.length <= 6)).toBe(true);
+    });
+});
+
+describe("timelineFitPerRow", () => {
+    it("uses the default packing when the canvas width is unknown", () => {
+        expect(timelineFitPerRow(null)).toBe(6);
+        expect(timelineFitPerRow(Number.NaN)).toBe(6);
+    });
+
+    it("caps wide canvases at six nodes per row", () => {
+        expect(timelineFitPerRow(1600)).toBe(6);
+        expect(timelineFitPerRow(4000)).toBe(6);
+    });
+
+    it("fits as many nodes as keep the minimum width and gap", () => {
+        const two = TIMELINE_NODE_MIN_WIDTH * 2 + TIMELINE_NODE_GAP;
+        expect(timelineFitPerRow(two)).toBe(2);
+        expect(timelineFitPerRow(two - 1)).toBe(1);
+
+        const five = TIMELINE_NODE_MIN_WIDTH * 5 + TIMELINE_NODE_GAP * 4;
+        expect(timelineFitPerRow(five)).toBe(5);
+        expect(timelineFitPerRow(five - 1)).toBe(4);
+    });
+
+    it("falls back to one node per row on very narrow canvases", () => {
+        expect(timelineFitPerRow(TIMELINE_NODE_MIN_WIDTH)).toBe(1);
+        expect(timelineFitPerRow(10)).toBe(1);
+        // A measured canvas with no room for a node is not "unknown": a card
+        // wider than the canvas would overlap its neighbours.
+        expect(timelineFitPerRow(0)).toBe(1);
+        expect(timelineFitPerRow(-5)).toBe(1);
+        expect(TIMELINE_NODE_MIN_WIDTH).toBe(140);
+        expect(TIMELINE_NODE_GAP).toBe(18);
+        expect(TIMELINE_SCROLL_PADDING_X).toBe(28);
+    });
+});
+
+describe("buildTimelineRows with a fitted per-row cap", () => {
+    const twentyDays = Array.from({ length: 20 }, (_, index) =>
+        day(`2026-12-${String(20 - index).padStart(2, "0")}`)
+    );
+    const sevenDays = Array.from({ length: 7 }, (_, index) =>
+        day(`2026-12-${String(10 - index).padStart(2, "0")}`)
+    );
+
+    it("wraps into more serpentine rows when the canvas fits three nodes", () => {
+        const rows = buildTimelineRows(twentyDays, 3);
+        expect(rows.map((row) => row.days.length)).toEqual([3, 3, 3, 3, 3, 3, 2]);
+        expect(rows.map((row) => row.ltr)).toEqual([
+            true,
+            false,
+            true,
+            false,
+            true,
+            false,
+            true
+        ]);
+    });
+
+    it("puts one day on each row when only one node fits", () => {
+        expect(buildTimelineRows(sevenDays, 1).map((row) => row.days.length)).toEqual([
+            1, 1, 1, 1, 1, 1, 1
+        ]);
+    });
+
+    it("keeps the default packing when the cap exceeds what the default uses", () => {
+        const rows = buildTimelineRows(sevenDays, 6);
+        expect(rows.map((row) => row.days.length)).toEqual([4, 3]);
+    });
+
+    it("clamps out-of-range caps safely", () => {
+        expect(buildTimelineRows(sevenDays, 0).map((row) => row.days.length)).toEqual([
+            1, 1, 1, 1, 1, 1, 1
+        ]);
+        expect(buildTimelineRows(sevenDays, 99).map((row) => row.days.length)).toEqual([
+            4, 3
+        ]);
+        expect(buildTimelineRows(sevenDays, Number.NaN).map((row) => row.days.length)).toEqual([
+            4, 3
+        ]);
     });
 });
 

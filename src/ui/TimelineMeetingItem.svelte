@@ -58,6 +58,7 @@
         display: flex;
         align-items: flex-start;
         gap: 6px;
+        box-sizing: border-box;
         width: 100%;
         padding: 6px 8px;
         border: 1px solid var(--b3-border-color, #e5e7eb);

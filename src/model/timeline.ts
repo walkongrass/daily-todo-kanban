@@ -55,12 +55,46 @@ export interface TimelineRow {
     days: TimelineDayGroup[];
 }
 
-export function buildTimelineRows(days: TimelineDayGroup[]): TimelineRow[] {
+/** Narrowest usable node column; rows wrap instead of squeezing below this. */
+export const TIMELINE_NODE_MIN_WIDTH = 140;
+/** Horizontal gap between node columns (mirrors .timeline-row-inner gap). */
+export const TIMELINE_NODE_GAP = 18;
+/** Horizontal padding on each side of .timeline-scroll. */
+export const TIMELINE_SCROLL_PADDING_X = 28;
+export const TIMELINE_MAX_PER_ROW = 6;
+
+/**
+ * How many nodes fit side by side in the canvas content width while keeping
+ * each node at least TIMELINE_NODE_MIN_WIDTH wide with TIMELINE_NODE_GAP
+ * between neighbours. An unknown width (null / NaN) keeps the default
+ * packing; a measured width too small for even one node yields 1 so cards
+ * never overlap.
+ */
+export function timelineFitPerRow(contentWidth: number | null): number {
+    if (contentWidth === null || !Number.isFinite(contentWidth)) {
+        return TIMELINE_MAX_PER_ROW;
+    }
+    if (contentWidth <= 0) {
+        return 1;
+    }
+    const fit = Math.floor(
+        (contentWidth + TIMELINE_NODE_GAP) / (TIMELINE_NODE_MIN_WIDTH + TIMELINE_NODE_GAP)
+    );
+    return Math.max(1, Math.min(TIMELINE_MAX_PER_ROW, fit));
+}
+
+export function buildTimelineRows(
+    days: TimelineDayGroup[],
+    maxDaysPerRow: number = TIMELINE_MAX_PER_ROW
+): TimelineRow[] {
     if (days.length === 0) {
         return [];
     }
+    const cap = Number.isFinite(maxDaysPerRow)
+        ? Math.max(1, Math.min(TIMELINE_MAX_PER_ROW, Math.floor(maxDaysPerRow)))
+        : TIMELINE_MAX_PER_ROW;
     const rowCount = Math.min(4, Math.max(1, Math.ceil(days.length / 5)));
-    const perRow = Math.max(1, Math.min(6, Math.ceil(days.length / rowCount)));
+    const perRow = Math.max(1, Math.min(cap, Math.ceil(days.length / rowCount)));
     const rows: TimelineRow[] = [];
     for (let index = 0; index < days.length; index += perRow) {
         rows.push({ ltr: rows.length % 2 === 0, days: days.slice(index, index + perRow) });

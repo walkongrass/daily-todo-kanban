@@ -18,6 +18,8 @@
         buildTimelineRows,
         buildTimelineSpine,
         groupTasksByYear,
+        TIMELINE_SCROLL_PADDING_X,
+        timelineFitPerRow,
         type TimelineDayGroup,
         type TimelineRowLayout,
         type TimelineSpine
@@ -50,7 +52,9 @@
             : meetings.filter((meeting) => meeting.event.date.startsWith(period))
     );
     const days = $derived(buildTimelineDays(periodTasks, periodMeetings));
-    const rows = $derived(buildTimelineRows(days));
+    let viewportWidth = $state<number | null>(null);
+    const fitPerRow = $derived(timelineFitPerRow(viewportWidth));
+    const rows = $derived(buildTimelineRows(days, fitPerRow));
     const itemCount = $derived(periodTasks.length + periodMeetings.length);
     const years = $derived(
         groupTasksByYear([
@@ -103,8 +107,25 @@
         measureSpine();
     });
 
+    function measureViewport(): void {
+        if (!canvasEl) {
+            viewportWidth = null;
+            return;
+        }
+        const width = canvasEl.clientWidth;
+        // clientWidth is 0 before layout or while the board is hidden; that
+        // is "unknown", not "zero width". A visible but cramped canvas
+        // (clientWidth ≤ padding) is a real measurement and yields 0.
+        viewportWidth =
+            width > 0 ? Math.max(0, Math.round(width - TIMELINE_SCROLL_PADDING_X * 2)) : null;
+    }
+
     $effect(() => {
-        const onResize = () => measureSpine();
+        const onResize = () => {
+            measureViewport();
+            measureSpine();
+        };
+        onResize();
         window.addEventListener("resize", onResize);
         const observer =
             typeof ResizeObserver !== "undefined" && canvasEl
@@ -968,8 +989,10 @@
         display: flex;
         flex-direction: column;
         gap: 4px;
+        box-sizing: border-box;
         width: 100%;
-        height: 84px;
+        /* Outer height matches the old content-box card (84 + 19 + 2). */
+        height: 105px;
         padding: 9px 10px 10px;
         border: 1px solid var(--timeline-hairline);
         border-left: 3px solid var(--timeline-p2);
@@ -1195,7 +1218,8 @@
 
     .node-card.day-card {
         height: auto;
-        min-height: 76px;
+        /* Old content-box minimum outer height: 76 + 17 + 2. */
+        min-height: 95px;
         padding: 8px 10px 9px;
         border-left: 3px solid var(--timeline-thread);
     }

@@ -297,6 +297,76 @@ describe("TimelineView", () => {
         expect(container.querySelector(".timeline-scroll .timeline-spine")).toBeTruthy();
     });
 
+    it("reflows rows when the canvas narrows and restores them when it widens", async () => {
+        const tasks = Array.from({ length: 20 }, (_, index) => {
+            const date = new Date(2026, 10, 1 + index);
+            const iso = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+            return task(`d${index}`, iso);
+        });
+        const { container } = render(TimelineView, {
+            props: { tasks, filter, onOpenDetail: vi.fn() }
+        });
+        expect(container.querySelectorAll(".timeline-row")).toHaveLength(4);
+
+        // clientWidth includes the scroll container's 2 × 28px padding.
+        // 656 → 600px content → 3 nodes fit (3×140 + 2×18 = 456; 4 would need 614).
+        const scroll = container.querySelector(".timeline-scroll") as HTMLElement;
+        Object.defineProperty(scroll, "clientWidth", { configurable: true, value: 656 });
+        window.dispatchEvent(new Event("resize"));
+
+        await waitFor(() =>
+            expect(container.querySelectorAll(".timeline-row")).toHaveLength(7)
+        );
+        const rows = [...container.querySelectorAll(".timeline-row-inner")].map(
+            (row) => row.querySelectorAll(".timeline-node").length
+        );
+        expect(rows).toEqual([3, 3, 3, 3, 3, 3, 2]);
+        expect(container.querySelector(".timeline-spine")?.getAttribute("width")).toBe(
+            "656"
+        );
+
+        // 1156 → 1100px content → the default packing of five per row returns.
+        Object.defineProperty(scroll, "clientWidth", { configurable: true, value: 1156 });
+        window.dispatchEvent(new Event("resize"));
+        await waitFor(() =>
+            expect(container.querySelectorAll(".timeline-row")).toHaveLength(4)
+        );
+        expect(container.querySelector(".timeline-spine")?.getAttribute("width")).toBe(
+            "1156"
+        );
+
+        // 56 → 0px of content: a measured but unusable canvas falls back to
+        // one node per row instead of the unknown-width default packing.
+        Object.defineProperty(scroll, "clientWidth", { configurable: true, value: 56 });
+        window.dispatchEvent(new Event("resize"));
+        await waitFor(() =>
+            expect(container.querySelectorAll(".timeline-row")).toHaveLength(20)
+        );
+    });
+
+    it("keeps the selected period and open day popover across a resize", async () => {
+        const tasks = [
+            task("a", "2026-12-07"),
+            task("b", "2026-12-07"),
+            task("c", "2026-12-06")
+        ];
+        const { container, getByTestId, getByRole } = render(TimelineView, {
+            props: { tasks, filter, onOpenDetail: vi.fn() }
+        });
+        await fireEvent.click(getByTestId("timeline-day-2026-12-07"));
+        expect(getByRole("dialog")).toBeTruthy();
+
+        const scroll = container.querySelector(".timeline-scroll") as HTMLElement;
+        // 300 → 244px content → only one node fits → each day gets its own row.
+        Object.defineProperty(scroll, "clientWidth", { configurable: true, value: 300 });
+        window.dispatchEvent(new Event("resize"));
+
+        await waitFor(() =>
+            expect(container.querySelectorAll(".timeline-row")).toHaveLength(2)
+        );
+        expect(getByRole("dialog")).toBeTruthy();
+    });
+
     it("marks the day trigger expanded and restores focus when the popover closes", async () => {
         const { getByTestId } = render(TimelineView, {
             props: {
