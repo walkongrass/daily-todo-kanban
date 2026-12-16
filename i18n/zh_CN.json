@@ -460,10 +460,14 @@
   "recentDoneTodayNoTime": "今天完成",
   "recentDoneYesterdayNoTime": "昨天完成",
   "recentDoneJustNow": "刚完成",
-  "updateAvailable": "有更新 v{version}",
-  "updateAvailableAria": "发现新版本 v{version}，点击更新",
-  "updateUpdating": "更新中…",
-  "updateUpdated": "已更新",
   "updateRetry": "重试更新",
-  "updateFailedAria": "更新失败：{message}，点击重试"
+  "updateTo": "更新到 v{version}",
+  "updateShort": "更新 v{version}",
+  "updateHint": "更新到 v{version}（不会影响看板与任务数据）",
+  "updateInProgress": "正在更新…",
+  "updateRetryAria": "重试更新到 v{version}",
+  "updateFailed": "更新到 v{version} 失败：{reason}",
+  "updateFailedNoReason": "更新到 v{version} 失败，请稍后重试",
+  "updateSuccess": "已更新到 v{version}",
+  "updateSuccessRestart": "已更新到 v{version}，重启思源后生效"
 }

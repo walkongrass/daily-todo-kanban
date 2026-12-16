@@ -707,9 +707,6 @@
             </nav>
         </div>
         <div class="kanban-filters">
-            {#if updateState}
-                <UpdateNoticeButton state={updateState} onUpdate={onUpdatePlugin} />
-            {/if}
             <button
                 class="kanban-button kanban-icon-button"
                 data-testid="open-settings"
@@ -732,6 +729,9 @@
                     />
                 </svg>
             </button>
+            {#if updateState}
+                <UpdateNoticeButton state={updateState} onUpdate={onUpdatePlugin} />
+            {/if}
             <select
                 class="kanban-select"
                 data-testid="filter-scope"

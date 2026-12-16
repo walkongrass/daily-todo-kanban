@@ -49,6 +49,7 @@
     import type { Priority, Task, TaskFilter, TaskStatus } from "@/model/tasks";
     import {
         initialUpdateState,
+        truncateUpdateReason,
         type PluginUpdateController,
         type PluginUpdateState
     } from "@/model/pluginUpdate";
@@ -124,8 +125,32 @@
         });
     });
 
-    function handlePluginUpdate(): void {
-        void update?.update();
+    /**
+     * One click updates directly (no confirmation). The controller owns the
+     * disabled/updating state and retry; this only reports the outcome toast.
+     */
+    async function handlePluginUpdate(): Promise<void> {
+        if (!update) {
+            return;
+        }
+        const version = update.getState().latestVersion;
+        const ok = await update.update();
+        if (ok) {
+            showMessage(tf("updateSuccess", { version }), 5000);
+            return;
+        }
+        const state = update.getState();
+        if (state.phase !== "failed") {
+            return;
+        }
+        const reason = truncateUpdateReason(state.error);
+        showMessage(
+            reason === ""
+                ? tf("updateFailedNoReason", { version })
+                : tf("updateFailed", { version, reason }),
+            6000,
+            "error"
+        );
     }
 
     let selectedTaskId = $state<string | null>(null);
@@ -445,6 +470,9 @@
         if (settings.dailyNoteNotebook) {
             void refreshTasks(settings.dailyNoteNotebook);
         }
+        // The desktop refresh button also re-checks for a plugin update
+        // (bypasses the 30-minute TTL, debounced for 30 seconds).
+        void update?.checkForRefresh();
     }
 
     function handleCreate(): void {

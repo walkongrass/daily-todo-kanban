@@ -13,47 +13,56 @@
     } = $props();
 
     const visible = $derived(
-        state.phase === "available" ||
-            state.phase === "updating" ||
-            state.phase === "updated" ||
-            state.phase === "failed"
+        state.phase === "available" || state.phase === "updating" || state.phase === "failed"
     );
-    const busy = $derived(state.phase === "updating" || state.phase === "updated");
+    const busy = $derived(state.phase === "updating");
 
+    // Desktop shows the caption with an icon; the mobile pill is text-only so
+    // the 360px header keeps room for the title.
     const label = $derived(
         state.phase === "available"
-            ? tf("updateAvailable", { version: state.latestVersion })
+            ? mobile
+                ? tf("updateShort", { version: state.latestVersion })
+                : tf("updateTo", { version: state.latestVersion })
             : state.phase === "updating"
-              ? t("updateUpdating", "更新中…")
-              : state.phase === "updated"
-                ? t("updateUpdated", "已更新")
-                : state.phase === "failed"
-                  ? t("updateRetry", "重试更新")
-                  : ""
+              ? t("updateInProgress", "正在更新…")
+              : state.phase === "failed"
+                ? t("updateRetry", "重试更新")
+                : ""
     );
 
-    const description = $derived(
+    const ariaLabel = $derived(
         state.phase === "available"
-            ? tf("updateAvailableAria", { version: state.latestVersion })
+            ? mobile
+                ? tf("updateTo", { version: state.latestVersion })
+                : undefined
+            : state.phase === "failed"
+              ? tf("updateRetryAria", { version: state.latestVersion })
+              : undefined
+    );
+
+    const title = $derived(
+        state.phase === "available"
+            ? tf("updateHint", { version: state.latestVersion })
             : state.phase === "updating"
-              ? t("updateUpdating", "更新中…")
-              : state.phase === "updated"
-                ? t("updateUpdated", "已更新")
-                : state.phase === "failed"
-                  ? tf("updateFailedAria", { message: state.error })
-                  : ""
+              ? t("updateInProgress", "正在更新…")
+              : state.phase === "failed"
+                ? tf("updateRetryAria", { version: state.latestVersion })
+                : undefined
     );
 </script>
 
 {#if visible}
     <button
-        class="update-notice-button"
+        class="update-pill"
         class:is-mobile={mobile}
         class:is-failed={state.phase === "failed"}
-        data-testid="plugin-update-notice"
+        data-testid={mobile ? "mobile-update-pill" : "update-pill"}
+        data-state={state.phase}
         type="button"
-        aria-label={description}
-        title={description}
+        aria-label={ariaLabel}
+        aria-busy={state.phase === "updating" ? "true" : undefined}
+        title={title}
         disabled={busy}
         onclick={() => {
             if (!busy) {
@@ -62,66 +71,132 @@
         }}
     >
         {#if state.phase === "updating"}
-            <span class="update-notice-spinner" aria-hidden="true"></span>
+            {#if !mobile}
+                <span class="update-spinner" aria-hidden="true"></span>
+            {/if}
+            <span>{t("updateInProgress", "正在更新…")}</span>
+        {:else if state.phase === "failed"}
+            {#if !mobile}
+                <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                        d="M13 8a5 5 0 1 1-1.46-3.54M13 3.2v2.6h-2.6"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.4"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                    />
+                </svg>
+            {/if}
+            <span>{t("updateRetry", "重试更新")}</span>
+        {:else if state.phase === "available"}
+            {#if !mobile}
+                <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                    <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4" />
+                    <path
+                        d="M8 11.2V4.9m0 0L5.6 7.3M8 4.9l2.4 2.4"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.4"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                    />
+                </svg>
+            {/if}
+            <span>{label}</span>
         {/if}
-        <span class="update-notice-label">{label}</span>
     </button>
 {/if}
 
 <style>
-    .update-notice-button {
+    .update-pill {
         display: inline-flex;
         align-items: center;
+        justify-content: center;
         gap: 4px;
+        box-sizing: border-box;
+        flex: none;
         height: 28px;
-        padding: 0 8px;
-        border: 1px solid var(--daily-todo-accent, #409eba);
+        padding: 0 10px 0 8px;
+        border: 1px solid color-mix(in srgb, var(--daily-todo-accent, #409eba) 55%, var(--b3-border-color, #d7dae0));
         border-radius: 4px;
-        background: var(--b3-theme-background, #fff);
-        color: var(--daily-todo-accent, #409eba);
+        background: color-mix(in srgb, var(--daily-todo-accent, #409eba) 10%, var(--b3-theme-background, #fff));
+        color: color-mix(in srgb, var(--daily-todo-accent, #409eba) 60%, var(--b3-theme-on-background, #1f2328));
+        font: inherit;
         font-size: 12px;
+        font-weight: 600;
+        line-height: 18px;
         white-space: nowrap;
         cursor: pointer;
     }
 
-    .update-notice-button:hover:not(:disabled) {
-        background: var(--b3-list-hover, rgba(0, 0, 0, 0.06));
+    .update-pill svg {
+        width: 14px;
+        height: 14px;
+        flex: none;
+        display: block;
     }
 
-    .update-notice-button:focus-visible {
-        outline: 2px solid var(--b3-theme-primary, #3b82f6);
+    .update-pill:hover {
+        background: color-mix(in srgb, var(--daily-todo-accent, #409eba) 18%, var(--b3-theme-background, #fff));
+        border-color: var(--daily-todo-accent, #409eba);
+    }
+
+    .update-pill:active {
+        background: color-mix(in srgb, var(--daily-todo-accent, #409eba) 26%, var(--b3-theme-background, #fff));
+    }
+
+    .update-pill:focus-visible {
+        outline: 2px solid var(--daily-todo-accent, #409eba);
         outline-offset: 1px;
     }
 
-    .update-notice-button:disabled {
+    .update-pill:disabled {
         cursor: default;
-        opacity: 0.65;
+        opacity: 0.8;
     }
 
-    .update-notice-button.is-failed {
-        border-color: #e5534b;
-        color: #e5534b;
+    .update-pill.is-failed {
+        color: #b45309;
+        border-color: color-mix(in srgb, #d97706 55%, var(--b3-border-color, #d7dae0));
+        background: color-mix(in srgb, #d97706 12%, var(--b3-theme-background, #fff));
     }
 
-    .update-notice-button.is-mobile {
-        height: 28px;
+    .update-pill.is-failed:hover {
+        background: color-mix(in srgb, #d97706 20%, var(--b3-theme-background, #fff));
+        border-color: #d97706;
+    }
+
+    :global([data-theme-mode="dark"]) .update-pill.is-failed {
+        color: #fcd34d;
+    }
+
+    .update-pill.is-mobile {
+        height: 32px;
         padding: 0 10px;
-        border-radius: 14px;
+        border-radius: 8px;
     }
 
-    .update-notice-spinner {
-        width: 10px;
-        height: 10px;
+    .update-spinner {
+        width: 12px;
+        height: 12px;
+        flex: none;
         box-sizing: border-box;
         border: 2px solid currentColor;
         border-right-color: transparent;
         border-radius: 50%;
-        animation: update-notice-spin 0.8s linear infinite;
+        animation: update-spin 0.8s linear infinite;
     }
 
-    @keyframes update-notice-spin {
+    @keyframes update-spin {
         to {
             transform: rotate(360deg);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .update-spinner {
+            animation: none;
         }
     }
 </style>

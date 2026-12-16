@@ -460,10 +460,14 @@
   "recentDoneTodayNoTime": "Completed today",
   "recentDoneYesterdayNoTime": "Completed yesterday",
   "recentDoneJustNow": "Just completed",
-  "updateAvailable": "Update v{version}",
-  "updateAvailableAria": "Version v{version} is available. Click to update.",
-  "updateUpdating": "Updating…",
-  "updateUpdated": "Updated",
   "updateRetry": "Retry update",
-  "updateFailedAria": "Update failed: {message}. Click to retry."
+  "updateTo": "Update to v{version}",
+  "updateShort": "Update v{version}",
+  "updateHint": "Update to v{version} (your board and task data are not affected)",
+  "updateInProgress": "Updating…",
+  "updateRetryAria": "Retry updating to v{version}",
+  "updateFailed": "Failed to update to v{version}: {reason}",
+  "updateFailedNoReason": "Failed to update to v{version}. Please try again later.",
+  "updateSuccess": "Updated to v{version}",
+  "updateSuccessRestart": "Updated to v{version}. Restart SiYuan to apply."
 }

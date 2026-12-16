@@ -3,10 +3,16 @@ import { post } from "@/api";
 
 /** Package name used by the SiYuan bazaar for this plugin. */
 export const UPDATE_PACKAGE_NAME = "daily-todo-kanban";
-/** Minimum interval between automatic bazaar checks. */
-export const UPDATE_CHECK_THROTTLE_MS = 10 * 60 * 1000;
+/** Automatic check TTL: opening the board within this window reuses the cache. */
+export const UPDATE_CHECK_TTL_MS = 30 * 60 * 1000;
+/** Manual refresh (desktop 刷新 button) re-check debounce. */
+export const UPDATE_REFRESH_DEBOUNCE_MS = 30 * 1000;
+/** localStorage key holding the last check attempt and latest version. */
+export const UPDATE_CACHE_KEY = "siyuan-todo-kanban-update-check-v1";
+/** Failure reason shown in the toast is truncated to this many characters. */
+export const UPDATE_REASON_MAX_LENGTH = 60;
 
-export type UpdatePhase = "idle" | "checking" | "available" | "updating" | "updated" | "failed";
+export type UpdatePhase = "idle" | "checking" | "available" | "updating" | "failed";
 
 export interface PluginUpdateState {
     phase: UpdatePhase;
@@ -14,7 +20,7 @@ export interface PluginUpdateState {
     latestVersion: string;
     /** Failure reason for the last update attempt ("" when healthy). */
     error: string;
-    /** ISO timestamp of the last successful check ("" when never checked). */
+    /** ISO timestamp of the last check attempt ("" when never checked). */
     lastCheckedAt: string;
 }
 
@@ -138,11 +144,9 @@ export function extractBazaarVersion(data: unknown, packageName: string = UPDATE
                 return keyed;
             }
         }
-        if (nameOf(record) === packageName || !Array.isArray(data)) {
-            const direct = versionOf(record);
-            if (direct !== null) {
-                return direct;
-            }
+        const direct = versionOf(record);
+        if (direct !== null) {
+            return direct;
         }
     }
     return null;
@@ -175,6 +179,40 @@ export async function requestPluginUpdate(
     });
 }
 
+/** Shortens a kernel/network failure reason for the toast (<= 60 chars). */
+export function truncateUpdateReason(reason: string, max: number = UPDATE_REASON_MAX_LENGTH): string {
+    const flat = (reason ?? "").replace(/\s+/g, " ").trim();
+    if (flat === "") {
+        return "";
+    }
+    const chars = Array.from(flat);
+    return chars.length <= max ? flat : chars.slice(0, max).join("");
+}
+
+// ---- Throttle cache ----
+
+export interface UpdateCache {
+    /** Epoch ms of the last check attempt (success or failure). */
+    checkedAt: number;
+    /** Last successfully fetched latest version ("" when unknown). */
+    latest: string;
+    /** Version already updated to in this browser (never offered again). */
+    handledVersion?: string;
+}
+
+export interface CacheStorage {
+    getItem(key: string): string | null;
+    setItem(key: string, value: string): void;
+}
+
+function defaultStorage(): CacheStorage | null {
+    try {
+        return typeof localStorage !== "undefined" ? localStorage : null;
+    } catch {
+        return null;
+    }
+}
+
 // ---- Controller ----
 
 export interface PluginUpdateControllerOptions {
@@ -182,15 +220,24 @@ export interface PluginUpdateControllerOptions {
     frontend: string;
     transport?: UpdateTransport;
     now?: () => Date;
-    throttleMs?: number;
+    ttlMs?: number;
+    refreshDebounceMs?: number;
+    cacheKey?: string;
+    /** Pass null to disable persistence (privacy mode / tests). */
+    storage?: CacheStorage | null;
     packageName?: string;
 }
 
 export interface PluginUpdateController {
     subscribe: Readable<PluginUpdateState>["subscribe"];
     getState(): PluginUpdateState;
-    /** Checks the bazaar unless throttled; silent on failure. */
-    check(force?: boolean): Promise<void>;
+    /**
+     * Automatic check when the board opens: within the 30-minute TTL the
+     * cached latest version decides without a request; failures stay silent.
+     */
+    check(): Promise<void>;
+    /** Desktop 刷新: re-checks ignoring the TTL, debounced for 30s. */
+    checkForRefresh(): Promise<void>;
     /** Runs the kernel update; resolves true on success. */
     update(): Promise<boolean>;
 }
@@ -202,7 +249,7 @@ function errorText(error: unknown): string {
     if (error !== null && typeof error === "object" && "msg" in error) {
         return String((error as { msg?: unknown }).msg ?? "");
     }
-    return String(error);
+    return String(error ?? "");
 }
 
 export function createPluginUpdateController(
@@ -211,17 +258,133 @@ export function createPluginUpdateController(
     const transport = options.transport ?? post;
     const frontend = options.frontend;
     const packageName = options.packageName ?? UPDATE_PACKAGE_NAME;
-    const throttleMs = options.throttleMs ?? UPDATE_CHECK_THROTTLE_MS;
+    const ttlMs = options.ttlMs ?? UPDATE_CHECK_TTL_MS;
+    const refreshDebounceMs = options.refreshDebounceMs ?? UPDATE_REFRESH_DEBOUNCE_MS;
+    const cacheKey = options.cacheKey ?? UPDATE_CACHE_KEY;
+    const storage = options.storage === undefined ? defaultStorage() : options.storage;
     const now = options.now ?? (() => new Date());
 
     const store = writable<PluginUpdateState>(initialUpdateState(options.currentVersion));
     let state = initialUpdateState(options.currentVersion);
-    let lastCheckMs: number | null = null;
     let checkInFlight: Promise<void> | null = null;
+    let lastRefreshCheckMs: number | null = null;
+    let handledVersion = "";
 
     const publish = (next: PluginUpdateState): void => {
         state = next;
         store.set(state);
+    };
+
+    const readCache = (): UpdateCache | null => {
+        if (storage === null) {
+            return null;
+        }
+        try {
+            const raw = storage.getItem(cacheKey);
+            if (raw === null || raw === "") {
+                return null;
+            }
+            const parsed = JSON.parse(raw) as Partial<UpdateCache> | null;
+            if (parsed === null || typeof parsed !== "object") {
+                return null;
+            }
+            const checkedAt = typeof parsed.checkedAt === "number" && Number.isFinite(parsed.checkedAt) ? parsed.checkedAt : NaN;
+            if (Number.isNaN(checkedAt)) {
+                return null;
+            }
+            return {
+                checkedAt,
+                latest: typeof parsed.latest === "string" ? parsed.latest : "",
+                handledVersion: typeof parsed.handledVersion === "string" ? parsed.handledVersion : ""
+            };
+        } catch {
+            return null;
+        }
+    };
+
+    const writeCache = (cache: UpdateCache): void => {
+        if (storage === null) {
+            return;
+        }
+        try {
+            storage.setItem(cacheKey, JSON.stringify(cache));
+        } catch {
+            // Storage unavailable/full: fall back to no cache.
+        }
+    };
+
+    const initialCache = readCache();
+    if (initialCache?.handledVersion) {
+        handledVersion = initialCache.handledVersion;
+    }
+
+    const applyLatest = (latest: string, checkedAtMs: number, handled: string): void => {
+        const offer =
+            latest !== "" &&
+            isNewerVersion(latest, state.currentVersion) &&
+            (handled === "" || isNewerVersion(latest, handled));
+        publish({
+            ...state,
+            phase: offer ? "available" : "idle",
+            latestVersion: offer ? latest : "",
+            error: "",
+            lastCheckedAt: new Date(checkedAtMs).toISOString()
+        });
+    };
+
+    const runCheck = async (bypassTtl: boolean): Promise<void> => {
+        if (checkInFlight !== null) {
+            return checkInFlight;
+        }
+        if (state.phase === "updating") {
+            return;
+        }
+        const startedMs = now().getTime();
+        const cached = readCache();
+        if (!bypassTtl && cached !== null && startedMs - cached.checkedAt >= 0 && startedMs - cached.checkedAt < ttlMs) {
+            applyLatest(cached.latest, cached.checkedAt, cached.handledVersion || handledVersion);
+            return;
+        }
+
+        const previous = state;
+        const keepVisible = previous.phase === "available" || previous.phase === "failed";
+        if (!keepVisible) {
+            publish({ ...state, phase: "checking", error: "" });
+        }
+        checkInFlight = (async () => {
+            try {
+                const latest = await fetchLatestPluginVersion(transport, frontend, packageName);
+                const checkedMs = now().getTime();
+                const baseHandled = cached?.handledVersion || handledVersion;
+                if (latest === null) {
+                    // Empty/unparseable bazaar data: silent failure; remember the
+                    // attempt so the TTL does not hammer the kernel.
+                    writeCache({
+                        checkedAt: checkedMs,
+                        latest: cached?.latest ?? "",
+                        handledVersion: baseHandled
+                    });
+                    publish(keepVisible ? previous : { ...previous, phase: "idle" });
+                    return;
+                }
+                writeCache({ checkedAt: checkedMs, latest, handledVersion: baseHandled });
+                applyLatest(latest, checkedMs, baseHandled);
+            } catch {
+                // Offline / bazaar cache unavailable: silent, no toast.
+                const failedMs = now().getTime();
+                writeCache({
+                    checkedAt: failedMs,
+                    latest: cached?.latest ?? "",
+                    handledVersion: cached?.handledVersion || handledVersion
+                });
+                publish(keepVisible ? previous : { ...previous, phase: "idle" });
+            }
+        })();
+        try {
+            await checkInFlight;
+        } finally {
+            checkInFlight = null;
+        }
     };
 
     return {
@@ -231,65 +394,36 @@ export function createPluginUpdateController(
             return state;
         },
 
-        async check(force = false): Promise<void> {
-            if (checkInFlight !== null) {
-                return checkInFlight;
-            }
-            if (state.phase === "updating" || state.phase === "updated") {
-                return;
-            }
+        check(): Promise<void> {
+            return runCheck(false);
+        },
+
+        checkForRefresh(): Promise<void> {
             const nowMs = now().getTime();
-            if (!force && lastCheckMs !== null && nowMs - lastCheckMs < throttleMs) {
-                return;
+            if (lastRefreshCheckMs !== null && nowMs - lastRefreshCheckMs < refreshDebounceMs) {
+                return Promise.resolve();
             }
-            const previous = state;
-            checkInFlight = (async () => {
-                publish({ ...state, phase: "checking", error: "" });
-                try {
-                    const latest = await fetchLatestPluginVersion(transport, frontend, packageName);
-                    lastCheckMs = now().getTime();
-                    const lastCheckedAt = now().toISOString();
-                    if (latest !== null && isNewerVersion(latest, state.currentVersion)) {
-                        publish({
-                            ...state,
-                            phase: "available",
-                            latestVersion: latest,
-                            error: "",
-                            lastCheckedAt
-                        });
-                    } else {
-                        publish({
-                            ...state,
-                            phase: "idle",
-                            latestVersion: latest ?? "",
-                            error: "",
-                            lastCheckedAt
-                        });
-                    }
-                } catch {
-                    // Offline / bazaar cache unavailable: fail silently, keep any
-                    // previously shown update notice, and let the next trigger retry.
-                    publish({
-                        ...previous,
-                        phase: previous.phase === "checking" ? "idle" : previous.phase
-                    });
-                }
-            })();
-            try {
-                await checkInFlight;
-            } finally {
-                checkInFlight = null;
-            }
+            lastRefreshCheckMs = nowMs;
+            return runCheck(true);
         },
 
         async update(): Promise<boolean> {
             if (state.phase !== "available" && state.phase !== "failed") {
                 return false;
             }
+            const target = state.latestVersion;
             publish({ ...state, phase: "updating", error: "" });
             try {
                 await requestPluginUpdate(transport, frontend, packageName);
-                publish({ ...state, phase: "updated", error: "" });
+                handledVersion = target;
+                const completedMs = now().getTime();
+                writeCache({
+                    checkedAt: completedMs,
+                    latest: target,
+                    handledVersion: target
+                });
+                // Hidden: the updated version is never offered again.
+                publish({ ...state, phase: "idle", latestVersion: "", error: "" });
                 return true;
             } catch (error) {
                 publish({ ...state, phase: "failed", error: errorText(error) });
