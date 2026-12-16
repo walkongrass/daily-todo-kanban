@@ -6,6 +6,7 @@ import {
     formatMonthLabel,
     formatMonthShortLabel,
     formatPriorityLabel,
+    formatWeekdayShort,
     formatYearMonthDayLabel,
     setMessages,
     t,
@@ -179,6 +180,18 @@ describe("timeline date labels", () => {
         expect(formatYearMonthDayLabel("2025-12-31")).toBe("2025年12月31日");
         setMessages({}, "en_US");
         expect(formatYearMonthDayLabel("2025-12-31")).toBe("December 31, 2025");
+    });
+
+    it("formats a short weekday label by locale", () => {
+        setMessages({}, "zh_CN");
+        expect(formatWeekdayShort("2026-12-14")).toBe("周一");
+        setMessages({}, "en_US");
+        expect(formatWeekdayShort("2026-12-14")).toBe("Mon");
+    });
+
+    it("returns an empty weekday for malformed values", () => {
+        setMessages({}, "zh_CN");
+        expect(formatWeekdayShort("not-a-date")).toBe("");
     });
 });
 

@@ -14,6 +14,7 @@ import {
     parseMeetingAttrs,
     readConclusionArea,
     readMeetingDetail,
+    readMeetingHasConclusion,
     relocateMeeting,
     saveConclusion,
     setMeetingStatus,
@@ -828,5 +829,47 @@ describe("conclusion headings (SiYuan heading children are following siblings)",
         await expect(readMeetingDetail("c1")).resolves.toMatchObject({
             hasConclusion: true
         });
+    });
+});
+
+describe("readMeetingHasConclusion", () => {
+    function arrangeCallout(
+        children: { id: string; type: string; markdown?: string }[],
+        childAttrs: Record<string, Record<string, string>> = {}
+    ): void {
+        getChildBlocks.mockImplementation(async (id: string) =>
+            id === "c1" ? children : []
+        );
+        getBlockAttrs.mockImplementation(
+            async (id: string): Promise<Record<string, string>> => {
+                if (id === "title") {
+                    return { "custom-calendar-title-block": "1" };
+                }
+                return childAttrs[id] ?? {};
+            }
+        );
+    }
+
+    it("ignores the marked title block and action items", async () => {
+        arrangeCallout(
+            [
+                { id: "title", type: "p", markdown: "10:00–11:00 周会" },
+                { id: "a1", type: "i", markdown: "- 行动项" }
+            ],
+            { a1: { "custom-calendar-action": "1" } }
+        );
+        await expect(readMeetingHasConclusion("c1")).resolves.toBe(false);
+    });
+
+    it("reports a conclusion paragraph and nested containers under the callout", async () => {
+        arrangeCallout(
+            [
+                { id: "title", type: "p", markdown: "10:00–11:00 周会" },
+                { id: "quote", type: "b", markdown: "" },
+                { id: "inner", type: "p", markdown: "决定一" }
+            ],
+            {}
+        );
+        await expect(readMeetingHasConclusion("c1")).resolves.toBe(true);
     });
 });

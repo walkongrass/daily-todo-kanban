@@ -8,7 +8,8 @@ import {
     setBlockAttrs,
     sql,
     updateBlockDom,
-    updateBlockMarkdown
+    updateBlockMarkdown,
+    type ChildBlock
 } from "@/api";
 import { t } from "@/i18n";
 import { nowStamp } from "@/model/dates";
@@ -331,33 +332,46 @@ async function subtreeHasConclusion(
     return false;
 }
 
-async function readCallout(
-    blockId: string,
-    docId: string,
-    attrs: Record<string, string>,
-    event: MeetingEvent
-): Promise<StoredMeeting> {
-    const children = await getChildBlocks(blockId);
-    let titleBlock: { id: string } | null = null;
+/** The marked title paragraph among a callout's direct children, if any. */
+async function findTitleBlockId(children: ChildBlock[]): Promise<string | null> {
     for (const child of children) {
         if (child.type !== "p") {
             continue;
         }
         const childAttrs = await getBlockAttrs(child.id);
         if (childAttrs[TITLE_BLOCK_ATTR] === "1") {
-            titleBlock = child;
-            break;
+            return child.id;
         }
     }
+    return null;
+}
+
+async function readCallout(
+    blockId: string,
+    docId: string,
+    attrs: Record<string, string>,
+    event: MeetingEvent
+): Promise<StoredMeeting> {
+    const titleId = await findTitleBlockId(await getChildBlocks(blockId));
     return {
         blockId,
         docId,
-        titleBlockId: titleBlock?.id ?? null,
+        titleBlockId: titleId,
         event,
-        hasConclusion: await subtreeHasConclusion(blockId, titleBlock?.id ?? null),
+        hasConclusion: await subtreeHasConclusion(blockId, titleId),
         reschedulePending: attrs[RESCHEDULE_ATTR] === "1",
         actionItems: await collectActionItems(blockId)
     };
+}
+
+/**
+ * Whether a meeting callout already has a conclusion, using the same rule as
+ * the detail reader: the marked title block, action items and tasks are
+ * never conclusions. The history panel reads only this for its current page.
+ */
+export async function readMeetingHasConclusion(blockId: string): Promise<boolean> {
+    const titleId = await findTitleBlockId(await getChildBlocks(blockId));
+    return subtreeHasConclusion(blockId, titleId);
 }
 
 /**

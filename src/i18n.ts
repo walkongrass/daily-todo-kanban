@@ -99,6 +99,17 @@ export function formatMonthDayLabel(date: string): string {
     }
 }
 
+/** Formats a date's weekday as a short localized label (`周一` / `Mon`). */
+export function formatWeekdayShort(date: string): string {
+    try {
+        return new Intl.DateTimeFormat(currentLocale(), { weekday: "short" }).format(
+            parseDateStr(date)
+        );
+    } catch {
+        return "";
+    }
+}
+
 /** Formats a date with its year (`2025年12月31日` / `December 31, 2025`). */
 export function formatYearMonthDayLabel(date: string): string {
     try {
