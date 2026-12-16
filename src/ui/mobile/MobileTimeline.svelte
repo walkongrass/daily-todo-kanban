@@ -16,6 +16,7 @@
         calendarVisible,
         onOpenDetail = () => undefined,
         onOpenMeeting = () => undefined,
+        onOpenHistory = () => undefined,
         onToggleDone = () => undefined,
         onLongPress = () => undefined,
         now
@@ -25,6 +26,7 @@
         calendarVisible: boolean;
         onOpenDetail?(taskId: string): void;
         onOpenMeeting?(blockId: string): void;
+        onOpenHistory?(): void;
         onToggleDone?(taskId: string, done: boolean): void;
         onLongPress?(taskId: string): void;
         now?: Date;
@@ -49,6 +51,18 @@
 </script>
 
 <div class="mobile-timeline" data-testid="mobile-timeline">
+    {#if calendarVisible}
+        <div class="mobile-timeline-history-row">
+            <button
+                class="mobile-history-entry"
+                type="button"
+                data-testid="mobile-history-entry"
+                onclick={onOpenHistory}
+            >
+                {t("meetingHistoryEntry", "历史会议")}<span aria-hidden="true"> ›</span>
+            </button>
+        </div>
+    {/if}
     {#if days.length === 0}
         <div class="mobile-timeline-empty">{t("timelineEmpty", "该时间段暂无任务")}</div>
     {:else}
@@ -94,6 +108,22 @@
         min-height: 0;
         padding: 8px 12px 24px;
         overflow-y: auto;
+    }
+
+    .mobile-timeline-history-row {
+        display: flex;
+        justify-content: flex-end;
+    }
+
+    .mobile-history-entry {
+        border: none;
+        background: transparent;
+        color: var(--b3-theme-primary, #3b82f6);
+        cursor: pointer;
+        padding: 0;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
     }
 
     .mobile-timeline-day {

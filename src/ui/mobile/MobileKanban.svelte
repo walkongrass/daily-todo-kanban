@@ -57,6 +57,7 @@
         onOpenSettings = () => undefined,
         onOpenDetail = () => undefined,
         onOpenMeeting = () => undefined,
+        onOpenHistory = () => undefined,
         onCreate = () => undefined,
         onToggleDone = () => undefined,
         onLongPress = () => undefined,
@@ -84,6 +85,7 @@
         onOpenSettings?(): void;
         onOpenDetail?(taskId: string): void;
         onOpenMeeting?(blockId: string): void;
+        onOpenHistory?(): void;
         onCreate?(): void;
         onToggleDone?(taskId: string, done: boolean): void;
         onLongPress?(taskId: string): void;
@@ -523,6 +525,16 @@
                                 {t("meetingColumnTitle", "会议")}
                                 <span class="mobile-group-count">{meetingCount}</span>
                             </span>
+                            <button
+                                class="mobile-history-entry"
+                                type="button"
+                                data-testid="mobile-history-entry"
+                                onclick={onOpenHistory}
+                            >
+                                {t("meetingHistoryEntry", "历史会议")}<span aria-hidden="true">
+                                    ›</span
+                                >
+                            </button>
                         </header>
                         <MeetingSyncBar
                             syncing={calendarSyncing}
@@ -764,6 +776,21 @@
                     {#each pageKeys as key (key)}
                         <section class="mobile-page" data-testid="mobile-page-{key}">
                             {#if key === "meeting"}
+                                <div class="mobile-page-toolbar">
+                                    <span class="mobile-page-toolbar-title"
+                                        >{t("meetingColumnTitle", "会议")}</span
+                                    >
+                                    <button
+                                        class="mobile-history-entry"
+                                        type="button"
+                                        data-testid="mobile-history-entry"
+                                        onclick={onOpenHistory}
+                                    >
+                                        {t("meetingHistoryEntry", "历史会议")}<span aria-hidden="true"
+                                            > ›</span
+                                        >
+                                    </button>
+                                </div>
                                 <MeetingSyncBar
                                     syncing={calendarSyncing}
                                     failedAccountIds={calendarFailedAccountIds}
@@ -945,6 +972,7 @@
                     {calendarVisible}
                     {onOpenDetail}
                     {onOpenMeeting}
+                    {onOpenHistory}
                     {onToggleDone}
                     {onLongPress}
                     now={current}
@@ -1121,6 +1149,17 @@
         display: flex;
         flex-direction: column;
         gap: 8px;
+    }
+
+    .mobile-history-entry {
+        border: none;
+        background: transparent;
+        color: var(--b3-theme-primary, #3b82f6);
+        cursor: pointer;
+        padding: 0;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
     }
 
     .mobile-group-empty {

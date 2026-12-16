@@ -28,6 +28,7 @@ setMessages(
         meetingSyncing: "同步中…",
         meetingPendingEntry: "今日待补 {count}",
         meetingPendingHistory: "历史待补 {count}",
+        meetingHistoryEntry: "历史会议",
         meetingRescheduled: "已改期",
         meetingRecurring: "循环",
         meetingAttendeesCount: "{count} 人",
@@ -85,6 +86,7 @@ function props(overrides: Record<string, unknown> = {}) {
         calendarNames: { "https://cal.example/dav/c1/": "工作日历" },
         search: "",
         onOpenMeeting: vi.fn(),
+        onOpenHistory: vi.fn(),
         onSyncNow: vi.fn(),
         onFixAccounts: vi.fn(),
         now: NOW,
@@ -256,6 +258,25 @@ describe("MeetingColumn", () => {
             props: props({ pending: [] })
         });
         expect(queryByTestId("meeting-pending-history")).toBeNull();
+    });
+
+    it("shows the history entry even when nothing is pending and opens it", async () => {
+        const onOpenHistory = vi.fn();
+        const { getByTestId, queryByTestId } = render(MeetingColumn, {
+            props: props({ meetings: [], pending: [], onOpenHistory })
+        });
+        expect(queryByTestId("meeting-pending-entry")).toBeNull();
+        const entry = getByTestId("meeting-history-entry");
+        expect(entry.textContent).toContain("历史会议");
+        await fireEvent.click(entry);
+        expect(onOpenHistory).toHaveBeenCalledTimes(1);
+    });
+
+    it("puts the history entry beside today's pending entry", () => {
+        const { getByTestId } = render(MeetingColumn, { props: props() });
+        const pendingEntry = getByTestId("meeting-pending-entry");
+        const historyEntry = getByTestId("meeting-history-entry");
+        expect(pendingEntry.parentElement).toBe(historyEntry.parentElement);
     });
 
     it("keeps today's list without the empty state when only history is pending", () => {

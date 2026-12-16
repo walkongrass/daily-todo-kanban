@@ -13,6 +13,7 @@ setMessages(
         meetingUntitled: "（无标题会议）",
         meetingAllDay: "全天",
         meetingPending: "待补结论",
+        meetingHistoryEntry: "历史会议",
         timelineEmpty: "该时间段暂无任务",
         columnTodo: "未开始",
         columnDoing: "进行中",
@@ -93,6 +94,7 @@ function props(overrides: Record<string, unknown> = {}) {
         calendarVisible: true,
         onOpenDetail: vi.fn(),
         onOpenMeeting: vi.fn(),
+        onOpenHistory: vi.fn(),
         onToggleDone: vi.fn(),
         onLongPress: vi.fn(),
         now: NOW,
@@ -166,5 +168,25 @@ describe("MobileTimeline", () => {
     it("shows the empty state without any item", () => {
         const { getByText } = render(MobileTimeline, { props: props() });
         expect(getByText("该时间段暂无任务")).toBeTruthy();
+    });
+
+    it("shows the history entry at the top when a calendar is visible and opens it", async () => {
+        const onOpenHistory = vi.fn();
+        const { getByTestId } = render(MobileTimeline, {
+            props: props({ tasks: [task("t1", "2026-12-11")], onOpenHistory })
+        });
+        const entry = getByTestId("mobile-history-entry");
+        expect(entry.textContent).toContain("历史会议");
+        const timeline = getByTestId("mobile-timeline");
+        expect(timeline.firstElementChild?.contains(entry)).toBe(true);
+        await fireEvent.click(entry);
+        expect(onOpenHistory).toHaveBeenCalledTimes(1);
+    });
+
+    it("hides the history entry when no calendar is visible", () => {
+        const { queryByTestId } = render(MobileTimeline, {
+            props: props({ calendarVisible: false })
+        });
+        expect(queryByTestId("mobile-history-entry")).toBeNull();
     });
 });

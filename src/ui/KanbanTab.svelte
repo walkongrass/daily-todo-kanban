@@ -6,6 +6,7 @@
     import { getBlockRootId, setTaskMarker } from "@/api";
     import { t, tf } from "@/i18n";
     import { updatePendingAfterConclusion } from "@/model/calendar/apply";
+    import { localDateTime } from "@/model/calendar/ical";
     import {
         addActionItem,
         convertActionItem,
@@ -67,6 +68,7 @@
     import MobileMoveSheet from "@/ui/MobileMoveSheet.svelte";
     import ExportDialog from "@/ui/ExportDialog.svelte";
     import MeetingDetail from "@/ui/MeetingDetail.svelte";
+    import MeetingHistoryPanel from "@/ui/MeetingHistoryPanel.svelte";
     import KanbanBoard from "@/ui/KanbanBoard.svelte";
     import TaskDetail from "@/ui/TaskDetail.svelte";
     import { requestNotificationPermission } from "@/ui/notifications";
@@ -118,6 +120,10 @@
     let meetingConclusion = $state("");
     let meetingSource = $state("");
     let meetingDirty = $state(false);
+    let historyOpen = $state(false);
+    // Conclusion state saved from the detail, so the open history list
+    // updates its badge immediately without re-reading the callout.
+    let historyConclusionUpdates = $state<Record<string, boolean>>({});
     let taskDirty = $state(false);
     let taskMeetingLink = $state<{ title: string; date: string } | null>(null);
 
@@ -167,6 +173,7 @@
             if (value.dailyNoteNotebook !== previousNotebook) {
                 // A task selected from another notebook must not stay open.
                 closeDetail();
+                closeHistory();
                 // Empty notebook falls through to refreshTasks(""), which clears
                 // the board; KanbanBoard shows the setup banner.
                 void refreshTasks(value.dailyNoteNotebook);
@@ -254,6 +261,16 @@
         meetingDirty = false;
     }
 
+    function openHistory(): void {
+        historyConclusionUpdates = {};
+        historyOpen = true;
+    }
+
+    function closeHistory(): void {
+        historyOpen = false;
+        historyConclusionUpdates = {};
+    }
+
     /** Blank-board click closes the meeting drawer unless edits are unsaved. */
     function handleBoardCloseMeeting(): void {
         if (meetingDetail !== null && meetingDirty) {
@@ -314,7 +331,9 @@
         // hasConclusion tells us whether the entry still belongs there.
         const detail = meetingDetail;
         if (detail !== null && detail.blockId === blockId) {
-            const today = todayStr();
+            // Same clock as the board's meeting statuses (nowStore), so the
+            // pending window stays consistent with the rendered day.
+            const today = localDateTime(get(nowStore)).date;
             const since = addDays(today, -settings.calendar.backfillDays);
             calendarStore.update((state) => {
                 const pending = updatePendingAfterConclusion(
@@ -325,6 +344,10 @@
                 );
                 return { ...state, pending, pendingCount: pending.length };
             });
+            historyConclusionUpdates = {
+                ...historyConclusionUpdates,
+                [detail.blockId]: detail.hasConclusion
+            };
             return meetingConclusion;
         }
         return markdown;
@@ -1211,6 +1234,7 @@
         onOpenSettings={onOpenSettings}
         onOpenDetail={handleOpenDetail}
         onOpenMeeting={(blockId) => void openMeeting(blockId)}
+        onOpenHistory={openHistory}
         onCreate={handleCreate}
         onToggleDone={handleToggleDone}
         onLongPress={handleLongPressTask}
@@ -1248,10 +1272,22 @@
         calendarCalendarNames={calendarCalendarNames}
         calendarForwardDays={calendarState.forwardDays}
         onOpenMeeting={(blockId) => void openMeeting(blockId)}
+        onOpenHistory={openHistory}
         onSyncNow={handleCalendarSyncNow}
         onFixAccounts={onOpenSettings}
     />
 {/if}
+
+<MeetingHistoryPanel
+    open={historyOpen}
+    notebook={settings.dailyNoteNotebook}
+    calendar={settings.calendar}
+    detailOpen={meetingDetail !== null}
+    conclusionUpdates={historyConclusionUpdates}
+    onClose={closeHistory}
+    onOpenMeeting={(blockId) => void openMeeting(blockId)}
+    {mobile}
+/>
 
 <MeetingDetail
     open={meetingDetail !== null}

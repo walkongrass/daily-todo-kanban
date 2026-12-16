@@ -22,6 +22,7 @@
         calendarNames,
         search,
         onOpenMeeting,
+        onOpenHistory = () => undefined,
         onSyncNow,
         onFixAccounts,
         forwardDays = 0,
@@ -38,6 +39,7 @@
         calendarNames: Record<string, string>;
         search: string;
         onOpenMeeting(blockId: string): void;
+        onOpenHistory?(): void;
         onSyncNow(): void;
         onFixAccounts(): void;
         forwardDays?: number;
@@ -104,16 +106,26 @@
                     ? tf("meetingColumnSubtitleFuture", { count: forwardDays })
                     : t("meetingColumnSubtitle", "今日 · 按时间 · 不计入任务统计")}
             </span>
-            {#if todayPending.length > 0}
+            <div class="meeting-column-actions">
+                {#if todayPending.length > 0}
+                    <button
+                        class="meeting-pending-entry"
+                        type="button"
+                        data-testid="meeting-pending-entry"
+                        onclick={() => onOpenMeeting(todayPending[0].blockId)}
+                    >
+                        {tf("meetingPendingEntry", { count: todayPending.length })}
+                    </button>
+                {/if}
                 <button
-                    class="meeting-pending-entry"
+                    class="meeting-history-entry"
                     type="button"
-                    data-testid="meeting-pending-entry"
-                    onclick={() => onOpenMeeting(todayPending[0].blockId)}
+                    data-testid="meeting-history-entry"
+                    onclick={onOpenHistory}
                 >
-                    {tf("meetingPendingEntry", { count: todayPending.length })}
+                    {t("meetingHistoryEntry", "历史会议")}<span aria-hidden="true"> ›</span>
                 </button>
-            {/if}
+            </div>
         </header>
 
         <MeetingSyncBar
@@ -189,6 +201,13 @@
         color: var(--b3-theme-on-surface-light, #6b7280);
     }
 
+    .meeting-column-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+    }
+
     .meeting-pending-entry {
         border: none;
         background: transparent;
@@ -196,6 +215,17 @@
         cursor: pointer;
         padding: 0;
         font-size: 0.78rem;
+    }
+
+    .meeting-history-entry {
+        margin-left: auto;
+        border: none;
+        background: transparent;
+        color: var(--b3-theme-primary, #3b82f6);
+        cursor: pointer;
+        padding: 0;
+        font-size: 0.78rem;
+        font-weight: 600;
     }
 
     .meeting-pending-history {

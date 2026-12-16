@@ -68,6 +68,7 @@ setMessages({
     meetingPendingBanner: "过去 7 天有 {count} 场会议待补结论：{title}",
     meetingPendingEntry: "今日待补 {count}",
     meetingPendingHistory: "历史待补 {count}",
+    meetingHistoryEntry: "历史会议",
     cancelledStripCount: "已取消 {count}",
     cancelledTasksAria: "已取消任务",
     meetingStatsMeetings: "会议",
@@ -1645,6 +1646,46 @@ describe("KanbanBoard meeting column", () => {
         await fireEvent.click(getByTestId("meeting-pending-history-item"));
         expect(onCloseMeeting).not.toHaveBeenCalled();
         expect(onOpenMeeting).toHaveBeenCalledWith("h1");
+    });
+
+    it("opens the history panel from the meeting column entry without closing the drawers", async () => {
+        const onCloseMeeting = vi.fn();
+        const onCloseDetail = vi.fn();
+        const onOpenHistory = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([]),
+                calendarVisible: true,
+                meetings: [meeting()],
+                onCloseMeeting,
+                onCloseDetail,
+                onOpenHistory
+            }
+        });
+        await fireEvent.click(getByTestId("meeting-history-entry"));
+        expect(onOpenHistory).toHaveBeenCalledTimes(1);
+        expect(onCloseMeeting).not.toHaveBeenCalled();
+        expect(onCloseDetail).not.toHaveBeenCalled();
+    });
+
+    it("has no history entry in the meeting column when no calendar is configured", () => {
+        const { queryByTestId } = render(KanbanBoard, {
+            props: baseProps([])
+        });
+        expect(queryByTestId("meeting-history-entry")).toBeNull();
+    });
+
+    it("has no history entry in the desktop timeline view", async () => {
+        const { getByTestId, queryByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([]),
+                calendarVisible: true,
+                meetings: [meeting()]
+            }
+        });
+        await fireEvent.click(getByTestId("view-timeline"));
+        expect(getByTestId("timeline-view")).toBeTruthy();
+        expect(queryByTestId("meeting-history-entry")).toBeNull();
     });
 
     it("keeps the meeting panel open on a blank timeline click", async () => {

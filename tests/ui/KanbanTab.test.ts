@@ -92,6 +92,17 @@ vi.mock("@/model/calendar/runtime", () => ({
     runCalendarSync: vi.fn()
 }));
 
+// The history panel queries the kernel index; these tests cover the container
+// wiring around it, so the index and status reads are mocked at the model edge.
+vi.mock("@/model/calendar/history", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@/model/calendar/history")>();
+    return {
+        ...actual,
+        loadHistoryMeetings: vi.fn(),
+        readHistoryStatuses: vi.fn()
+    };
+});
+
 // Today's meeting reload reads kernel documents; the container tests only
 // need the store wiring, so keep that read empty.
 vi.mock("@/stores/calendarStore", async (importOriginal) => {
@@ -102,6 +113,12 @@ vi.mock("@/stores/calendarStore", async (importOriginal) => {
 import { configureAssetUpload } from "@/api";
 import { setMessages } from "@/i18n";
 import {
+    loadHistoryMeetings,
+    readHistoryStatuses,
+    type HistoryMeeting
+} from "@/model/calendar/history";
+import {
+    convertActionItem,
     getMeetingSummary,
     readConclusionArea,
     readMeetingDetail,
@@ -338,6 +355,8 @@ beforeEach(() => {
     calendarStore.set({ ...EMPTY_CALENDAR_VIEW });
     vi.mocked(readMeetingDetail).mockResolvedValue(null);
     vi.mocked(readConclusionArea).mockResolvedValue("");
+    vi.mocked(loadHistoryMeetings).mockResolvedValue([]);
+    vi.mocked(readHistoryStatuses).mockResolvedValue({});
     vi.mocked(getMeetingSummary).mockResolvedValue(null);
     vi.mocked(loadTasks).mockResolvedValue([]);
     vi.mocked(loadLogs).mockResolvedValue([]);
@@ -1463,6 +1482,211 @@ describe("historical pending meetings", () => {
         expect(get(calendarStore).pending).toEqual([
             { blockId: "h1", date: "2026-12-08", title: "历史会" }
         ]);
+    });
+});
+
+describe("meeting history panel", () => {
+    function historyEntry(
+        blockId: string,
+        overrides: Partial<MeetingEvent> = {}
+    ): HistoryMeeting {
+        return {
+            blockId,
+            event: {
+                accountId: "a1",
+                calendarHref: "https://cal.example/dav/c1/",
+                uid: `uid-${blockId}`,
+                recurrenceId: "",
+                href: "",
+                date: "2026-12-08",
+                start: "2026-12-08 10:00",
+                end: "2026-12-08 11:00",
+                allDay: false,
+                title: "历史会",
+                location: "",
+                attendees: [],
+                status: "confirmed",
+                rrule: "",
+                ...overrides
+            }
+        };
+    }
+
+    function storedFrom(entry: HistoryMeeting, hasConclusion: boolean): StoredMeeting {
+        return {
+            blockId: entry.blockId,
+            docId: `doc-${entry.blockId}`,
+            titleBlockId: null,
+            event: entry.event,
+            hasConclusion,
+            reschedulePending: false,
+            actionItems: []
+        };
+    }
+
+    it("opens on demand from the meeting column entry, not when the board mounts", async () => {
+        arrangeCalendar([]);
+        vi.mocked(loadHistoryMeetings).mockResolvedValue([
+            historyEntry("h1", { title: "历史会" })
+        ]);
+        vi.mocked(readHistoryStatuses).mockResolvedValue({ h1: false });
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("meeting-history-entry")).toBeTruthy());
+        expect(loadHistoryMeetings).not.toHaveBeenCalled();
+        expect(queryByTestId("meeting-history-panel")).toBeNull();
+
+        await fireEvent.click(getByTestId("meeting-history-entry"));
+        await waitFor(() => expect(getByTestId("meeting-history-item-h1")).toBeTruthy());
+        expect(loadHistoryMeetings).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(loadHistoryMeetings).mock.calls[0][0]).toBe("nb");
+        // nowStore is pinned to 2026-12-09 in this suite.
+        expect(vi.mocked(loadHistoryMeetings).mock.calls[0][2]).toBe("2026-12-09");
+        await waitFor(() =>
+            expect(getByTestId("meeting-history-badge-h1").textContent).toBe("待补结论")
+        );
+
+        await fireEvent.click(getByTestId("meeting-history-close"));
+        await waitFor(() => expect(queryByTestId("meeting-history-panel")).toBeNull());
+    });
+
+    it("opens a past meeting in the existing detail and returns to the list on close", async () => {
+        arrangeCalendar([]);
+        const entry = historyEntry("h1", { title: "历史会" });
+        vi.mocked(loadHistoryMeetings).mockResolvedValue([entry]);
+        vi.mocked(readHistoryStatuses).mockResolvedValue({ h1: false });
+        vi.mocked(readMeetingDetail).mockResolvedValue(storedFrom(entry, false));
+        vi.mocked(readConclusionArea).mockResolvedValue("");
+        const { getByTestId, queryByTestId } = renderTab();
+
+        await waitFor(() => expect(getByTestId("meeting-history-entry")).toBeTruthy());
+        await fireEvent.click(getByTestId("meeting-history-entry"));
+        await waitFor(() =>
+            expect(getByTestId("meeting-history-badge-h1").textContent).toBe("待补结论")
+        );
+        await fireEvent.click(getByTestId("meeting-history-item-h1"));
+        await waitFor(() => expect(getByTestId("meeting-detail")).toBeTruthy());
+        expect(readMeetingDetail).toHaveBeenCalledWith("h1");
+        expect(getByTestId("meeting-history-panel")).toBeTruthy();
+
+        await fireEvent.click(getByTestId("meeting-close"));
+        await waitFor(() => expect(queryByTestId("meeting-detail")).toBeNull());
+        expect(getByTestId("meeting-history-panel")).toBeTruthy();
+        expect(getByTestId("meeting-history-item-h1")).toBeTruthy();
+    });
+
+    it("updates the row badge after saving and clearing a conclusion and syncs the in-window pending list", async () => {
+        arrangeCalendar([]);
+        const entry = historyEntry("h1", { title: "历史会" });
+        vi.mocked(loadHistoryMeetings).mockResolvedValue([entry]);
+        vi.mocked(readHistoryStatuses).mockResolvedValue({ h1: false });
+        vi.mocked(readMeetingDetail)
+            .mockResolvedValueOnce(storedFrom(entry, false))
+            .mockResolvedValueOnce(storedFrom(entry, true))
+            .mockResolvedValue(storedFrom(entry, false));
+        vi.mocked(readConclusionArea).mockResolvedValue("");
+        const { getByTestId, queryByTestId } = renderTab();
+
+        await waitFor(() => expect(getByTestId("meeting-history-entry")).toBeTruthy());
+        await fireEvent.click(getByTestId("meeting-history-entry"));
+        await waitFor(() =>
+            expect(getByTestId("meeting-history-badge-h1").textContent).toBe("待补结论")
+        );
+        await fireEvent.click(getByTestId("meeting-history-item-h1"));
+        await waitFor(() => expect(getByTestId("meeting-detail")).toBeTruthy());
+
+        await fireEvent.input(getByTestId("meeting-conclusion-input"), {
+            target: { value: "结论" }
+        });
+        await fireEvent.click(getByTestId("meeting-save-conclusion"));
+        await waitFor(() =>
+            expect(getByTestId("meeting-history-badge-h1").textContent).toBe("已记录结论")
+        );
+        expect(get(calendarStore).pending).toEqual([]);
+
+        await fireEvent.input(getByTestId("meeting-conclusion-input"), {
+            target: { value: "" }
+        });
+        await fireEvent.click(getByTestId("meeting-save-conclusion"));
+        await waitFor(() =>
+            expect(getByTestId("meeting-history-badge-h1").textContent).toBe("待补结论")
+        );
+        await waitFor(() =>
+            expect(get(calendarStore).pending).toEqual([
+                { blockId: "h1", date: "2026-12-08", title: "历史会" }
+            ])
+        );
+        expect(queryByTestId("meeting-pending-history-item")).toBeTruthy();
+    });
+
+    it("only changes the badge when a conclusion outside the sync window is cleared", async () => {
+        arrangeCalendar([]);
+        const entry = historyEntry("old", {
+            date: "2026-11-20",
+            start: "2026-11-20 10:00",
+            end: "2026-11-20 11:00",
+            title: "旧会议"
+        });
+        vi.mocked(loadHistoryMeetings).mockResolvedValue([entry]);
+        vi.mocked(readHistoryStatuses).mockResolvedValue({ old: true });
+        vi.mocked(readMeetingDetail)
+            .mockResolvedValueOnce(storedFrom(entry, true))
+            .mockResolvedValue(storedFrom(entry, false));
+        vi.mocked(readConclusionArea).mockResolvedValueOnce("旧结论").mockResolvedValue("");
+        const { getByTestId } = renderTab();
+
+        await waitFor(() => expect(getByTestId("meeting-history-entry")).toBeTruthy());
+        await fireEvent.click(getByTestId("meeting-history-entry"));
+        await waitFor(() =>
+            expect(getByTestId("meeting-history-badge-old").textContent).toBe("已记录结论")
+        );
+        await fireEvent.click(getByTestId("meeting-history-item-old"));
+        await waitFor(() => expect(getByTestId("meeting-detail")).toBeTruthy());
+        await fireEvent.input(getByTestId("meeting-conclusion-input"), {
+            target: { value: "" }
+        });
+        await fireEvent.click(getByTestId("meeting-save-conclusion"));
+        await waitFor(() =>
+            expect(getByTestId("meeting-history-badge-old").textContent).toBe("待补结论")
+        );
+        expect(get(calendarStore).pending).toEqual([]);
+        expect(get(calendarStore).pendingCount).toBe(0);
+    });
+
+    it("converts an action item of a past meeting into a task starting on the meeting date", async () => {
+        arrangeCalendar([]);
+        const entry = historyEntry("h1", { title: "历史会" });
+        vi.mocked(loadHistoryMeetings).mockResolvedValue([entry]);
+        vi.mocked(readHistoryStatuses).mockResolvedValue({ h1: false });
+        vi.mocked(readMeetingDetail).mockResolvedValue({
+            ...storedFrom(entry, false),
+            actionItems: [{ id: "a1", text: "跟进事项", taskId: null, done: false }]
+        });
+        vi.mocked(readConclusionArea).mockResolvedValue("");
+        const { getByTestId } = renderTab();
+
+        await waitFor(() => expect(getByTestId("meeting-history-entry")).toBeTruthy());
+        await fireEvent.click(getByTestId("meeting-history-entry"));
+        await waitFor(() => expect(getByTestId("meeting-history-item-h1")).toBeTruthy());
+        await fireEvent.click(getByTestId("meeting-history-item-h1"));
+        await waitFor(() => expect(getByTestId("meeting-convert-a1")).toBeTruthy());
+        await fireEvent.click(getByTestId("meeting-convert-a1"));
+
+        await waitFor(() => expect(convertActionItem).toHaveBeenCalledTimes(1));
+        expect(vi.mocked(convertActionItem).mock.calls[0][0]).toBe("h1");
+        expect(vi.mocked(convertActionItem).mock.calls[0][1]).toBe("a1");
+        // The task start date follows the meeting date, even for past meetings.
+        expect(vi.mocked(convertActionItem).mock.calls[0][3]).toBe("2026-12-08");
+    });
+
+    it("shows the history panel full-screen on mobile from the grouped entry", async () => {
+        arrangeCalendar([]);
+        vi.mocked(loadHistoryMeetings).mockResolvedValue([historyEntry("h1")]);
+        vi.mocked(readHistoryStatuses).mockResolvedValue({ h1: false });
+        const { getByTestId } = renderMobileTab();
+        await waitFor(() => expect(getByTestId("mobile-history-entry")).toBeTruthy());
+        await fireEvent.click(getByTestId("mobile-history-entry"));
+        await waitFor(() => expect(getByTestId("meeting-history-item-h1")).toBeTruthy());
+        expect(getByTestId("meeting-history-panel").classList.contains("is-mobile")).toBe(true);
     });
 });
 

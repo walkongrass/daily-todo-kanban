@@ -37,6 +37,7 @@ setMessages(
         meetingPending: "待补结论",
         meetingPendingEntry: "今日待补 {count}",
         meetingPendingHistory: "历史待补 {count}",
+        meetingHistoryEntry: "历史会议",
         cancelledStripCount: "已取消 {count}",
         cancelledTasksAria: "已取消任务",
         filterToday: "今天",
@@ -168,6 +169,7 @@ function props(overrides: Record<string, unknown> = {}) {
         onOpenSettings: vi.fn(),
         onOpenDetail: vi.fn(),
         onOpenMeeting: vi.fn(),
+        onOpenHistory: vi.fn(),
         onCreate: vi.fn(),
         onToggleDone: vi.fn(),
         onLongPress: vi.fn(),
@@ -246,6 +248,26 @@ describe("MobileKanban grouped layout (B)", () => {
             "mobile-group-done"
         ]);
         expect(document.querySelector('[data-testid="meeting-sync-bar"]')).toBeNull();
+        expect(document.querySelector('[data-testid="mobile-history-entry"]')).toBeNull();
+    });
+
+    it("shows the history entry in the meeting group header and opens it", async () => {
+        const onOpenHistory = vi.fn();
+        render(MobileKanban, {
+            props: props({
+                calendarVisible: true,
+                meetings: [meeting()],
+                onOpenHistory,
+                calendarAccountCount: 1
+            })
+        });
+        const header = document.querySelector(
+            '[data-testid="mobile-group-meeting"] .mobile-group-header'
+        );
+        const entry = header?.querySelector('[data-testid="mobile-history-entry"]');
+        expect(entry?.textContent).toContain("历史会议");
+        await fireEvent.click(entry as Element);
+        expect(onOpenHistory).toHaveBeenCalledTimes(1);
     });
 
     it("folds the cancelled group into a row that expands and collapses", async () => {
@@ -542,6 +564,48 @@ describe("MobileKanban paged layout (A)", () => {
         expect(future?.textContent).toContain("明日评审");
         const pill = document.querySelector('[data-testid="mobile-pill-meeting"]');
         expect(pill?.textContent).toContain("2");
+    });
+
+    it("shows the history entry at the top of the meeting page and opens it", async () => {
+        localStorage.setItem("daily-todo-mobile-layout", "paged");
+        const onOpenHistory = vi.fn();
+        render(MobileKanban, {
+            props: props({
+                calendarVisible: true,
+                meetings: [meeting()],
+                onOpenHistory,
+                calendarAccountCount: 1
+            })
+        });
+        const page = document.querySelector('[data-testid="mobile-page-meeting"]');
+        const entry = page?.querySelector('[data-testid="mobile-history-entry"]');
+        expect(entry?.textContent).toContain("历史会议");
+        await fireEvent.click(entry as Element);
+        expect(onOpenHistory).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows the history entry at the top of the timeline layout when a calendar is visible", async () => {
+        localStorage.setItem("daily-todo-mobile-layout", "timeline");
+        const onOpenHistory = vi.fn();
+        render(MobileKanban, {
+            props: props({
+                calendarVisible: true,
+                meetings: [meeting()],
+                onOpenHistory,
+                calendarAccountCount: 1
+            })
+        });
+        const timeline = document.querySelector('[data-testid="mobile-timeline"]');
+        const entry = timeline?.querySelector('[data-testid="mobile-history-entry"]');
+        expect(entry?.textContent).toContain("历史会议");
+        await fireEvent.click(entry as Element);
+        expect(onOpenHistory).toHaveBeenCalledTimes(1);
+    });
+
+    it("hides the history entry in the timeline layout when no calendar is visible", () => {
+        localStorage.setItem("daily-todo-mobile-layout", "timeline");
+        render(MobileKanban, { props: props() });
+        expect(document.querySelector('[data-testid="mobile-history-entry"]')).toBeNull();
     });
 
     it("cycles grouped → paged → timeline → grouped and remembers the timeline", async () => {

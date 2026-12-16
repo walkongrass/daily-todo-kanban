@@ -57,6 +57,7 @@
         calendarCalendarNames = {},
         calendarForwardDays = 0,
         onOpenMeeting = () => undefined,
+        onOpenHistory = () => undefined,
         onSyncNow = () => undefined,
         onFixAccounts = () => undefined
     }: {
@@ -95,6 +96,7 @@
         calendarCalendarNames?: Record<string, string>;
         calendarForwardDays?: number;
         onOpenMeeting?(blockId: string): void;
+        onOpenHistory?(): void;
         onSyncNow?(): void;
         onFixAccounts?(): void;
     } = $props();
@@ -544,12 +546,12 @@
         if (!(event.target instanceof Element)) {
             return;
         }
-        // Meeting cards, their pending entry and history rows have their own
-        // open handlers; treating them as blank would close the panel the
-        // click is opening.
+        // Meeting cards, their pending entry, history rows and the history
+        // entry have their own handlers; treating them as blank would close
+        // the panel the click is opening.
         if (
             event.target.closest(
-                ".meeting-card, .meeting-pending-entry, .meeting-pending-history-item"
+                ".meeting-card, .meeting-pending-entry, .meeting-pending-history-item, .meeting-history-entry"
             )
         ) {
             clearClickTimer();
@@ -853,6 +855,7 @@
                 forwardDays={calendarForwardDays}
                 search={filter.search}
                 {onOpenMeeting}
+                {onOpenHistory}
                 {onSyncNow}
                 {onFixAccounts}
             />
