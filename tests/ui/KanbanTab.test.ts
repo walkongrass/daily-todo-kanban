@@ -8,6 +8,7 @@ import type { Task } from "@/model/tasks";
 import { confirm, openMobileFileById, openTab, showMessage } from "siyuan";
 import type { App } from "siyuan";
 import { getBlockRootId } from "@/api";
+import { createPluginUpdateController, UPDATE_SUCCESS_KEY, type CacheStorage } from "@/model/pluginUpdate";
 
 // The kernel-facing modules are mocked; the container wiring (store updates,
 // id handoff and log reloading) is what this test verifies.
@@ -148,6 +149,15 @@ import { fetchAssetBytes, probeAsset } from "@/ui/assetTransport";
 import { saveBlobFile, saveTextFile } from "@/ui/saveFile";
 
 setMessages({
+    updateTo: "更新到 v{version}",
+    updateShort: "更新 v{version}",
+    updateHint: "更新到 v{version}（不会影响看板与任务数据）",
+    updateInProgress: "正在更新…",
+    updateRetry: "重试更新",
+    updateRetryAria: "重试更新到 v{version}",
+    updateFailed: "更新到 v{version} 失败：{reason}",
+    updateFailedNoReason: "更新到 v{version} 失败，请稍后重试",
+    updateSuccess: "已更新到 v{version}",
     topBarTitle: "任务看板",
     filterAll: "全部",
     filterToday: "今天",
@@ -1960,5 +1970,179 @@ describe("task description and progress rich-text container wiring", () => {
         await waitFor(() =>
             expect((getByTestId("log-input") as HTMLTextAreaElement).value).toBe("")
         );
+    });
+});
+
+describe("KanbanTab plugin update pill", () => {
+    function updatedPackage(current = "1.5.6", latest = "1.5.7") {
+        return {
+            plugins: [
+                {
+                    installed: { name: "daily-todo-kanban", version: current, disallowUpdate: false },
+                    available: { name: "daily-todo-kanban", version: latest, disallowUpdate: false }
+                }
+            ]
+        };
+    }
+
+    function memoryStorage(initial: Record<string, string> = {}): CacheStorage & { store: Record<string, string> } {
+        const store = { ...initial };
+        return {
+            store,
+            getItem: (key: string) => (key in store ? store[key] : null),
+            setItem: (key: string, value: string) => {
+                store[key] = value;
+            },
+            removeItem: (key: string) => {
+                delete store[key];
+            }
+        };
+    }
+
+    function makeController(
+        updateImpl: () => Promise<unknown>,
+        storage: CacheStorage = memoryStorage(),
+        log?: string[]
+    ) {
+        return createPluginUpdateController({
+            currentVersion: "1.5.6",
+            frontend: "desktop",
+            now: () => new Date("2026-12-16T05:10:00.000Z"),
+            storage,
+            transport: async (url: string) => {
+                log?.push(url);
+                if (url === "/api/bazaar/getUpdatedPackage") {
+                    return updatedPackage();
+                }
+                return updateImpl();
+            }
+        });
+    }
+
+    function renderWithUpdate(update: ReturnType<typeof makeController>) {
+        return render(KanbanTab, {
+            props: { app: APP, onOpenSettings: vi.fn(), update }
+        });
+    }
+
+    it("shows the pill right after the settings gear and updates directly to success", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([]);
+        const log: string[] = [];
+        const storage = memoryStorage();
+        const controller = makeController(async () => null, storage, log);
+        const { getByTestId, queryByTestId } = renderWithUpdate(controller);
+
+        await waitFor(() => expect(getByTestId("update-pill")).toBeTruthy());
+        const settings = getByTestId("open-settings");
+        expect(settings.nextElementSibling?.getAttribute("data-testid")).toBe("update-pill");
+        const pill = getByTestId("update-pill") as HTMLButtonElement;
+        expect(pill.textContent?.trim()).toBe("更新到 v1.5.7");
+        expect(pill.dataset.state).toBe("available");
+        expect(pill.title).toBe("更新到 v1.5.7（不会影响看板与任务数据）");
+
+        await fireEvent.click(pill);
+        await waitFor(() => expect(showMessage).toHaveBeenCalledWith("已更新到 v1.5.7", 5000), {
+            timeout: 3000
+        });
+        await waitFor(() => expect(queryByTestId("update-pill")).toBeNull());
+        expect(log).toEqual(["/api/bazaar/getUpdatedPackage", "/api/bazaar/updateBazaarPackage"]);
+        // The marker is consumed exactly once by the success toast.
+        expect(storage.store[UPDATE_SUCCESS_KEY]).toBeUndefined();
+    });
+
+    it("toasts the kernel reason on failure, shows the retry pill and retries on click", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([]);
+        let attempts = 0;
+        const controller = makeController(async () => {
+            attempts += 1;
+            if (attempts === 1) {
+                throw new Error("marketplace package update not allowed");
+            }
+            return null;
+        });
+        const { getByTestId, queryByTestId } = renderWithUpdate(controller);
+        await waitFor(() => expect(getByTestId("update-pill")).toBeTruthy());
+
+        await fireEvent.click(getByTestId("update-pill"));
+        await waitFor(() =>
+            expect(showMessage).toHaveBeenCalledWith(
+                "更新到 v1.5.7 失败：marketplace package update not allowed",
+                6000,
+                "error"
+            )
+        );
+        const retry = getByTestId("update-pill") as HTMLButtonElement;
+        expect(retry.dataset.state).toBe("failed");
+        expect(retry.textContent?.trim()).toBe("重试更新");
+        expect(retry.getAttribute("aria-label")).toBe("重试更新到 v1.5.7");
+        expect(retry.classList.contains("is-failed")).toBe(true);
+
+        vi.mocked(showMessage).mockClear();
+        await fireEvent.click(retry);
+        await waitFor(() => expect(showMessage).toHaveBeenCalledWith("已更新到 v1.5.7", 5000), {
+            timeout: 3000
+        });
+        await waitFor(() => expect(queryByTestId("update-pill")).toBeNull());
+        expect(attempts).toBe(2);
+    });
+
+    it("shows the success toast once for a marker left by the reloaded plugin", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([]);
+        const storage = memoryStorage({
+            [UPDATE_SUCCESS_KEY]: JSON.stringify({ version: "1.5.7", at: "2026-12-16T05:10:00.000Z" })
+        });
+        const controller = createPluginUpdateController({
+            currentVersion: "1.5.7",
+            frontend: "desktop",
+            transport: async () => ({ plugins: [] }),
+            storage
+        });
+        renderWithUpdate(controller);
+        await waitFor(() => expect(showMessage).toHaveBeenCalledWith("已更新到 v1.5.7", 5000));
+        expect(storage.store[UPDATE_SUCCESS_KEY]).toBeUndefined();
+        expect(controller.consumeSuccessNotice()).toBeNull();
+    });
+
+    it("re-checks for updates when the desktop refresh button is clicked", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([]);
+        const log: string[] = [];
+        const controller = makeController(async () => null, memoryStorage(), log);
+        const { getByTestId } = renderWithUpdate(controller);
+        await waitFor(() => expect(getByTestId("update-pill")).toBeTruthy());
+        expect(log.filter((url) => url === "/api/bazaar/getUpdatedPackage")).toHaveLength(1);
+
+        await fireEvent.click(getByTestId("refresh-button"));
+        await waitFor(() =>
+            expect(log.filter((url) => url === "/api/bazaar/getUpdatedPackage")).toHaveLength(2)
+        );
+    });
+
+    it("stays hidden without an update and in mobile layout shows the mobile pill", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([]);
+        const hidden = createPluginUpdateController({
+            currentVersion: "1.5.7",
+            frontend: "desktop",
+            transport: async () => ({ plugins: [] }),
+            storage: memoryStorage()
+        });
+        const desktop = render(KanbanTab, {
+            props: { app: APP, onOpenSettings: vi.fn(), update: hidden }
+        });
+        await waitFor(() => expect(desktop.getByTestId("open-settings")).toBeTruthy());
+        await tick();
+        expect(desktop.queryByTestId("update-pill")).toBeNull();
+        expect(desktop.getByTestId("open-settings").previousElementSibling?.getAttribute("data-testid")).not.toBe("update-pill");
+        desktop.unmount();
+
+        const mobileController = makeController(async () => null);
+        const mobileRender = render(KanbanTab, {
+            props: { app: APP, onOpenSettings: vi.fn(), mobile: true, onClose: vi.fn(), update: mobileController }
+        });
+        await waitFor(() => expect(mobileRender.getByTestId("mobile-update-pill")).toBeTruthy());
+        const pill = mobileRender.getByTestId("mobile-update-pill") as HTMLButtonElement;
+        expect(pill.textContent?.trim()).toBe("更新 v1.5.7");
+        expect(pill.getAttribute("aria-label")).toBe("更新到 v1.5.7");
+        expect(pill.previousElementSibling?.getAttribute("data-testid")).toBe("mobile-layout-toggle");
+        expect(pill.nextElementSibling?.getAttribute("data-testid")).toBe("mobile-settings");
     });
 });

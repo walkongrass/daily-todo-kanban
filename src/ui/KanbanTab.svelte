@@ -129,6 +129,16 @@
      * One click updates directly (no confirmation). The controller owns the
      * disabled/updating state and retry; this only reports the outcome toast.
      */
+    /** Shows the success toast once for a marker left by a successful update. */
+    function announceUpdateSuccess(): boolean {
+        const version = update?.consumeSuccessNotice() ?? null;
+        if (version === null) {
+            return false;
+        }
+        showMessage(tf("updateSuccess", { version }), 5000);
+        return true;
+    }
+
     async function handlePluginUpdate(): Promise<void> {
         if (!update) {
             return;
@@ -136,7 +146,12 @@
         const version = update.getState().latestVersion;
         const ok = await update.update();
         if (ok) {
-            showMessage(tf("updateSuccess", { version }), 5000);
+            // The kernel reloads the plugin right after success; the reloaded
+            // instance shows the success toast from the marker. If this old
+            // instance is still alive after 1.5s and the marker was not
+            // consumed yet, show it here once and clear the marker.
+            const successTimer = setTimeout(() => announceUpdateSuccess(), 1500);
+            void successTimer;
             return;
         }
         const state = update.getState();
@@ -214,6 +229,13 @@
 
     onMount(() => {
         void update?.check();
+        // After a kernel-driven plugin reload the previous instance may write
+        // the success marker just after this instance mounts; check once now
+        // and once more shortly after.
+        if (!announceUpdateSuccess()) {
+            const successNoticeTimer = setTimeout(() => announceUpdateSuccess(), 2000);
+            void successNoticeTimer;
+        }
         const unsubscribeSettings = settingsStore.subscribe((value) => {
             const previousNotebook = settings.dailyNoteNotebook;
             settings = value;

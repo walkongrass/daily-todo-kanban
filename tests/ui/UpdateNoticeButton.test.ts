@@ -14,8 +14,7 @@ setMessages(
         updateRetryAria: "重试更新到 v{version}",
         updateFailed: "更新到 v{version} 失败：{reason}",
         updateFailedNoReason: "更新到 v{version} 失败，请稍后重试",
-        updateSuccess: "已更新到 v{version}",
-        updateSuccessRestart: "已更新到 v{version}，重启思源后生效"
+        updateSuccess: "已更新到 v{version}"
     },
     "zh-CN"
 );

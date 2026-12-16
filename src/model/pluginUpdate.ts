@@ -9,6 +9,8 @@ export const UPDATE_CHECK_TTL_MS = 30 * 60 * 1000;
 export const UPDATE_REFRESH_DEBOUNCE_MS = 30 * 1000;
 /** localStorage key holding the last check attempt and latest version. */
 export const UPDATE_CACHE_KEY = "siyuan-todo-kanban-update-check-v1";
+/** localStorage marker written on success, consumed once by the reloaded plugin. */
+export const UPDATE_SUCCESS_KEY = "siyuan-todo-kanban-update-success-v1";
 /** Failure reason shown in the toast is truncated to this many characters. */
 export const UPDATE_REASON_MAX_LENGTH = 60;
 
@@ -93,30 +95,94 @@ export function isNewerVersion(latest: string, current: string): boolean {
 
 export type UpdateTransport = (url: string, body?: Record<string, unknown>) => Promise<any>;
 
-function versionOf(candidate: unknown): string | null {
-    if (candidate === null || typeof candidate !== "object") {
-        return null;
-    }
-    const value = (candidate as { version?: unknown }).version;
-    return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-}
-
-function nameOf(candidate: unknown): string {
-    if (candidate === null || typeof candidate !== "object") {
-        return "";
-    }
-    const record = candidate as { name?: unknown; packageName?: unknown };
-    if (typeof record.name === "string") {
-        return record.name;
-    }
-    return typeof record.packageName === "string" ? record.packageName : "";
+export interface DetectedUpdate {
+    /** Bazaar's latest version (available.version). */
+    latestVersion: string;
+    /** Kernel-scanned installed version (installed.version). */
+    currentVersion: string;
+    /** New version requires a newer SiYuan / incompatible platform. */
+    disallowUpdate: boolean;
 }
 
 /**
- * Extracts the latest bazaar version for `packageName` from the response of
- * /api/bazaar/getBazaarPlugin, tolerating the kernel's array/object shapes.
+ * Parses the response of /api/bazaar/getUpdatedPackage: the kernel lists only
+ * packages whose installed semver is lower than the online semver.
+ */
+export function parseUpdatedPackage(
+    data: unknown,
+    packageName: string = UPDATE_PACKAGE_NAME
+): DetectedUpdate | null {
+    if (data === null || typeof data !== "object") {
+        return null;
+    }
+    const plugins = (data as { plugins?: unknown }).plugins;
+    if (!Array.isArray(plugins)) {
+        return null;
+    }
+    const hit = plugins.find((entry) => {
+        if (entry === null || typeof entry !== "object") {
+            return false;
+        }
+        const record = entry as { installed?: { name?: unknown }; available?: { name?: unknown } };
+        return record.installed?.name === packageName && record.available?.name === packageName;
+    }) as
+        | {
+              installed?: { version?: unknown };
+              available?: { version?: unknown; disallowUpdate?: unknown };
+          }
+        | undefined;
+    if (hit === undefined) {
+        return null;
+    }
+    const latest = typeof hit.available?.version === "string" ? hit.available.version.trim() : "";
+    const current = typeof hit.installed?.version === "string" ? hit.installed.version.trim() : "";
+    if (latest === "" || current === "") {
+        return null;
+    }
+    return {
+        latestVersion: latest,
+        currentVersion: current,
+        disallowUpdate: hit.available?.disallowUpdate === true
+    };
+}
+
+/**
+ * Preferred detection call: /api/bazaar/getUpdatedPackage lists only plugins
+ * with an update and returns code 1 (without a kernel toast) when offline.
+ */
+export async function detectAvailableUpdate(
+    transport: UpdateTransport,
+    frontend: string,
+    packageName: string = UPDATE_PACKAGE_NAME
+): Promise<DetectedUpdate | null> {
+    const data = await transport("/api/bazaar/getUpdatedPackage", { frontend });
+    return parseUpdatedPackage(data, packageName);
+}
+
+/**
+ * Tolerant version extractor for /api/bazaar/getBazaarPlugin responses (the
+ * plugin detail endpoint). Kept alongside the preferred getUpdatedPackage
+ * flow; callers must pass keyword=packageName so the kernel does not return
+ * the whole 1.34 MB catalogue.
  */
 export function extractBazaarVersion(data: unknown, packageName: string = UPDATE_PACKAGE_NAME): string | null {
+    const versionOf = (candidate: unknown): string | null => {
+        if (candidate === null || typeof candidate !== "object") {
+            return null;
+        }
+        const value = (candidate as { version?: unknown }).version;
+        return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+    };
+    const nameOf = (candidate: unknown): string => {
+        if (candidate === null || typeof candidate !== "object") {
+            return "";
+        }
+        const record = candidate as { name?: unknown; packageName?: unknown };
+        if (typeof record.name === "string") {
+            return record.name;
+        }
+        return typeof record.packageName === "string" ? record.packageName : "";
+    };
     if (Array.isArray(data)) {
         const named = data.find((item) => nameOf(item) === packageName);
         if (named !== undefined) {
@@ -130,7 +196,7 @@ export function extractBazaarVersion(data: unknown, packageName: string = UPDATE
     }
     if (data !== null && typeof data === "object") {
         const record = data as Record<string, unknown>;
-        for (const key of ["plugins", "packages", "list", "items"]) {
+        for (const key of ["packages", "plugins", "list", "items"]) {
             if (Array.isArray(record[key])) {
                 const nested = extractBazaarVersion(record[key], packageName);
                 if (nested !== null) {
@@ -174,8 +240,8 @@ export async function requestPluginUpdate(
     await transport("/api/bazaar/updateBazaarPackage", {
         packageType: "plugins",
         packageName,
-        keyword: "",
-        frontend
+        frontend,
+        keyword: packageName
     });
 }
 
@@ -203,6 +269,7 @@ export interface UpdateCache {
 export interface CacheStorage {
     getItem(key: string): string | null;
     setItem(key: string, value: string): void;
+    removeItem?(key: string): void;
 }
 
 function defaultStorage(): CacheStorage | null {
@@ -216,6 +283,7 @@ function defaultStorage(): CacheStorage | null {
 // ---- Controller ----
 
 export interface PluginUpdateControllerOptions {
+    /** Build-time version fallback; live checks use the kernel's installed.version. */
     currentVersion: string;
     frontend: string;
     transport?: UpdateTransport;
@@ -240,6 +308,12 @@ export interface PluginUpdateController {
     checkForRefresh(): Promise<void>;
     /** Runs the kernel update; resolves true on success. */
     update(): Promise<boolean>;
+    /**
+     * Returns and clears the success marker written by the previous plugin
+     * instance (the kernel reloads the plugin right after a successful
+     * update, so the reloaded instance shows the success toast once).
+     */
+    consumeSuccessNotice(): string | null;
 }
 
 function errorText(error: unknown): string {
@@ -313,18 +387,40 @@ export function createPluginUpdateController(
         }
     };
 
+    const clearKey = (key: string): void => {
+        if (storage === null) {
+            return;
+        }
+        try {
+            if (typeof storage.removeItem === "function") {
+                storage.removeItem(key);
+            } else {
+                storage.setItem(key, "");
+            }
+        } catch {
+            // ignore
+        }
+    };
+
     const initialCache = readCache();
     if (initialCache?.handledVersion) {
         handledVersion = initialCache.handledVersion;
     }
 
-    const applyLatest = (latest: string, checkedAtMs: number, handled: string): void => {
+    const applyLatest = (
+        latest: string,
+        checkedAtMs: number,
+        handled: string,
+        kernelCurrent?: string
+    ): void => {
+        const current = kernelCurrent !== undefined && kernelCurrent !== "" ? kernelCurrent : state.currentVersion;
         const offer =
             latest !== "" &&
-            isNewerVersion(latest, state.currentVersion) &&
+            isNewerVersion(latest, current) &&
             (handled === "" || isNewerVersion(latest, handled));
         publish({
             ...state,
+            currentVersion: current,
             phase: offer ? "available" : "idle",
             latestVersion: offer ? latest : "",
             error: "",
@@ -353,24 +449,32 @@ export function createPluginUpdateController(
         }
         checkInFlight = (async () => {
             try {
-                const latest = await fetchLatestPluginVersion(transport, frontend, packageName);
+                const detected = await detectAvailableUpdate(transport, frontend, packageName);
                 const checkedMs = now().getTime();
                 const baseHandled = cached?.handledVersion || handledVersion;
-                if (latest === null) {
-                    // Empty/unparseable bazaar data: silent failure; remember the
-                    // attempt so the TTL does not hammer the kernel.
+                if (detected === null || detected.disallowUpdate || !isNewerVersion(detected.latestVersion, detected.currentVersion)) {
+                    // No update, not listed yet, or the new version cannot be
+                    // installed on this SiYuan (disallowUpdate): stay hidden.
+                    // Record the attempt so the TTL applies.
                     writeCache({
                         checkedAt: checkedMs,
-                        latest: cached?.latest ?? "",
+                        latest: "",
                         handledVersion: baseHandled
                     });
-                    publish(keepVisible ? previous : { ...previous, phase: "idle" });
+                    publish({
+                        ...state,
+                        currentVersion: detected?.currentVersion ?? previous.currentVersion,
+                        phase: "idle",
+                        latestVersion: "",
+                        error: "",
+                        lastCheckedAt: new Date(checkedMs).toISOString()
+                    });
                     return;
                 }
-                writeCache({ checkedAt: checkedMs, latest, handledVersion: baseHandled });
-                applyLatest(latest, checkedMs, baseHandled);
+                writeCache({ checkedAt: checkedMs, latest: detected.latestVersion, handledVersion: baseHandled });
+                applyLatest(detected.latestVersion, checkedMs, baseHandled, detected.currentVersion);
             } catch {
-                // Offline / bazaar cache unavailable: silent, no toast.
+                // Offline / kernel error (code 1): silent, no toast, no latest.
                 const failedMs = now().getTime();
                 writeCache({
                     checkedAt: failedMs,
@@ -422,12 +526,48 @@ export function createPluginUpdateController(
                     latest: target,
                     handledVersion: target
                 });
+                // The kernel reloads the plugin right after a successful
+                // update; leave a marker so the reloaded instance shows the
+                // success toast exactly once.
+                if (storage !== null) {
+                    try {
+                        storage.setItem(
+                            UPDATE_SUCCESS_KEY,
+                            JSON.stringify({ version: target, at: new Date(completedMs).toISOString() })
+                        );
+                    } catch {
+                        // ignore storage failures
+                    }
+                }
                 // Hidden: the updated version is never offered again.
                 publish({ ...state, phase: "idle", latestVersion: "", error: "" });
                 return true;
             } catch (error) {
                 publish({ ...state, phase: "failed", error: errorText(error) });
                 return false;
+            }
+        },
+
+        consumeSuccessNotice(): string | null {
+            if (storage === null) {
+                return null;
+            }
+            try {
+                const raw = storage.getItem(UPDATE_SUCCESS_KEY);
+                if (raw === null || raw === "") {
+                    return null;
+                }
+                clearKey(UPDATE_SUCCESS_KEY);
+                let version = "";
+                try {
+                    const parsed = JSON.parse(raw) as { version?: unknown };
+                    version = typeof parsed.version === "string" ? parsed.version : "";
+                } catch {
+                    version = raw.trim();
+                }
+                return version === "" ? null : version;
+            } catch {
+                return null;
             }
         }
     };

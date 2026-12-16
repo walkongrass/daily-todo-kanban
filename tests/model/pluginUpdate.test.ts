@@ -6,12 +6,15 @@ import {
     UPDATE_PACKAGE_NAME,
     UPDATE_REFRESH_DEBOUNCE_MS,
     UPDATE_REASON_MAX_LENGTH,
+    UPDATE_SUCCESS_KEY,
     compareVersions,
     createPluginUpdateController,
+    detectAvailableUpdate,
     extractBazaarVersion,
     fetchLatestPluginVersion,
     initialUpdateState,
     isNewerVersion,
+    parseUpdatedPackage,
     parseVersion,
     requestPluginUpdate,
     truncateUpdateReason,
@@ -39,8 +42,8 @@ describe("version comparison", () => {
         expect(compareVersions("1.5.10", "1.5.7")).toBe(1);
         expect(compareVersions("1.6.0", "1.5.99")).toBe(1);
         expect(compareVersions("2.0.0", "1.99.99")).toBe(1);
-        expect(compareVersions("1.5.7-beta.1", "1.5.7")).toBe(-1);
-        expect(compareVersions("1.5.7", "1.5.7-beta.1")).toBe(1);
+        expect(compareVersions("1.5.7-rc.1", "1.5.7")).toBe(-1);
+        expect(compareVersions("1.5.7", "1.5.7-rc.1")).toBe(1);
         expect(compareVersions("bad", "1.5.6")).toBeNull();
     });
 
@@ -69,7 +72,44 @@ describe("truncateUpdateReason", () => {
     });
 });
 
-describe("extractBazaarVersion", () => {
+describe("getUpdatedPackage parsing", () => {
+    const hit = {
+        installed: { name: UPDATE_PACKAGE_NAME, version: "1.5.4", disallowUpdate: false },
+        available: { name: UPDATE_PACKAGE_NAME, version: "1.5.5", disallowUpdate: false }
+    };
+
+    it("extracts a matching outdated plugin with its kernel versions", () => {
+        expect(parseUpdatedPackage({ plugins: [hit], widgets: [], icons: [] })).toEqual({
+            latestVersion: "1.5.5",
+            currentVersion: "1.5.4",
+            disallowUpdate: false
+        });
+    });
+
+    it("reports disallowUpdate from the available entry", () => {
+        const blocked = { ...hit, available: { ...hit.available, disallowUpdate: true } };
+        expect(parseUpdatedPackage({ plugins: [blocked] })?.disallowUpdate).toBe(true);
+    });
+
+    it("returns null for empty, unrelated or malformed payloads", () => {
+        expect(parseUpdatedPackage({ plugins: [] })).toBeNull();
+        expect(parseUpdatedPackage({ plugins: [{ installed: { name: "other" }, available: { name: "other", version: "2.0.0" } }] })).toBeNull();
+        expect(parseUpdatedPackage({ plugins: [{ installed: { name: UPDATE_PACKAGE_NAME, version: "1.5.4" }, available: { name: UPDATE_PACKAGE_NAME } }] })).toBeNull();
+        expect(parseUpdatedPackage({ plugins: [null] })).toBeNull();
+        expect(parseUpdatedPackage(null)).toBeNull();
+        expect(parseUpdatedPackage({})).toBeNull();
+        expect(parseUpdatedPackage([])).toBeNull();
+    });
+
+    it("queries getUpdatedPackage with only the frontend", async () => {
+        const transport = vi.fn().mockResolvedValue({ plugins: [hit] });
+        const detected = await detectAvailableUpdate(transport, "desktop");
+        expect(detected).toEqual({ latestVersion: "1.5.5", currentVersion: "1.5.4", disallowUpdate: false });
+        expect(transport).toHaveBeenCalledWith("/api/bazaar/getUpdatedPackage", { frontend: "desktop" });
+    });
+});
+
+describe("getBazaarPlugin helpers", () => {
     it("reads common response shapes", () => {
         expect(extractBazaarVersion({ version: "1.5.7" })).toBe("1.5.7");
         expect(
@@ -78,12 +118,10 @@ describe("extractBazaarVersion", () => {
                 { name: UPDATE_PACKAGE_NAME, version: "1.5.7" }
             ])
         ).toBe("1.5.7");
-        expect(extractBazaarVersion([{ name: UPDATE_PACKAGE_NAME, version: "1.5.7" }])).toBe("1.5.7");
-        expect(extractBazaarVersion([{ version: "1.5.7" }])).toBe("1.5.7");
-        expect(extractBazaarVersion({ plugins: [{ name: UPDATE_PACKAGE_NAME, version: "1.5.8" }] })).toBe(
+        expect(extractBazaarVersion({ packages: [{ name: UPDATE_PACKAGE_NAME, version: "1.5.8" }] })).toBe(
             "1.5.8"
         );
-        expect(extractBazaarVersion({ [UPDATE_PACKAGE_NAME]: { version: "1.5.9" } })).toBe("1.5.9");
+        expect(extractBazaarVersion([{ name: UPDATE_PACKAGE_NAME, version: "1.5.7" }])).toBe("1.5.7");
         expect(extractBazaarVersion({ name: UPDATE_PACKAGE_NAME, version: " 1.5.10 " })).toBe("1.5.10");
     });
 
@@ -94,11 +132,9 @@ describe("extractBazaarVersion", () => {
         expect(extractBazaarVersion([{ name: "other", version: "1.0.0" }, { name: "x" }])).toBeNull();
         expect(extractBazaarVersion({ version: "" })).toBeNull();
     });
-});
 
-describe("bazaar transport calls", () => {
-    it("queries getBazaarPlugin with the frontend and keyword", async () => {
-        const transport = vi.fn().mockResolvedValue({ name: UPDATE_PACKAGE_NAME, version: "1.5.7" });
+    it("always passes keyword=packageName to getBazaarPlugin", async () => {
+        const transport = vi.fn().mockResolvedValue({ packages: [{ name: UPDATE_PACKAGE_NAME, version: "1.5.7" }] });
         const latest = await fetchLatestPluginVersion(transport, "desktop");
         expect(latest).toBe("1.5.7");
         expect(transport).toHaveBeenCalledWith("/api/bazaar/getBazaarPlugin", {
@@ -106,20 +142,33 @@ describe("bazaar transport calls", () => {
             keyword: UPDATE_PACKAGE_NAME
         });
     });
+});
 
-    it("calls updateBazaarPackage with the marketplace update payload", async () => {
+describe("update transport call", () => {
+    it("sends the exact updateBazaarPackage payload including keyword", async () => {
         const transport = vi.fn().mockResolvedValue(null);
         await requestPluginUpdate(transport, "desktop");
         expect(transport).toHaveBeenCalledWith("/api/bazaar/updateBazaarPackage", {
             packageType: "plugins",
             packageName: UPDATE_PACKAGE_NAME,
-            keyword: "",
-            frontend: "desktop"
+            frontend: "desktop",
+            keyword: UPDATE_PACKAGE_NAME
         });
     });
 });
 
 type TestTransport = UpdateTransport & { calls: Array<{ url: string; body?: Record<string, unknown> }> };
+
+function updatedPackage(current = "1.5.6", latest = "1.5.7", disallowUpdate = false) {
+    return {
+        plugins: [
+            {
+                installed: { name: UPDATE_PACKAGE_NAME, version: current, disallowUpdate: false },
+                available: { name: UPDATE_PACKAGE_NAME, version: latest, disallowUpdate }
+            }
+        ]
+    };
+}
 
 function makeTransport(
     handlers: {
@@ -130,8 +179,8 @@ function makeTransport(
     const calls: Array<{ url: string; body?: Record<string, unknown> }> = [];
     const transport = (async (url: string, body?: Record<string, unknown>) => {
         calls.push({ url, body });
-        if (url === "/api/bazaar/getBazaarPlugin") {
-            return handlers.check ? handlers.check() : { version: "1.5.7" };
+        if (url === "/api/bazaar/getUpdatedPackage") {
+            return handlers.check ? handlers.check() : updatedPackage();
         }
         if (url === "/api/bazaar/updateBazaarPackage") {
             return handlers.update ? handlers.update() : null;
@@ -151,6 +200,9 @@ function memoryStorage(initial: Record<string, string> = {}): CacheStorage & { s
         },
         setItem(key: string, value: string) {
             store[key] = value;
+        },
+        removeItem(key: string) {
+            delete store[key];
         }
     };
 }
@@ -166,7 +218,7 @@ function clock(start = "2026-12-16T05:10:00.000Z"): { now: () => Date; advance: 
 }
 
 describe("plugin update controller", () => {
-    it("starts idle and hidden with the current version", () => {
+    it("starts idle and hidden with the build version fallback", () => {
         const controller = createPluginUpdateController({
             currentVersion: "1.5.6",
             frontend: "desktop",
@@ -183,12 +235,13 @@ describe("plugin update controller", () => {
         expect(initialUpdateState("1.5.6").phase).toBe("idle");
     });
 
-    it("moves to available when the bazaar has a newer version", async () => {
+    it("moves to available using the kernel-reported versions", async () => {
         const c = clock();
         const storage = memoryStorage();
-        const transport = makeTransport({ check: async () => ({ version: "1.5.7" }) });
+        const transport = makeTransport({ check: async () => updatedPackage("1.5.4", "1.5.5") });
         const controller = createPluginUpdateController({
-            currentVersion: "1.5.6",
+            // Build constant may differ from the kernel-scanned manifest.
+            currentVersion: "0.1.0-test",
             frontend: "desktop",
             transport,
             now: c.now,
@@ -197,28 +250,25 @@ describe("plugin update controller", () => {
         await controller.check();
         expect(get(controller)).toEqual({
             phase: "available",
-            currentVersion: "1.5.6",
-            latestVersion: "1.5.7",
+            currentVersion: "1.5.4",
+            latestVersion: "1.5.5",
             error: "",
             lastCheckedAt: "2026-12-16T05:10:00.000Z"
         });
         expect(transport.calls).toEqual([
-            {
-                url: "/api/bazaar/getBazaarPlugin",
-                body: { frontend: "desktop", keyword: UPDATE_PACKAGE_NAME }
-            }
+            { url: "/api/bazaar/getUpdatedPackage", body: { frontend: "desktop" } }
         ]);
         expect(JSON.parse(storage.store[UPDATE_CACHE_KEY])).toMatchObject({
             checkedAt: new Date("2026-12-16T05:10:00.000Z").getTime(),
-            latest: "1.5.7"
+            latest: "1.5.5"
         });
     });
 
-    it("stays idle when the installed version is already the latest", async () => {
+    it("stays idle when the kernel reports no outdated package", async () => {
         const controller = createPluginUpdateController({
             currentVersion: "1.5.6",
             frontend: "desktop",
-            transport: makeTransport({ check: async () => ({ version: "1.5.6" }) }),
+            transport: makeTransport({ check: async () => ({ plugins: [], widgets: [] }) }),
             storage: null
         });
         await controller.check();
@@ -227,12 +277,24 @@ describe("plugin update controller", () => {
         expect(get(controller).lastCheckedAt).not.toBe("");
     });
 
-    it("fails silently when the bazaar is unreachable and still records the attempt", async () => {
+    it("hides the pill when disallowUpdate is true (new version needs a newer SiYuan)", async () => {
+        const controller = createPluginUpdateController({
+            currentVersion: "1.5.6",
+            frontend: "desktop",
+            transport: makeTransport({ check: async () => updatedPackage("1.5.6", "1.5.7", true) }),
+            storage: memoryStorage()
+        });
+        await controller.check();
+        expect(get(controller).phase).toBe("idle");
+        expect(get(controller).latestVersion).toBe("");
+    });
+
+    it("fails silently when the kernel is offline and records the attempt", async () => {
         const c = clock();
         const storage = memoryStorage();
         const transport = makeTransport({
             check: async () => {
-                throw new Error("offline");
+                throw new Error("bazaar is offline");
             }
         });
         const controller = createPluginUpdateController({
@@ -266,7 +328,7 @@ describe("plugin update controller", () => {
     it("reuses the cached latest version within the 30-minute TTL without requesting", async () => {
         const c = clock();
         const storage = memoryStorage();
-        const transport = makeTransport({ check: async () => ({ version: "1.5.7" }) });
+        const transport = makeTransport({ check: async () => updatedPackage("1.5.6", "1.5.7") });
         const controller = createPluginUpdateController({
             currentVersion: "1.5.6",
             frontend: "desktop",
@@ -311,11 +373,11 @@ describe("plugin update controller", () => {
                     if (fail) {
                         throw new Error("offline");
                     }
-                    return { version: "1.5.7" };
+                    return updatedPackage();
                 }
             }),
             now: c.now,
-            storage: null
+            storage: memoryStorage()
         });
         await controller.check();
         expect(get(controller).phase).toBe("available");
@@ -326,25 +388,12 @@ describe("plugin update controller", () => {
         expect(get(controller).latestVersion).toBe("1.5.7");
     });
 
-    it("treats empty or unparseable bazaar data as a silent failure", async () => {
-        const transport = makeTransport({ check: async () => ({}) });
-        const controller = createPluginUpdateController({
-            currentVersion: "1.5.6",
-            frontend: "desktop",
-            transport,
-            storage: null
-        });
-        await controller.check();
-        expect(get(controller).phase).toBe("idle");
-        expect(get(controller).error).toBe("");
-    });
-
     it("deduplicates overlapping checks", async () => {
         const gate: { release?: () => void } = {};
         const transport = makeTransport({
             check: () =>
                 new Promise((resolve) => {
-                    gate.release = () => resolve({ version: "1.5.7" });
+                    gate.release = () => resolve(updatedPackage());
                 })
         });
         const controller = createPluginUpdateController({
@@ -364,7 +413,7 @@ describe("plugin update controller", () => {
     it("re-checks on manual refresh bypassing the TTL, debounced for 30 seconds", async () => {
         const c = clock();
         const storage = memoryStorage();
-        const transport = makeTransport({ check: async () => ({ version: "1.5.6" }) });
+        const transport = makeTransport({ check: async () => ({ plugins: [] }) });
         const controller = createPluginUpdateController({
             currentVersion: "1.5.6",
             frontend: "desktop",
@@ -377,7 +426,6 @@ describe("plugin update controller", () => {
 
         await controller.checkForRefresh();
         expect(transport.calls).toHaveLength(2);
-        // Debounced: a second refresh within 30s does nothing.
         c.advance(10 * 1000);
         await controller.checkForRefresh();
         expect(transport.calls).toHaveLength(2);
@@ -389,8 +437,8 @@ describe("plugin update controller", () => {
     it("manual refresh picks up a newly published version even within the TTL", async () => {
         const c = clock();
         const storage = memoryStorage();
-        let latest = "1.5.6";
-        const transport = makeTransport({ check: async () => ({ version: latest }) });
+        let response: unknown = { plugins: [] };
+        const transport = makeTransport({ check: async () => response });
         const controller = createPluginUpdateController({
             currentVersion: "1.5.6",
             frontend: "desktop",
@@ -400,17 +448,17 @@ describe("plugin update controller", () => {
         });
         await controller.check();
         expect(get(controller).phase).toBe("idle");
-        latest = "1.5.7";
+        response = updatedPackage();
         await controller.checkForRefresh();
         expect(get(controller).phase).toBe("available");
         expect(get(controller).latestVersion).toBe("1.5.7");
     });
 
-    it("updates through the kernel, hides the pill and never re-offers that version", async () => {
+    it("updates through the kernel, hides the pill, leaves a success marker and never re-offers that version", async () => {
         const c = clock();
         const storage = memoryStorage();
         const transport = makeTransport({
-            check: async () => ({ version: "1.5.7" }),
+            check: async () => updatedPackage(),
             update: async () => null
         });
         const controller = createPluginUpdateController({
@@ -430,10 +478,12 @@ describe("plugin update controller", () => {
             body: {
                 packageType: "plugins",
                 packageName: UPDATE_PACKAGE_NAME,
-                keyword: "",
-                frontend: "desktop"
+                frontend: "desktop",
+                keyword: UPDATE_PACKAGE_NAME
             }
         });
+        // Success marker for the reloaded plugin instance.
+        expect(JSON.parse(storage.store[UPDATE_SUCCESS_KEY])).toMatchObject({ version: "1.5.7" });
 
         // Forced refresh after the TTL still hides the handled version.
         c.advance(UPDATE_CHECK_TTL_MS + UPDATE_REFRESH_DEBOUNCE_MS);
@@ -441,7 +491,8 @@ describe("plugin update controller", () => {
         expect(get(controller).phase).toBe("idle");
         expect(get(controller).latestVersion).toBe("");
 
-        // A fresh controller with the same storage remembers it was handled.
+        // A fresh controller with the same storage remembers it was handled
+        // and can consume the success notice exactly once.
         const reopened = createPluginUpdateController({
             currentVersion: "1.5.6",
             frontend: "desktop",
@@ -449,18 +500,20 @@ describe("plugin update controller", () => {
             now: c.now,
             storage
         });
+        expect(reopened.consumeSuccessNotice()).toBe("1.5.7");
+        expect(reopened.consumeSuccessNotice()).toBeNull();
         await reopened.check();
         expect(get(reopened).phase).toBe("idle");
     });
 
-    it("surfaces an update failure and allows a retry", async () => {
+    it("surfaces an update failure with the kernel message and allows a retry", async () => {
         let attempts = 0;
         const transport = makeTransport({
-            check: async () => ({ version: "1.5.7" }),
+            check: async () => updatedPackage(),
             update: async () => {
                 attempts += 1;
                 if (attempts === 1) {
-                    throw new Error("下载失败");
+                    throw new Error("marketplace package update not allowed");
                 }
                 return null;
             }
@@ -469,13 +522,13 @@ describe("plugin update controller", () => {
             currentVersion: "1.5.6",
             frontend: "desktop",
             transport,
-            storage: null
+            storage: memoryStorage()
         });
         await controller.check();
         expect(await controller.update()).toBe(false);
         let state = get(controller);
         expect(state.phase).toBe("failed");
-        expect(state.error).toContain("下载失败");
+        expect(state.error).toContain("not allowed");
         expect(state.latestVersion).toBe("1.5.7");
 
         expect(await controller.update()).toBe(true);
@@ -490,7 +543,7 @@ describe("plugin update controller", () => {
         const gate: { release?: () => void } = {};
         let updateCalls = 0;
         const transport = makeTransport({
-            check: async () => ({ version: "1.5.7" }),
+            check: async () => updatedPackage(),
             update: () => {
                 updateCalls += 1;
                 return new Promise((resolve) => {
@@ -515,7 +568,7 @@ describe("plugin update controller", () => {
     });
 
     it("passes the frontend through (mobile)", async () => {
-        const transport = makeTransport({ check: async () => ({ version: "1.5.7" }) });
+        const transport = makeTransport({ check: async () => updatedPackage() });
         const controller = createPluginUpdateController({
             currentVersion: "1.5.6",
             frontend: "mobile",
@@ -524,11 +577,12 @@ describe("plugin update controller", () => {
         });
         await controller.check();
         expect(transport.calls[0].body?.frontend).toBe("mobile");
+        expect(transport.calls[0].url).toBe("/api/bazaar/getUpdatedPackage");
     });
 
     it("tolerates corrupt cache content and a throwing storage", async () => {
         const broken = memoryStorage({ [UPDATE_CACHE_KEY]: "{not json" });
-        const transport = makeTransport({ check: async () => ({ version: "1.5.7" }) });
+        const transport = makeTransport({ check: async () => updatedPackage() });
         const controller = createPluginUpdateController({
             currentVersion: "1.5.6",
             frontend: "desktop",
@@ -554,5 +608,6 @@ describe("plugin update controller", () => {
         });
         await controller2.check();
         expect(get(controller2).phase).toBe("available");
+        expect(controller2.consumeSuccessNotice()).toBeNull();
     });
 });

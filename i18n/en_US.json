@@ -468,6 +468,5 @@
   "updateRetryAria": "Retry updating to v{version}",
   "updateFailed": "Failed to update to v{version}: {reason}",
   "updateFailedNoReason": "Failed to update to v{version}. Please try again later.",
-  "updateSuccess": "Updated to v{version}",
-  "updateSuccessRestart": "Updated to v{version}. Restart SiYuan to apply."
+  "updateSuccess": "Updated to v{version}"
 }
