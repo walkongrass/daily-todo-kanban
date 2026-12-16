@@ -1101,14 +1101,18 @@ describe("KanbanBoard recent done", () => {
             props: baseProps(recentFixture())
         });
         const column = getByTestId("column-done");
+        // With the recent area expanded, the month groups after it are pinned
+        // at the bottom of the column as headers (cards stay collapsed).
         const sections = Array.from(
             column.querySelectorAll(".kanban-column-body-monthly > .task-month-group")
         ).map((section) => section.getAttribute("data-testid"));
-        expect(sections).toEqual([
-            "recent-done-group",
-            "month-done-2026-12",
-            "month-done-2026-11"
-        ]);
+        expect(sections).toEqual(["recent-done-group"]);
+        const pinned = getByTestId("done-pinned-footer");
+        expect(
+            Array.from(pinned.querySelectorAll(":scope > .task-month-group")).map(
+                (section) => section.getAttribute("data-testid")
+            )
+        ).toEqual(["month-done-2026-12", "month-done-2026-11"]);
 
         const header = getByTestId("recent-done-header");
         expect(header.getAttribute("aria-expanded")).toBe("true");

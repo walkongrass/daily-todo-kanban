@@ -22,6 +22,7 @@
         Task,
         TaskColumnGroup,
         TaskFilter,
+        TaskMonthGroup,
         TaskStatus
     } from "@/model/tasks";
     import { columnViewStore, setColumnViewMode } from "@/stores/columnViewStore";
@@ -181,6 +182,132 @@
         viewGroups: TaskColumnGroup[];
     }
 
+    // Done column view state (session only):
+    // - at most one date group is expanded at a time: "recent" or a month key;
+    //   the initial choice is the recent-done area when it has cards.
+    // - until "load all" is clicked the list shows the recent area plus the
+    //   two newest month groups and the load-all entry (at most 4 rows).
+    let expandedDone = $state<string | null>("recent");
+    let doneShowAllMonths = $state(false);
+
+    type DoneRow =
+        | { kind: "recent" }
+        | { kind: "month"; group: TaskMonthGroup }
+        | { kind: "loadAll" };
+
+    function doneRowKey(row: DoneRow): string {
+        switch (row.kind) {
+            case "recent":
+                return "recent";
+            case "month":
+                return `month:${row.group.month}`;
+            default:
+                return "loadAll";
+        }
+    }
+
+    function isDoneRowExpanded(row: DoneRow, expanded: string | null): boolean {
+        if (expanded === null) {
+            return false;
+        }
+        if (row.kind === "recent") {
+            return expanded === "recent";
+        }
+        return row.kind === "month" && row.group.month === expanded;
+    }
+
+    const doneView = $derived.by(() => {
+        const column = columns.find((item) => item.status === "done");
+        const recent = column?.recent ?? [];
+        const allMonths = column?.groups ?? [];
+        const visibleMonths = doneShowAllMonths ? allMonths : allMonths.slice(0, 2);
+        const hiddenCount = allMonths.length - visibleMonths.length;
+        const recentExists = recent.length > 0;
+        // A requested expansion that is no longer available (its group was
+        // filtered away or fell out of the visible months) falls back to the
+        // default state: expand the recent area when it has cards, else none.
+        let expanded: string | null = expandedDone;
+        if (expanded === "recent") {
+            expanded = recentExists ? "recent" : null;
+        } else if (
+            expanded !== null &&
+            !visibleMonths.some((group) => group.month === expanded)
+        ) {
+            expanded = recentExists ? "recent" : null;
+        }
+        const rows: DoneRow[] = [];
+        if (recentExists) {
+            rows.push({ kind: "recent" });
+        }
+        for (const group of visibleMonths) {
+            rows.push({ kind: "month", group });
+        }
+        if (hiddenCount > 0) {
+            rows.push({ kind: "loadAll" });
+        }
+        const expandedIndex =
+            expanded === null
+                ? -1
+                : rows.findIndex((row) =>
+                      row.kind === "recent"
+                          ? expanded === "recent"
+                          : row.kind === "month" && row.group.month === expanded
+                  );
+        const expandedRow = expandedIndex >= 0 ? rows[expandedIndex] : null;
+        // Everything up to and including the expanded group stays in the
+        // normal flow; after it at most two month groups and the load-all
+        // entry are pinned to the column bottom.
+        const flow: DoneRow[] =
+            expanded === null
+                ? rows
+                : [
+                      ...rows.slice(0, expandedIndex),
+                      ...(expandedRow !== null ? [expandedRow] : [])
+                  ];
+        const pinned: DoneRow[] = [];
+        if (expanded !== null) {
+            let pinnedMonths = 0;
+            for (const row of rows.slice(expandedIndex + 1)) {
+                if (row.kind === "month") {
+                    if (pinnedMonths < 2) {
+                        pinned.push(row);
+                        pinnedMonths += 1;
+                    }
+                } else if (row.kind === "loadAll") {
+                    pinned.push(row);
+                }
+            }
+        }
+        return {
+            recent,
+            allMonths,
+            visibleMonths,
+            hiddenCount,
+            expanded,
+            rows,
+            flow,
+            expandedRow,
+            pinned
+        };
+    });
+
+    function toggleDoneGroup(key: string): void {
+        expandedDone = doneView.expanded === key ? null : key;
+    }
+
+    async function loadAllDoneMonths(): Promise<void> {
+        // The first month that was hidden until now (always the third one).
+        const firstNew = doneView.allMonths[doneView.visibleMonths.length]?.month;
+        doneShowAllMonths = true;
+        expandedDone = null;
+        await tick();
+        if (firstNew !== undefined) {
+            boardEl?.querySelector<HTMLElement>(
+                `[data-testid="month-header-done-${firstNew}"]`
+            )?.focus();
+        }
+    }
+
     function groupKey(group: TaskColumnGroup): string {
         switch (group.kind) {
             case "priority":
@@ -249,8 +376,8 @@
         }
     }
 
-    // Explicit expand/collapse choices, keyed by `status:month`. Months without
-    // an entry default to expanded only when they are the newest group.
+    // Explicit expand/collapse choices for the cancelled column, keyed by
+    // `status:month`: cancelled months open independently of one another.
     let expandedMonths = $state<Record<string, boolean>>({});
 
     function monthStateKey(status: TaskStatus, month: string): string {
@@ -266,10 +393,6 @@
     function toggleMonth(status: TaskStatus, month: string, expanded: boolean): void {
         expandedMonths[monthStateKey(status, month)] = !expanded;
     }
-
-    // The recent-done area starts expanded and can be collapsed from its
-    // header; a new completion auto-expands it. Dropping never expands a month.
-    let recentCollapsed = $state(false);
 
     // Light feedback after archiving by drag: counts flash for ~0.9s and a
     // status line offers an 8-second undo. The notice is view state only.
@@ -287,7 +410,7 @@
         progress: number;
         month: string;
         expanded: Record<string, boolean>;
-        recentCollapsed: boolean;
+        expandedDone: string | null;
     }
 
     let lastMove = $state<LastMove | null>(null);
@@ -353,6 +476,25 @@
         }
     }
 
+    // The expanded done-group window starts at the top whenever a different
+    // group becomes expanded; data refreshes for the same group keep the
+    // current scroll position.
+    let lastDoneWindowKey: string | null = null;
+    $effect(() => {
+        const key = doneView.expanded;
+        if (key === lastDoneWindowKey) {
+            return;
+        }
+        lastDoneWindowKey = key;
+        if (key === null) {
+            return;
+        }
+        const windowEl = boardEl?.querySelector<HTMLElement>(".done-expanded-cards");
+        if (windowEl !== null && windowEl !== undefined) {
+            windowEl.scrollTop = 0;
+        }
+    });
+
     interface TaskSnapshot {
         id: string;
         status: TaskStatus;
@@ -411,17 +553,13 @@
         }
 
         markJustDone(newlyDone);
-        recentCollapsed = false;
+        expandedDone = "recent";
         flashCounts(["done", "done:recent"]);
         const scrollId = newlyDone[0];
         void tick().then(() => {
             scrollCardIntoView(scrollId);
         });
     });
-
-    function toggleRecentDone(): void {
-        recentCollapsed = !recentCollapsed;
-    }
 
     function flashCounts(keys: string[]): void {
         flashKeys = keys;
@@ -464,7 +602,7 @@
         }
         expandedMonths = move.expanded;
         if (move.to === "done") {
-            recentCollapsed = move.recentCollapsed;
+            expandedDone = move.expandedDone;
         }
         const taskId = undoTaskId(move);
         clearMoveNotice();
@@ -640,7 +778,7 @@
         // Archiving (done/cancelled) keeps month groups exactly as they are:
         // the date rule lives in setTaskStatus, the view only updates counts.
         const previousExpanded = { ...expandedMonths };
-        const previousRecentCollapsed = recentCollapsed;
+        const previousExpandedDone = expandedDone;
         onStatusChange(taskId, status);
 
         if (GROUPED_STATUSES.has(status)) {
@@ -661,7 +799,7 @@
                 progress: draggedTask.progress,
                 month,
                 expanded: previousExpanded,
-                recentCollapsed: previousRecentCollapsed
+                expandedDone: previousExpandedDone
             };
             flashCounts(
                 status === "done" ? [status, `${status}:recent`] : [status, `${status}:${month}`]
@@ -869,6 +1007,173 @@
                 {onFixAccounts}
             />
         {/if}
+        {#snippet doneRow(row: DoneRow, expanded: boolean)}
+            {#if row.kind === "recent"}
+                <section
+                    class="task-month-group recent-done-group"
+                    class:is-expanded={expanded}
+                    data-testid="recent-done-group"
+                >
+                    <button
+                        class="task-month-header recent-done-header"
+                        id="recent-done-header"
+                        type="button"
+                        data-testid="recent-done-header"
+                        aria-expanded={expanded}
+                        aria-controls="recent-done-cards"
+                        onclick={() => toggleDoneGroup("recent")}
+                    >
+                        <svg
+                            class="task-month-chevron"
+                            width="14"
+                            height="14"
+                            viewBox="0 0 16 16"
+                            aria-hidden="true"
+                        >
+                            <path
+                                d="M6 4l4 4-4 4"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.6"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                            />
+                        </svg>
+                        <span class="task-month-name">{t("recentDoneHeading")}</span>
+                        <span class="task-month-chip">{t("recentDoneRange")}</span>
+                        <span
+                            class="task-month-count"
+                            data-testid="recent-done-count"
+                            class:is-flashing={flashKeys.includes("done:recent")}
+                            >{doneView.recent.length}</span
+                        >
+                    </button>
+                    <!-- The expanded cards window is a focusable scroll region (keyboard scrolling). -->
+                    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                    <div
+                        class="task-month-cards"
+                        class:done-expanded-cards={expanded}
+                        id="recent-done-cards"
+                        data-testid="recent-done-cards"
+                        aria-hidden={expanded ? "false" : "true"}
+                        role={expanded ? "region" : undefined}
+                        tabindex={expanded ? 0 : undefined}
+                        aria-labelledby={expanded ? "recent-done-header" : undefined}
+                    >
+                        <div class="task-month-cards-inner">
+                            {#each doneView.recent as task (task.id)}
+                                <TaskCard
+                                    {task}
+                                    recentDone
+                                    completionLabel={completionLabel(task, filter.today)}
+                                    justDone={justDoneIds.includes(task.id)}
+                                />
+                            {/each}
+                        </div>
+                    </div>
+                </section>
+            {:else if row.kind === "month"}
+                {@const group = row.group}
+                {@const cardsId = `month-cards-done-${group.month}`}
+                {@const headerId = `month-header-done-${group.month}`}
+                <section
+                    class="task-month-group"
+                    class:is-expanded={expanded}
+                    data-month={group.month}
+                    data-testid="month-done-{group.month}"
+                >
+                    <button
+                        class="task-month-header"
+                        id={headerId}
+                        type="button"
+                        data-testid="month-header-done-{group.month}"
+                        aria-expanded={expanded}
+                        aria-controls={cardsId}
+                        onclick={() => toggleDoneGroup(group.month)}
+                    >
+                        <svg
+                            class="task-month-chevron"
+                            width="14"
+                            height="14"
+                            viewBox="0 0 16 16"
+                            aria-hidden="true"
+                        >
+                            <path
+                                d="M6 4l4 4-4 4"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.6"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                            />
+                        </svg>
+                        <span class="task-month-name">
+                            {formatMonthLabel(group.month)}
+                        </span>
+                        {#if group.month === filter.today.slice(0, 7)}
+                            <span class="task-month-chip">
+                                {t("monthCurrent")}
+                            </span>
+                        {/if}
+                        <span
+                            class="task-month-count"
+                            class:is-flashing={flashKeys.includes(`done:${group.month}`)}
+                            >{group.tasks.length}</span
+                        >
+                    </button>
+                    <!-- The expanded cards window is a focusable scroll region (keyboard scrolling). -->
+                    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                    <div
+                        class="task-month-cards"
+                        class:done-expanded-cards={expanded}
+                        id={cardsId}
+                        data-testid={cardsId}
+                        aria-hidden={expanded ? "false" : "true"}
+                        role={expanded ? "region" : undefined}
+                        tabindex={expanded ? 0 : undefined}
+                        aria-labelledby={expanded ? headerId : undefined}
+                    >
+                        <div class="task-month-cards-inner">
+                            {#each group.tasks as task (task.id)}
+                                <TaskCard
+                                    {task}
+                                    completionLabel={completionLabel(task, filter.today)}
+                                    justDone={justDoneIds.includes(task.id)}
+                                />
+                            {/each}
+                        </div>
+                    </div>
+                </section>
+            {:else}
+                <button
+                    class="done-load-all"
+                    type="button"
+                    data-testid="done-load-all"
+                    onclick={() => void loadAllDoneMonths()}
+                >
+                    <svg
+                        class="done-load-all-icon"
+                        width="14"
+                        height="14"
+                        viewBox="0 0 16 16"
+                        aria-hidden="true"
+                    >
+                        <path
+                            d="M4 4.5l4 4 4-4M4 8.5l4 4 4-4"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.6"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                        />
+                    </svg>
+                    <span class="done-load-all-label">{t("doneLoadAll")}</span>
+                    <span class="done-load-all-more" data-testid="done-load-all-more"
+                        >{tf("doneLoadAllMore", { count: doneView.hiddenCount })}</span
+                    >
+                </button>
+            {/if}
+        {/snippet}
         {#snippet columnSection(column: ColumnView)}
             <!-- Card interactions are delegated per column: clicks open the
                  detail, drags start on a card and drops know their target. -->
@@ -924,74 +1229,27 @@
                         </div>
                     {/if}
                 </header>
-                {#if column.grouped}
-                    <div class="kanban-column-body kanban-column-body-monthly">
-                        {#if column.status === "done" && column.recent.length > 0}
-                            {@const recentExpanded = !recentCollapsed}
-                            <section
-                                class="task-month-group recent-done-group"
-                                class:is-expanded={recentExpanded}
-                                data-testid="recent-done-group"
-                            >
-                                <button
-                                    class="task-month-header recent-done-header"
-                                    type="button"
-                                    data-testid="recent-done-header"
-                                    aria-expanded={recentExpanded}
-                                    aria-controls="recent-done-cards"
-                                    onclick={toggleRecentDone}
-                                >
-                                    <svg
-                                        class="task-month-chevron"
-                                        width="14"
-                                        height="14"
-                                        viewBox="0 0 16 16"
-                                        aria-hidden="true"
-                                    >
-                                        <path
-                                            d="M6 4l4 4-4 4"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            stroke-width="1.6"
-                                            stroke-linecap="round"
-                                            stroke-linejoin="round"
-                                        />
-                                    </svg>
-                                    <span class="task-month-name"
-                                        >{t("recentDoneHeading")}</span
-                                    >
-                                    <span class="task-month-chip"
-                                        >{t("recentDoneRange")}</span
-                                    >
-                                    <span
-                                        class="task-month-count"
-                                        data-testid="recent-done-count"
-                                        class:is-flashing={flashKeys.includes("done:recent")}
-                                        >{column.recent.length}</span
-                                    >
-                                </button>
-                                <div
-                                    class="task-month-cards"
-                                    id="recent-done-cards"
-                                    data-testid="recent-done-cards"
-                                    aria-hidden={!recentExpanded}
-                                >
-                                    <div class="task-month-cards-inner">
-                                        {#each column.recent as task (task.id)}
-                                            <TaskCard
-                                                {task}
-                                                recentDone
-                                                completionLabel={completionLabel(
-                                                    task,
-                                                    filter.today
-                                                )}
-                                                justDone={justDoneIds.includes(task.id)}
-                                            />
-                                        {/each}
-                                    </div>
-                                </div>
-                            </section>
+                {#if column.status === "done"}
+                    <div
+                        class="kanban-column-body kanban-column-body-monthly"
+                        class:is-done-expanded={doneView.expanded !== null}
+                    >
+                        {#each doneView.flow as row (doneRowKey(row))}
+                            {@render doneRow(row, isDoneRowExpanded(row, doneView.expanded))}
+                        {/each}
+                        {#if doneView.expanded !== null && doneView.pinned.length > 0}
+                            <div class="done-pinned-footer" data-testid="done-pinned-footer">
+                                {#each doneView.pinned as row (doneRowKey(row))}
+                                    {@render doneRow(row, false)}
+                                {/each}
+                            </div>
                         {/if}
+                        {#if doneView.rows.length === 0}
+                            <div class="kanban-column-empty">{t("noTasks")}</div>
+                        {/if}
+                    </div>
+                {:else if column.grouped}
+                    <div class="kanban-column-body kanban-column-body-monthly">
                         {#each column.groups as group (group.month)}
                             {@const expanded = isMonthExpanded(
                                 column.status,
@@ -1051,20 +1309,13 @@
                                 >
                                     <div class="task-month-cards-inner">
                                         {#each group.tasks as task (task.id)}
-                                            <TaskCard
-                                                {task}
-                                                completionLabel={column.status === "done"
-                                                    ? completionLabel(task, filter.today)
-                                                    : ""}
-                                                justDone={column.status === "done" &&
-                                                    justDoneIds.includes(task.id)}
-                                            />
+                                            <TaskCard {task} />
                                         {/each}
                                     </div>
                                 </div>
                             </section>
                         {/each}
-                        {#if column.groups.length === 0 && column.recent.length === 0}
+                        {#if column.groups.length === 0}
                             <div class="kanban-column-empty">{t("noTasks")}</div>
                         {/if}
                     </div>

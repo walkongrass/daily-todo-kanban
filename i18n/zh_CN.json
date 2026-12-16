@@ -461,6 +461,8 @@
   "recentDoneTodayNoTime": "今天完成",
   "recentDoneYesterdayNoTime": "昨天完成",
   "recentDoneJustNow": "刚完成",
+  "doneLoadAll": "加载全部日期分组",
+  "doneLoadAllMore": "还有 {count} 个",
   "updateRetry": "重试更新",
   "updateTo": "更新到 v{version}",
   "updateShort": "更新 v{version}",

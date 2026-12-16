@@ -461,6 +461,8 @@
   "recentDoneTodayNoTime": "Completed today",
   "recentDoneYesterdayNoTime": "Completed yesterday",
   "recentDoneJustNow": "Just completed",
+  "doneLoadAll": "Load all date groups",
+  "doneLoadAllMore": "{count} more",
   "updateRetry": "Retry update",
   "updateTo": "Update to v{version}",
   "updateShort": "Update v{version}",
