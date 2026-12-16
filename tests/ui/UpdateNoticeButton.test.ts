@@ -1,4 +1,5 @@
 import { fireEvent, render } from "@testing-library/svelte";
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setMessages } from "@/i18n";
 import { initialUpdateState, type PluginUpdateState } from "@/model/pluginUpdate";
@@ -142,5 +143,16 @@ describe("UpdateNoticeButton — mobile pill", () => {
         expect(retry.getAttribute("aria-label")).toBe("重试更新到 v1.5.7");
         expect(retry.classList.contains("is-failed")).toBe(true);
         expect(retry.querySelector("svg")).toBeNull();
+    });
+});
+
+describe("UpdateNoticeButton — fail-state contrast tokens", () => {
+    it("uses the accessible amber text colour in light theme and keeps the dark override", () => {
+        const source = readFileSync("src/ui/UpdateNoticeButton.svelte", "utf8");
+        expect(source).toContain("color: #92400e;");
+        expect(source).not.toContain("#b45309");
+        expect(source).toContain(':global([data-theme-mode="dark"]) .update-pill.is-failed');
+        expect(source).toContain("color: #fcd34d;");
+        expect(source).toContain("@media (prefers-reduced-motion: reduce)");
     });
 });

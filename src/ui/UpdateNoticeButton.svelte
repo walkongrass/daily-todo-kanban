@@ -157,7 +157,7 @@
     }
 
     .update-pill.is-failed {
-        color: #b45309;
+        color: #92400e;
         border-color: color-mix(in srgb, #d97706 55%, var(--b3-border-color, #d7dae0));
         background: color-mix(in srgb, #d97706 12%, var(--b3-theme-background, #fff));
     }
