@@ -165,9 +165,13 @@ describe("MobileTimeline", () => {
         expect(getByTestId("task-t1")).toBeTruthy();
     });
 
-    it("shows the empty state without any item", () => {
-        const { getByText } = render(MobileTimeline, { props: props() });
-        expect(getByText("该时间段暂无任务")).toBeTruthy();
+    it("shows today's node with a placeholder when there is no item at all", () => {
+        const { container, getByTestId } = render(MobileTimeline, { props: props() });
+        expect(getByTestId("mobile-timeline-day-2026-12-11")).toBeTruthy();
+        const placeholder = getByTestId("mobile-timeline-today-empty");
+        expect(placeholder.textContent?.trim()).toBe("今天暂无任务");
+        expect(container.querySelector(".mobile-timeline-empty")).toBeNull();
+        expect(container.querySelectorAll(".mobile-timeline-day")).toHaveLength(1);
     });
 
     it("shows the history entry at the top when a calendar is visible and opens it", async () => {

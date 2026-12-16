@@ -106,6 +106,7 @@
   "timelineCloseDay": "Close the task list",
   "timelineIndex": "Time index",
   "timelineEmpty": "No tasks in this period",
+  "timelineTodayEmpty": "No tasks today",
   "timelineItemCount": "{count} items",
   "timelineDayCount": "{count} days",
   "timelineRowCount": "{count} rows",

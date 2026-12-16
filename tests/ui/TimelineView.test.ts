@@ -166,11 +166,18 @@ describe("TimelineView", () => {
         expect(onOpenDetail).toHaveBeenCalledTimes(2);
     });
 
-    it("shows the empty state when there are no tasks", () => {
-        const { getByText } = render(TimelineView, {
+    it("shows today's empty node instead of the empty state when there are no tasks at all", () => {
+        const { container, getByTestId, queryByText } = render(TimelineView, {
             props: { tasks: [], filter, onOpenDetail: vi.fn() }
         });
-        expect(getByText("该时间段暂无任务")).toBeTruthy();
+        expect(queryByText("该时间段暂无任务")).toBeNull();
+        const node = container.querySelector(".timeline-node.is-today.is-empty-today");
+        expect(node?.getAttribute("data-date")).toBe("2026-12-07");
+        expect(getByTestId("timeline-today-empty").textContent?.trim()).toBe("今天暂无任务");
+        const stats = getByTestId("timeline-stats");
+        expect(stats.textContent).toContain("0 项");
+        expect(stats.textContent).toContain("1 天");
+        expect(stats.textContent).toContain("1 行");
     });
 
     it("marks today and renders item, day, and row stats", () => {
@@ -292,7 +299,8 @@ describe("TimelineView", () => {
         const { container } = render(TimelineView, {
             props: { tasks, filter, onOpenDetail: vi.fn() }
         });
-        expect(container.querySelectorAll(".timeline-row")).toHaveLength(5);
+        // 30 November days + today's (empty) node = 31 days → 6 rows of 6.
+        expect(container.querySelectorAll(".timeline-row")).toHaveLength(6);
         expect(container.querySelector(".timeline-scroll")).toBeTruthy();
         expect(container.querySelector(".timeline-scroll .timeline-spine")).toBeTruthy();
     });
@@ -314,13 +322,14 @@ describe("TimelineView", () => {
         Object.defineProperty(scroll, "clientWidth", { configurable: true, value: 656 });
         window.dispatchEvent(new Event("resize"));
 
+        // 20 November days + today's empty node (2026-12-07) = 21 days.
         await waitFor(() =>
             expect(container.querySelectorAll(".timeline-row")).toHaveLength(7)
         );
         const rows = [...container.querySelectorAll(".timeline-row-inner")].map(
             (row) => row.querySelectorAll(".timeline-node").length
         );
-        expect(rows).toEqual([3, 3, 3, 3, 3, 3, 2]);
+        expect(rows).toEqual([3, 3, 3, 3, 3, 3, 3]);
         expect(container.querySelector(".timeline-spine")?.getAttribute("width")).toBe(
             "656"
         );
@@ -340,7 +349,7 @@ describe("TimelineView", () => {
         Object.defineProperty(scroll, "clientWidth", { configurable: true, value: 56 });
         window.dispatchEvent(new Event("resize"));
         await waitFor(() =>
-            expect(container.querySelectorAll(".timeline-row")).toHaveLength(20)
+            expect(container.querySelectorAll(".timeline-row")).toHaveLength(21)
         );
     });
 

@@ -21,10 +21,39 @@ export function groupTasksByDay(tasks: Task[]): TimelineDayGroup[] {
     return buildTimelineDays(tasks, []);
 }
 
-/** Day groups from the union of task start dates and meeting dates. */
+/**
+ * Inserts an empty day group for `date` when the list has no group for it,
+ * keeping the existing newest-first date order. Used so "today" always has a
+ * node on the timeline even when it has neither tasks nor meetings.
+ */
+export function withEmptyDay(
+    days: TimelineDayGroup[],
+    date?: DateStr
+): TimelineDayGroup[] {
+    if (date === undefined || days.some((day) => day.date === date)) {
+        return days;
+    }
+    const empty: TimelineDayGroup = { date, meetings: [], tasks: [] };
+    const result = [...days];
+    // Newest first: insert before the first group that is older than `date`.
+    const index = result.findIndex((day) => compareDates(day.date, date) < 0);
+    if (index < 0) {
+        result.push(empty);
+    } else {
+        result.splice(index, 0, empty);
+    }
+    return result;
+}
+
+/**
+ * Day groups from the union of task start dates and meeting dates (newest
+ * first). When `ensureDate` is given and no group falls on that date, an
+ * empty group is inserted at its date-ordered position (e.g. today).
+ */
 export function buildTimelineDays(
     tasks: Task[],
-    meetings: StoredMeeting[]
+    meetings: StoredMeeting[],
+    ensureDate?: DateStr
 ): TimelineDayGroup[] {
     const days = new Map<DateStr, { tasks: Task[]; meetings: StoredMeeting[] }>();
     const bucketFor = (date: DateStr) => {
@@ -41,13 +70,14 @@ export function buildTimelineDays(
     for (const meeting of meetings) {
         bucketFor(meeting.event.date as DateStr).meetings.push(meeting);
     }
-    return [...days.entries()]
+    const groups = [...days.entries()]
         .sort(([a], [b]) => compareDates(b, a))
         .map(([date, bucket]) => ({
             date,
             meetings: [...bucket.meetings].sort(byAllDayThenStart),
             tasks: sortTasks(bucket.tasks)
         }));
+    return withEmptyDay(groups, ensureDate);
 }
 
 export interface TimelineRow {

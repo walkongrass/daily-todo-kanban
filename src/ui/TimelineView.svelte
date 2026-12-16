@@ -51,7 +51,10 @@
             ? meetings
             : meetings.filter((meeting) => meeting.event.date.startsWith(period))
     );
-    const days = $derived(buildTimelineDays(periodTasks, periodMeetings));
+    const ensureDate = $derived(
+        period === "all" || filter.today.startsWith(period) ? filter.today : undefined
+    );
+    const days = $derived(buildTimelineDays(periodTasks, periodMeetings, ensureDate));
     let viewportWidth = $state<number | null>(null);
     const fitPerRow = $derived(timelineFitPerRow(viewportWidth));
     const rows = $derived(buildTimelineRows(days, fitPerRow));
@@ -325,8 +328,10 @@
                                     ? group.meetings[0]
                                     : null}
                             {@const isToday = group.date === filter.today}
+                            {@const isEmptyToday = total === 0}
                             {@const isStack = total > 1}
                             {@const dotStatus = top === undefined ? "meeting" : top.status}
+                            {@const dotClass = isEmptyToday ? "is-empty-today" : `status-${dotStatus}`}
                             {@const preview = [
                                 ...group.meetings.map((entry) => ({
                                     kind: "meeting" as const,
@@ -342,6 +347,7 @@
                             <div
                                 class="timeline-node"
                                 class:is-today={isToday}
+                                class:is-empty-today={isEmptyToday}
                                 class:is-stack={isStack}
                                 data-date={group.date}
                             >
@@ -350,13 +356,20 @@
                                 </span>
                                 <span class="node-dot-wrap">
                                     <span
-                                        class="node-dot status-{dotStatus}"
+                                        class="node-dot {dotClass}"
                                         class:is-stack={isStack}
                                         class:is-today={isToday}
                                     ></span>
                                 </span>
                                 <span class="node-stem"></span>
-                                {#if isStack}
+                                {#if isEmptyToday}
+                                    <div
+                                        class="node-card is-empty-today"
+                                        data-testid="timeline-today-empty"
+                                    >
+                                        {t("timelineTodayEmpty", "今天暂无任务")}
+                                    </div>
+                                {:else if isStack}
                                     <div
                                         class="node-card day-card"
                                         role="button"
@@ -976,6 +989,18 @@
             0 0 0 5px color-mix(in srgb, var(--timeline-today) 16%, transparent);
     }
 
+    .node-dot.is-today.is-empty-today {
+        box-sizing: border-box;
+        width: 10px;
+        height: 10px;
+        border: 2px solid var(--timeline-today);
+        background: var(--timeline-canvas);
+        --dot-color: var(--timeline-today);
+        box-shadow:
+            0 0 0 3px var(--timeline-canvas),
+            0 0 0 5px color-mix(in srgb, var(--timeline-today) 16%, transparent);
+    }
+
     .node-stem {
         width: 1px;
         height: 12px;
@@ -1056,6 +1081,35 @@
         box-shadow:
             0 2px 4px rgba(30, 43, 46, 0.07),
             0 14px 30px -18px rgba(30, 43, 46, 0.28);
+    }
+
+    .node-card.is-empty-today {
+        align-items: center;
+        justify-content: center;
+        height: auto;
+        min-height: 56px;
+        padding: 10px;
+        border: 1px dashed var(--timeline-hairline);
+        border-radius: 6px;
+        background: color-mix(in srgb, var(--timeline-card) 45%, transparent);
+        box-shadow: none;
+        color: var(--timeline-muted);
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 1.5;
+        text-align: center;
+        cursor: default;
+        transform: none;
+        transition: none;
+    }
+
+    .node-card.is-empty-today::before {
+        display: none;
+    }
+
+    .node-card.is-empty-today:hover {
+        transform: none;
+        box-shadow: none;
     }
 
     .node-card.prio-0 {

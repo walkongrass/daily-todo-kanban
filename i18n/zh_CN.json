@@ -106,6 +106,7 @@
   "timelineCloseDay": "关闭任务展开层",
   "timelineIndex": "时间索引",
   "timelineEmpty": "该时间段暂无任务",
+  "timelineTodayEmpty": "今天暂无任务",
   "timelineItemCount": "{count} 项",
   "timelineDayCount": "{count} 天",
   "timelineRowCount": "{count} 行",

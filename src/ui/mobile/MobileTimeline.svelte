@@ -36,7 +36,7 @@
     const current = $derived(now ?? $nowStore);
     const todayDate = $derived(localDateTime(current).date);
     const visibleMeetings = $derived(calendarVisible ? meetings : []);
-    const days = $derived(buildTimelineDays(tasks, visibleMeetings));
+    const days = $derived(buildTimelineDays(tasks, visibleMeetings, todayDate));
 
     function dayLabel(date: DateStr): string {
         const label = formatMonthDayLabel(date);
@@ -81,22 +81,31 @@
                 >
                     {dayLabel(group.date as DateStr)}
                 </header>
-                {#each group.meetings as meeting (meeting.blockId)}
-                    <TimelineMeetingItem
-                        {meeting}
-                        current={current}
-                        onOpen={onOpenMeeting}
-                    />
-                {/each}
-                {#each group.tasks as task (task.id)}
-                    <TaskCard
-                        {task}
-                        mobile
-                        {onOpenDetail}
-                        {onToggleDone}
-                        {onLongPress}
-                    />
-                {/each}
+                {#if group.meetings.length === 0 && group.tasks.length === 0}
+                    <div
+                        class="mobile-timeline-today-empty"
+                        data-testid="mobile-timeline-today-empty"
+                    >
+                        {t("timelineTodayEmpty", "今天暂无任务")}
+                    </div>
+                {:else}
+                    {#each group.meetings as meeting (meeting.blockId)}
+                        <TimelineMeetingItem
+                            {meeting}
+                            current={current}
+                            onOpen={onOpenMeeting}
+                        />
+                    {/each}
+                    {#each group.tasks as task (task.id)}
+                        <TaskCard
+                            {task}
+                            mobile
+                            {onOpenDetail}
+                            {onToggleDone}
+                            {onLongPress}
+                        />
+                    {/each}
+                {/if}
             </section>
         {/each}
     {/if}
@@ -177,5 +186,17 @@
         color: var(--b3-theme-on-surface-light, #6b7280);
         font-size: 0.85rem;
         text-align: center;
+    }
+
+    .mobile-timeline-today-empty {
+        padding: 12px;
+        border: 1px dashed var(--b3-border-color, #d7dae0);
+        border-radius: 6px;
+        background: transparent;
+        color: var(--b3-theme-on-surface-light, #6b7280);
+        font-size: 0.85rem;
+        line-height: 1.5;
+        text-align: center;
+        cursor: default;
     }
 </style>
