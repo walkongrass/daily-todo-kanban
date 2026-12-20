@@ -1,6 +1,6 @@
 {
   "name": "daily-todo-kanban",
-  "version": "1.5.8",
+  "version": "1.5.9",
   "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
