@@ -1,6 +1,6 @@
 # Daily Todo Kanban
 
-**Version 1.5.9** · Requires SiYuan 3.8.3 or later (desktop / browser desktop / mobile app)
+**Version 1.5.10** · Requires SiYuan 3.8.3 or later (desktop / browser desktop / mobile app)
 
 Gathers the native task checkboxes scattered across your daily notes into one
 kanban board. Tasks stay `- [ ]` list items in their daily notes; descriptions
@@ -15,7 +15,7 @@ without the plugin.
 
 If this plugin helps you, you can scan the QR code to support the author.
 
-![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.9/images/wechat-reward.png)
+![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.10/images/wechat-reward.png)
 
 ## Features
 
@@ -49,35 +49,35 @@ The screenshots show the English UI; a Chinese interface is also available.
 
 Four-column board and meeting column: today's and upcoming meetings, pending notes, the Meeting history entry, and the Recently completed area in the Done column.
 
-![Board and meeting column](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.9/images/en/kanban-board.png)
+![Board and meeting column](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.10/images/en/kanban-board.png)
 
 Meeting history: browse past meetings newest first with title search, status badges and load more.
 
-![Meeting history](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.9/images/en/meeting-history.png)
+![Meeting history](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.10/images/en/meeting-history.png)
 
 Task details: Markdown-rich description and progress with a toolbar, embedded images and Edit / Preview.
 
-![Task details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.9/images/en/task-detail.png)
+![Task details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.10/images/en/task-detail.png)
 
 Meeting details: conclusions use the same Markdown editor; action items can be converted to tasks.
 
-![Meeting details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.9/images/en/meeting-conclusion.png)
+![Meeting details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.10/images/en/meeting-conclusion.png)
 
 Timeline view: tasks and meetings by date, same-day tasks grouped, year index on the right.
 
-![Timeline view](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.9/images/en/timeline-view.png)
+![Timeline view](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.10/images/en/timeline-view.png)
 
 One-click export: all tasks or a year-month range as Markdown, an HTML share page and attachments.
 
-![Export dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.9/images/en/export-dialog.png)
+![Export dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.10/images/en/export-dialog.png)
 
 New task dialog: the title is focused on open; set description, dates, reminder and priority.
 
-![New task dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.9/images/en/create-task.png)
+![New task dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.10/images/en/create-task.png)
 
 Native tasks in a daily note, the cross-day strip and a meeting record.
 
-![Cross-day task strip](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.9/images/en/daily-note-strip.png)
+![Cross-day task strip](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.10/images/en/daily-note-strip.png)
 
 ## Releases
 

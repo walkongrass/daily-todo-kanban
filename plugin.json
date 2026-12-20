@@ -2,7 +2,7 @@
   "name": "daily-todo-kanban",
   "author": "walkongrass",
   "url": "https://github.com/walkongrass/daily-todo-kanban",
-  "version": "1.5.9",
+  "version": "1.5.10",
   "minAppVersion": "3.8.3",
   "backends": [
     "windows",
@@ -39,5 +39,13 @@
     "task",
     "daily note",
     "kanban"
-  ]
+  ],
+  "funding": {
+    "links": [
+      {
+        "label": "微信赞赏",
+        "url": "https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.10/images/wechat-reward.png"
+      }
+    ]
+  }
 }
