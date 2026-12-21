@@ -12,8 +12,9 @@
 import { get, writable } from "svelte/store";
 import { batchSetBlockAttrs } from "@/api";
 import type { PluginLike } from "@/model/settings";
-import { settingsStore } from "@/model/settings";
+import { saveSettings, settingsStore } from "@/model/settings";
 import type { Task } from "@/model/tasks";
+import { scheduleRefresh, taskState } from "@/stores/taskStore";
 
 /** Plugin data file holding the privacy credential (spec §3.1). */
 export const PRIVACY_FILE = "privacy.json";
@@ -382,6 +383,32 @@ export async function resetPrivacy(taskIds: string[]): Promise<void> {
     resetPrivacySession();
 }
 
+/**
+ * Full reset from the unlock dialog (spec §4.5): `resetPrivacy` plus the master switch persisted as
+ * `privacyEnabled = false`, the `private` field dropped from the in-memory tasks right away and a
+ * delayed refresh scheduled to reconcile with the SQL index (the attribute writes lag ~1.5–3 s).
+ */
+export async function resetPrivacyAndDisable(taskIds: string[]): Promise<void> {
+    await resetPrivacy(taskIds);
+    const store = requireStore();
+    const next = { ...get(settingsStore), privacyEnabled: false };
+    await saveSettings(store, next);
+    settingsStore.set(next);
+    taskState.update((state) => ({
+        ...state,
+        tasks: state.tasks.map((task) => {
+            if (task.private !== true) {
+                return task;
+            }
+            const { private: _dropped, ...rest } = task;
+            return rest;
+        })
+    }));
+    if (next.dailyNoteNotebook !== "") {
+        scheduleRefresh(next.dailyNoteNotebook, 3500);
+    }
+}
+
 // ---- Unlock session (in memory only; never persisted) ----
 
 export interface PrivacySessionState {
@@ -412,6 +439,11 @@ export function lockPrivacySession(): void {
 /** Locks and clears the failure streak + cooldown (password reset, spec §4.5). */
 export function resetPrivacySession(): void {
     privacySession.set({ unlocked: false, failures: 0, cooldownUntil: 0 });
+}
+
+/** Clears the failure streak + cooldown without touching the unlock flag (successful password change). */
+export function clearPrivacyFailures(): void {
+    privacySession.update((state) => ({ ...state, failures: 0, cooldownUntil: 0 }));
 }
 
 /**

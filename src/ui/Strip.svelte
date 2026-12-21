@@ -3,6 +3,7 @@
     import { formatPriorityLabel, t } from "@/i18n";
     import { formatMmDd } from "@/model/dates";
     import type { DateStr } from "@/model/dates";
+    import { isTaskLocked, maskTitle, privacySession } from "@/model/privacy";
     import { reminderUnseen } from "@/model/reminders";
     import { settingsStore } from "@/model/settings";
     import type { Task } from "@/model/tasks";
@@ -71,7 +72,14 @@
     {#if !isCollapsed}
         <ul class="todo-strip-list">
             {#each tasks as task (task.id)}
+                {@const privacyLocked = isTaskLocked(
+                    task,
+                    $settingsStore.privacyEnabled,
+                    $privacySession.unlocked
+                )}
+                {@const titleText = privacyLocked ? maskTitle(task.title) : task.title}
                 {@const reminderDue =
+                    !privacyLocked &&
                     $settingsStore.reminderEnabled &&
                     reminderUnseen(task, $nowStore, $settingsStore.reminderIconSince)}
                 <li
@@ -84,16 +92,45 @@
                         class="todo-strip-checkbox"
                         data-testid="strip-checkbox-{task.id}"
                         checked={task.status === "done"}
-                        aria-label={task.title}
+                        aria-label={titleText}
                         onchange={(event) => handleToggleDone(task, event)}
                     />
+                    {#if privacyLocked}
+                        <span
+                            class="todo-strip-lock"
+                            data-testid="strip-lock-{task.id}"
+                            role="img"
+                            aria-label={t("privacyLockedAria")}
+                            title={t("privacyLockedAria")}
+                        >
+                            <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                                <path
+                                    d="M4.5 7V5.5a3.5 3.5 0 0 1 7 0V7"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="1.6"
+                                    stroke-linecap="round"
+                                />
+                                <rect
+                                    x="3"
+                                    y="7"
+                                    width="10"
+                                    height="7"
+                                    rx="1.6"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="1.6"
+                                />
+                            </svg>
+                        </span>
+                    {/if}
                     <button
                         type="button"
                         class="todo-strip-title"
                         data-testid="strip-title-{task.id}"
-                        title={task.title}
+                        title={titleText}
                         onclick={() => onOpenTask(task.id)}
-                    >{task.title}</button>
+                    >{titleText}</button>
                     {#if reminderDue}
                         <span
                             class="todo-strip-reminder"
@@ -120,14 +157,16 @@
                             </svg>
                         </span>
                     {/if}
-                    <span class="todo-strip-dates">{dateRange(task)}</span>
-                    <span class="todo-strip-priority priority-{task.priority}">
-                        {priorityText(task)}
-                    </span>
-                    <span class="todo-strip-progress" data-testid="strip-progress-{task.id}"
-                        >{task.progress}%</span
-                    >
-                    <span class="todo-strip-logs">{task.logCount} {t("logs")}</span>
+                    {#if !privacyLocked}
+                        <span class="todo-strip-dates">{dateRange(task)}</span>
+                        <span class="todo-strip-priority priority-{task.priority}">
+                            {priorityText(task)}
+                        </span>
+                        <span class="todo-strip-progress" data-testid="strip-progress-{task.id}"
+                            >{task.progress}%</span
+                        >
+                        <span class="todo-strip-logs">{task.logCount} {t("logs")}</span>
+                    {/if}
                     <button
                         type="button"
                         class="todo-strip-open"
@@ -207,6 +246,13 @@
     .todo-strip-checkbox {
         margin: 0;
         flex: none;
+    }
+
+    .todo-strip-lock {
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        color: var(--b3-theme-on-surface, #6b7280);
     }
 
     .todo-strip-title {

@@ -69,6 +69,7 @@ vi.mock("@/model/taskActions", () => ({
     setTaskPriority: vi.fn(),
     setTaskProgress: vi.fn(),
     setTaskRemindAck: vi.fn(),
+    setTaskPrivate: vi.fn(),
     setTaskStatus: vi.fn(),
     updateTaskTitle: vi.fn()
 }));
@@ -133,10 +134,20 @@ import {
     loadLogs,
     loadLogsForTasks
 } from "@/model/logs";
+import {
+    configurePrivacyStore,
+    createPrivacyRecord,
+    lockPrivacySession,
+    privacySession,
+    resetPrivacySession,
+    unlockPrivacySession,
+    type PrivacyPluginLike
+} from "@/model/privacy";
 import { settingsStore, DEFAULT_SETTINGS } from "@/model/settings";
 import {
     createTask,
     saveTaskDescription,
+    setTaskPrivate,
     setTaskProgress,
     setTaskRemindAck,
     setTaskStatus
@@ -245,7 +256,29 @@ setMessages({
     detach: "解除任务管理",
     delete: "删除任务",
     updateDescriptionFailed: "更新任务描述失败",
-    addLogFailed: "添加进展失败"
+    addLogFailed: "添加进展失败",
+    privacyLockedAria: "隐私任务（已锁定）",
+    privacyUnlockedBadge: "已解锁",
+    privacyLockNow: "已解锁 · 上锁",
+    privacyLockedToast: "已上锁",
+    privacyMark: "设为隐私任务",
+    privacyMarkTitle: "设为隐私任务",
+    privacyMarkConfirm:
+        "设为隐私任务后，标题会中间打码（前后保留部分内容），其余内容都会锁住，需解锁才能查看。",
+    privacyMarked: "已设为隐私任务",
+    privacyUnmark: "取消隐私任务",
+    privacyUnmarkTitle: "取消隐私任务",
+    privacyUnmarkConfirm: "取消后该任务恢复正常显示，不再锁定。",
+    privacyUnmarked: "已取消隐私任务",
+    privacyUnlockTitle: "解锁隐私任务",
+    privacyUnlock: "解锁",
+    privacyWrongPassword: "密码不对，请重试",
+    privacyCooldown: "请 {s} 秒后再试",
+    privacyForgot: "忘记密码？",
+    privacyResetTitle: "重置隐私密码",
+    privacyResetBody: "重置说明",
+    privacyReset: "重置隐私密码",
+    privacyResetDone: "已重置隐私密码"
 });
 
 const APP = {} as unknown as App;
@@ -2144,5 +2177,226 @@ describe("KanbanTab plugin update pill", () => {
         expect(pill.getAttribute("aria-label")).toBe("更新到 v1.5.7");
         expect(pill.previousElementSibling?.getAttribute("data-testid")).toBe("mobile-layout-toggle");
         expect(pill.nextElementSibling?.getAttribute("data-testid")).toBe("mobile-settings");
+    });
+});
+
+describe("KanbanTab privacy tasks", () => {
+    class FakePrivacyPlugin implements PrivacyPluginLike {
+        readonly files = new Map<string, any>();
+        async loadData(name: string): Promise<any> {
+            return this.files.has(name) ? JSON.parse(JSON.stringify(this.files.get(name))) : "";
+        }
+        async saveData(name: string, data: any): Promise<any> {
+            this.files.set(name, JSON.parse(JSON.stringify(data)));
+            return { code: 0 };
+        }
+        async removeData(name: string): Promise<any> {
+            this.files.delete(name);
+            return { code: 0 };
+        }
+    }
+
+    let plugin: FakePrivacyPlugin;
+
+    async function seedPrivacyRecord(): Promise<void> {
+        plugin.files.set(
+            "privacy.json",
+            await createPrivacyRecord("secret1", { iterations: 1000 })
+        );
+    }
+
+    function enablePrivacy(on: boolean): void {
+        settingsStore.set({
+            ...DEFAULT_SETTINGS,
+            dailyNoteNotebook: "nb",
+            privacyEnabled: on
+        });
+    }
+
+    beforeEach(() => {
+        plugin = new FakePrivacyPlugin();
+        configurePrivacyStore(plugin);
+        resetPrivacySession();
+    });
+
+    afterEach(() => {
+        configurePrivacyStore(null);
+        resetPrivacySession();
+        settingsStore.set({ ...DEFAULT_SETTINGS });
+        document.body.querySelectorAll(".privacy-dialog-host").forEach((el) => el.remove());
+    });
+
+    it("asks to unlock before opening a locked private task, then opens its detail", async () => {
+        await seedPrivacyRecord();
+        enablePrivacy(true);
+        const priv = task({
+            private: true,
+            title: "去医院复查报告",
+            description: "秘密描述"
+        });
+        vi.mocked(loadTasks).mockResolvedValue([priv]);
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        expect(getByTestId("card-lock-t1")).toBeTruthy();
+        expect(getByTestId("task-t1").textContent).toContain("去医＊＊＊报告");
+
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() =>
+            expect(document.body.querySelector('[data-testid="privacy-unlock-dialog"]')).not.toBeNull()
+        );
+        // No detail opened and no logs requested while locked.
+        expect(queryByTestId("detail-title-input")).toBeNull();
+        expect(loadLogs).not.toHaveBeenCalled();
+
+        // Wrong password keeps the dialog open.
+        const input = document.body.querySelector<HTMLInputElement>(
+            '[data-testid="privacy-unlock-input"]'
+        )!;
+        await fireEvent.input(input, { target: { value: "wrong-pw" } });
+        await fireEvent.click(document.body.querySelector('[data-testid="privacy-unlock-submit"]')!);
+        await waitFor(() =>
+            expect(document.body.querySelector('[data-testid="privacy-unlock-error"]')).not.toBeNull()
+        );
+        expect(queryByTestId("detail-title-input")).toBeNull();
+
+        // Right password unlocks the session and continues with the normal open path.
+        await fireEvent.input(input, { target: { value: "secret1" } });
+        await fireEvent.click(document.body.querySelector('[data-testid="privacy-unlock-submit"]')!);
+        await waitFor(() => expect(getByTestId("detail-title-input")).toBeTruthy());
+        expect(loadLogs).toHaveBeenCalledWith("t1");
+        expect(get(privacySession).unlocked).toBe(true);
+        expect(document.body.querySelector('[data-testid="privacy-unlock-dialog"]')).toBeNull();
+        await waitFor(() => expect(getByTestId("card-unlocked-t1")).toBeTruthy());
+    });
+
+    it("opens nothing when the unlock dialog is cancelled", async () => {
+        await seedPrivacyRecord();
+        enablePrivacy(true);
+        vi.mocked(loadTasks).mockResolvedValue([task({ private: true })]);
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() =>
+            expect(document.body.querySelector('[data-testid="privacy-unlock-cancel"]')).not.toBeNull()
+        );
+        await fireEvent.click(document.body.querySelector('[data-testid="privacy-unlock-cancel"]')!);
+        expect(queryByTestId("detail-title-input")).toBeNull();
+        expect(loadLogs).not.toHaveBeenCalled();
+        expect(get(privacySession).unlocked).toBe(false);
+    });
+
+    it("shows the lock-now button while unlocked and locks everything, closing a private drawer", async () => {
+        enablePrivacy(true);
+        unlockPrivacySession();
+        vi.mocked(loadTasks).mockResolvedValue([
+            task({ private: true, title: "去医院复查报告" })
+        ]);
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        expect(getByTestId("card-unlocked-t1")).toBeTruthy();
+        expect(getByTestId("privacy-lock-now")).toBeTruthy();
+
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-title-input")).toBeTruthy());
+        expect(document.body.querySelector('[data-testid="privacy-unlock-dialog"]')).toBeNull();
+
+        await fireEvent.click(getByTestId("privacy-lock-now"));
+        await waitFor(() => expect(queryByTestId("detail-title-input")).toBeNull());
+        expect(get(privacySession).unlocked).toBe(false);
+        expect(showMessage).toHaveBeenCalledWith("已上锁", 3000);
+        await waitFor(() => expect(getByTestId("card-lock-t1")).toBeTruthy());
+        expect(queryByTestId("privacy-lock-now")).toBeNull();
+    });
+
+    it("hides the lock-now button without private tasks", async () => {
+        enablePrivacy(true);
+        unlockPrivacySession();
+        vi.mocked(loadTasks).mockResolvedValue([task({ title: "普通任务" })]);
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        expect(queryByTestId("privacy-lock-now")).toBeNull();
+    });
+
+    it("marks a task private from its detail and closes the drawer while the session is locked", async () => {
+        enablePrivacy(true);
+        const base = task({ title: "去医院复查报告", description: "秘密描述" });
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+        vi.mocked(confirm).mockImplementation((_title, _text, ok) => {
+            ok?.({} as never);
+        });
+        vi.mocked(setTaskPrivate).mockImplementation(async (target, isPrivate) =>
+            isPrivate ? { ...target, private: true } : (() => {
+                const { private: _dropped, ...rest } = target;
+                return rest;
+            })()
+        );
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-title-input")).toBeTruthy());
+        expect(getByTestId("privacy-mark")).toBeTruthy();
+        expect(queryByTestId("privacy-unmark")).toBeNull();
+
+        await fireEvent.click(getByTestId("privacy-mark"));
+        await waitFor(() =>
+            expect(setTaskPrivate).toHaveBeenCalledWith(expect.objectContaining({ id: "t1" }), true)
+        );
+        // Locked session: the mark takes effect at once — the drawer closes and the card locks.
+        await waitFor(() => expect(queryByTestId("detail-title-input")).toBeNull());
+        expect(showMessage).toHaveBeenCalledWith("已设为隐私任务", 3000);
+        await waitFor(() => expect(getByTestId("card-lock-t1")).toBeTruthy());
+    });
+
+    it("keeps the drawer open when marking a task private while unlocked, then allows unmarking", async () => {
+        enablePrivacy(true);
+        unlockPrivacySession();
+        const base = task({ title: "去医院复查报告", description: "秘密描述" });
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+        vi.mocked(confirm).mockImplementation((_title, _text, ok) => {
+            ok?.({} as never);
+        });
+        vi.mocked(setTaskPrivate).mockImplementation(async (target, isPrivate) =>
+            isPrivate ? { ...target, private: true } : (() => {
+                const { private: _dropped, ...rest } = target;
+                return rest;
+            })()
+        );
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-title-input")).toBeTruthy());
+
+        await fireEvent.click(getByTestId("privacy-mark"));
+        await waitFor(() => expect(getByTestId("privacy-unmark")).toBeTruthy());
+        // Unlocked: the task stays open and shows the unlocked badge on the card.
+        expect(getByTestId("detail-title-input")).toBeTruthy();
+        await waitFor(() => expect(getByTestId("card-unlocked-t1")).toBeTruthy());
+
+        await fireEvent.click(getByTestId("privacy-unmark"));
+        await waitFor(() =>
+            expect(setTaskPrivate).toHaveBeenLastCalledWith(
+                expect.objectContaining({ id: "t1", private: true }),
+                false
+            )
+        );
+        expect(showMessage).toHaveBeenCalledWith("已取消隐私任务", 3000);
+        await waitFor(() => expect(queryByTestId("card-unlocked-t1")).toBeNull());
+        expect(getByTestId("detail-title-input")).toBeTruthy();
+        expect(getByTestId("privacy-mark")).toBeTruthy();
+    });
+
+    it("hides the privacy buttons while the master switch is off", async () => {
+        vi.mocked(loadTasks).mockResolvedValue([task({ private: true })]);
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-title-input")).toBeTruthy());
+        expect(queryByTestId("privacy-mark")).toBeNull();
+        expect(queryByTestId("privacy-unmark")).toBeNull();
     });
 });

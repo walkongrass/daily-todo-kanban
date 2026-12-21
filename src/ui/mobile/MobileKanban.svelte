@@ -5,6 +5,7 @@
     import { localDateTime } from "@/model/calendar/ical";
     import type { StoredMeeting } from "@/model/calendar/meetings";
     import { meetingDayLabel, splitMeetingDays } from "@/model/calendar/meetingDays";
+    import { maskLockedTasks, privacySession } from "@/model/privacy";
     import { completionLabel, partitionRecentDone } from "@/model/recentDone";
     import { settingsStore } from "@/model/settings";
     import {
@@ -69,6 +70,8 @@
         onRefresh = () => undefined,
         updateState = undefined,
         onUpdatePlugin = () => undefined,
+        showLockNow = false,
+        onLockNow = () => undefined,
         now
     }: {
         tasks: Task[];
@@ -99,6 +102,10 @@
         onRefresh?(): void;
         updateState?: PluginUpdateState;
         onUpdatePlugin?(): void;
+        /** True while the private-task session is unlocked and at least one private task exists. */
+        showLockNow?: boolean;
+        /** 「🔓 已解锁 · 上锁」: locks the session again (spec 1.6.0 §7.3). */
+        onLockNow?(): void;
         now?: Date;
     } = $props();
 
@@ -111,7 +118,13 @@
         { status: "cancelled", labelKey: "columnCancelled" }
     ];
 
-    const visibleTasks = $derived(filterTasks(tasks, filter));
+    // Spec 1.6.0 §6.1: locked private tasks enter the views masked (masked title, empty
+    // description); search matches only the masked title. Internal just-done / undo matching
+    // keeps using the raw `tasks` list.
+    const privacyEnabled = $derived($settingsStore.privacyEnabled);
+    const privacyUnlocked = $derived($privacySession.unlocked);
+    const displayTasks = $derived(maskLockedTasks(tasks, privacyEnabled, privacyUnlocked));
+    const visibleTasks = $derived(filterTasks(displayTasks, filter));
     const columnViewPrefs = $derived($columnViewStore);
     const todayDate = $derived(localDateTime(current).date);
 
@@ -477,6 +490,35 @@
                 </svg>
             {/if}
         </button>
+        {#if showLockNow}
+            <button
+                class="mobile-lock-now"
+                type="button"
+                data-testid="privacy-lock-now"
+                onclick={onLockNow}
+            >
+                <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                    <path
+                        d="M4.5 7V5.5a3.5 3.5 0 0 1 6.4-2"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        stroke-linecap="round"
+                    />
+                    <rect
+                        x="3"
+                        y="7"
+                        width="10"
+                        height="7"
+                        rx="1.6"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                    />
+                </svg>
+                {t("privacyLockNow")}
+            </button>
+        {/if}
         {#if updateState}
             <UpdateNoticeButton state={updateState} onUpdate={onUpdatePlugin} mobile />
         {/if}
@@ -1001,6 +1043,21 @@
 </div>
 
 <style>
+    .mobile-lock-now {
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        padding: 4px 8px;
+        border: 1px solid var(--b3-border-color, #d7dae0);
+        border-radius: 12px;
+        background: transparent;
+        color: inherit;
+        font-size: 11px;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+
     .mobile-kanban {
         display: flex;
         flex-direction: column;

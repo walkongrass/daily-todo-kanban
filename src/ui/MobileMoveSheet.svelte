@@ -1,5 +1,7 @@
 <script lang="ts">
     import { t } from "@/i18n";
+    import { isTaskLocked, maskTitle, privacySession } from "@/model/privacy";
+    import { settingsStore } from "@/model/settings";
     import type { Task, TaskStatus } from "@/model/tasks";
 
     let {
@@ -41,6 +43,14 @@
         }
     });
 
+    // Spec 1.6.0 §6.2: the long-press move sheet is not a detail entry (long press is not
+    // intercepted), so a locked private task must show its masked title here too.
+    const displayTitle = $derived(
+        task !== null && isTaskLocked(task, $settingsStore.privacyEnabled, $privacySession.unlocked)
+            ? maskTitle(task.title)
+            : task?.title ?? ""
+    );
+
     const startMissing = $derived(start.trim() === "");
     const endBeforeStart = $derived(!startMissing && end.trim() !== "" && end < start);
     const dateError = $derived(
@@ -77,7 +87,7 @@
         ></button>
         <div class="mobile-sheet-panel" role="dialog" aria-modal="true">
             <div class="mobile-sheet-handle" aria-hidden="true"></div>
-            <div class="mobile-sheet-title">{task.title}</div>
+            <div class="mobile-sheet-title">{displayTitle}</div>
             <div class="mobile-sheet-statuses">
                 {#each statuses as option (option.status)}
                     <button

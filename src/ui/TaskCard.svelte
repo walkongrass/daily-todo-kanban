@@ -4,6 +4,7 @@
     import { formatMmDd, isOverdueRange, todayStr } from "@/model/dates";
     import { imageAssetUrl } from "@/model/images";
     import { extractMarkdownImages, markdownToPreviewText } from "@/model/markdownText";
+    import { isTaskLocked, maskTitle, privacySession } from "@/model/privacy";
     import { reminderUnseen } from "@/model/reminders";
     import { settingsStore } from "@/model/settings";
     import type { Task } from "@/model/tasks";
@@ -119,8 +120,19 @@
     const priorityText = $derived(
         formatPriorityLabel(task.priority, $settingsStore.priorityLabels[task.priority])
     );
+    // Private tasks (spec 1.6.0 §6.1 / §6.2): a locked task shows only the skeleton — priority
+    // bar, lock icon, masked title and dates; an unlocked private task shows the normal card plus
+    // a small unlocked badge.
+    const privacyLocked = $derived(
+        isTaskLocked(task, $settingsStore.privacyEnabled, $privacySession.unlocked)
+    );
+    const privacyUnlocked = $derived(
+        $settingsStore.privacyEnabled && task.private === true && $privacySession.unlocked
+    );
+    const displayTitle = $derived(privacyLocked ? maskTitle(task.title) : task.title);
     const reminderDue = $derived(
-        $settingsStore.reminderEnabled &&
+        !privacyLocked &&
+            $settingsStore.reminderEnabled &&
             reminderUnseen(task, $nowStore, $settingsStore.reminderIconSince)
     );
 </script>
@@ -172,8 +184,47 @@
     {/if}
     <div class="task-card-content">
         <div class="task-card-heading">
-            <span class="task-card-priority-label">{priorityText}</span>
-            <span class="task-card-title" title={task.title}>{task.title}</span>
+            {#if !privacyLocked}
+                <span class="task-card-priority-label">{priorityText}</span>
+            {/if}
+            <span class="task-card-title" title={displayTitle}>{displayTitle}</span>
+            {#if privacyLocked}
+                <span
+                    class="task-card-lock"
+                    data-testid="card-lock-{task.id}"
+                    role="img"
+                    aria-label={t("privacyLockedAria")}
+                    title={t("privacyLockedAria")}
+                >
+                    <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                        <path
+                            d="M4.5 7V5.5a3.5 3.5 0 0 1 7 0V7"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.6"
+                            stroke-linecap="round"
+                        />
+                        <rect
+                            x="3"
+                            y="7"
+                            width="10"
+                            height="7"
+                            rx="1.6"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.6"
+                        />
+                    </svg>
+                </span>
+            {:else if privacyUnlocked}
+                <span
+                    class="task-card-unlocked"
+                    data-testid="card-unlocked-{task.id}"
+                    role="img"
+                    aria-label={t("privacyUnlockedBadge")}
+                    title={t("privacyUnlockedBadge")}
+                >🔓</span>
+            {/if}
             {#if justDone}
                 <span class="task-card-just-done" data-testid="just-done-tag"
                     >{t("recentDoneJustNow")}</span
@@ -206,12 +257,12 @@
                 </span>
             {/if}
         </div>
-        {#if descriptionText !== ""}
+        {#if !privacyLocked && descriptionText !== ""}
             <div class="task-card-description" data-testid="task-description-{task.id}">
                 {descriptionText}
             </div>
         {/if}
-        {#if descriptionImages.length > 0}
+        {#if !privacyLocked && descriptionImages.length > 0}
             <div class="task-card-images" data-testid="card-desc-images">
                 {#each descriptionImages.slice(0, 3) as image, index (index)}
                     <span class="task-card-image" data-testid="card-desc-thumb">
@@ -243,26 +294,28 @@
                 {completionLabel}
             </div>
         {/if}
-        <div
-            class="task-card-progress"
-            data-testid="task-progress-{task.id}"
-            role="progressbar"
-            aria-label={t("progress", "进度")}
-            aria-valuemin="0"
-            aria-valuemax="100"
-            aria-valuenow={task.progress}
-        >
-            <span class="task-card-progress-track">
-                <span
-                    class="task-card-progress-fill"
-                    style="width: {task.progress}%"
-                ></span>
-            </span>
-            <span class="task-card-progress-value">{task.progress}%</span>
-        </div>
-        <div class="task-card-meta">
-            <span class="task-card-logs">{task.logCount} {t("logs")}</span>
-            <span class="task-card-source">{formatMmDd(task.docDate)}</span>
-        </div>
+        {#if !privacyLocked}
+            <div
+                class="task-card-progress"
+                data-testid="task-progress-{task.id}"
+                role="progressbar"
+                aria-label={t("progress", "进度")}
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow={task.progress}
+            >
+                <span class="task-card-progress-track">
+                    <span
+                        class="task-card-progress-fill"
+                        style="width: {task.progress}%"
+                    ></span>
+                </span>
+                <span class="task-card-progress-value">{task.progress}%</span>
+            </div>
+            <div class="task-card-meta">
+                <span class="task-card-logs">{task.logCount} {t("logs")}</span>
+                <span class="task-card-source">{formatMmDd(task.docDate)}</span>
+            </div>
+        {/if}
     </div>
 </div>

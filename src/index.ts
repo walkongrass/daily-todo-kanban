@@ -41,7 +41,14 @@ import { todayStr } from "@/model/dates";
 import type { ExportOptions, ExportProgress } from "@/model/export";
 import { getMonthNoteInfo, monthOfDate, updateMonthNote } from "@/model/monthNote";
 import { createPluginUpdateController, type PluginUpdateController } from "@/model/pluginUpdate";
-import { configurePrivacyStore } from "@/model/privacy";
+import {
+    configurePrivacyStore,
+    lockPrivacySession,
+    readPrivacyRecord,
+    removePrivacyWebAuthn,
+    savePrivacyWebAuthn,
+    type PrivacyCredentialRecord
+} from "@/model/privacy";
 import { parseTaskTitle } from "@/model/tasks";
 import type { Priority, Task } from "@/model/tasks";
 import {
@@ -82,6 +89,13 @@ import {
 import KanbanTab from "@/ui/KanbanTab.svelte";
 import ExportDialog from "@/ui/ExportDialog.svelte";
 import { createExportRunner } from "@/ui/exportRunner";
+import {
+    confirmBiometricPrompt,
+    confirmDisablePrivacy,
+    requestChangePrivacyPassword,
+    requestSetPrivacyPassword
+} from "@/ui/privacyDialogs";
+import { createPlatformCredential, platformAuthenticatorAvailable } from "@/ui/webauthn";
 import { mobileExportSetting, systemNotificationAvailable } from "@/ui/mobileSettings";
 import {
     buildCalendarAccountsPanel,
@@ -947,9 +961,181 @@ export default class DailyTodoPlugin extends Plugin {
             return container;
         };
 
+        // Private tasks (spec 1.6.0 §4.1, implementation constraint C1): the master switch, the
+        // password change and the system-verification buttons are custom action rows that persist
+        // immediately (saveSettings + settingsStore.set + draft sync) — never through the draft's
+        // whole-object write-back, which would otherwise revert the switch on 「确认」.
+        let privacyRecord: PrivacyCredentialRecord | null = null;
+        let biometricAvailable = false;
+        let renderPrivacyActions: (() => void) | null = null;
+
+        const reloadPrivacyState = async (): Promise<void> => {
+            try {
+                privacyRecord = await readPrivacyRecord();
+            } catch (error) {
+                console.error("[daily-todo] failed to read privacy credential", error);
+                privacyRecord = null;
+            }
+            renderPrivacyActions?.();
+        };
+
+        const setPrivacyEnabled = async (next: boolean): Promise<void> => {
+            const updated: Settings = { ...get(settingsStore), privacyEnabled: next };
+            await saveSettings(this, updated);
+            settingsStore.set(updated);
+            draft.privacyEnabled = next;
+        };
+
+        const buildPrivacyActions = (): HTMLElement => {
+            const container = document.createElement("div");
+            container.style.cssText =
+                "display:flex;flex-direction:column;gap:8px;align-items:flex-start;";
+
+            const handleToggle = async (input: HTMLInputElement): Promise<void> => {
+                if (input.checked) {
+                    let record: PrivacyCredentialRecord | null = null;
+                    try {
+                        record = await readPrivacyRecord();
+                    } catch (error) {
+                        console.error("[daily-todo] failed to read privacy credential", error);
+                        showMessage(String(error), 5000, "error");
+                        render();
+                        return;
+                    }
+                    const firstTime = record === null;
+                    if (firstTime) {
+                        const created = await requestSetPrivacyPassword();
+                        if (!created) {
+                            render(); // cancelled → the switch stays off, nothing was written
+                            return;
+                        }
+                    }
+                    try {
+                        await setPrivacyEnabled(true);
+                    } catch (error) {
+                        console.error("[daily-todo] failed to enable privacy", error);
+                        showMessage(`${t("settingsSaveFailed")}: ${String(error)}`, 5000, "error");
+                        render();
+                        return;
+                    }
+                    showMessage(t("privacyEnabledToast"), 3000);
+                    await reloadPrivacyState();
+                    if (firstTime && biometricAvailable) {
+                        const enable = await confirmBiometricPrompt();
+                        if (enable) {
+                            const credential = await createPlatformCredential();
+                            if (credential !== null && (await savePrivacyWebAuthn(credential))) {
+                                showMessage(t("privacyBiometricEnabled"), 3000);
+                            }
+                            await reloadPrivacyState();
+                        }
+                    }
+                    return;
+                }
+                const privateCount = get(taskState).tasks.filter(
+                    (task) => task.private === true
+                ).length;
+                if (privateCount > 0) {
+                    const confirmed = await confirmDisablePrivacy();
+                    if (!confirmed) {
+                        render();
+                        return;
+                    }
+                }
+                try {
+                    await setPrivacyEnabled(false);
+                } catch (error) {
+                    console.error("[daily-todo] failed to disable privacy", error);
+                    showMessage(`${t("settingsSaveFailed")}: ${String(error)}`, 5000, "error");
+                    render();
+                    return;
+                }
+                lockPrivacySession();
+                showMessage(t("privacyDisabledToast"), 3000);
+                await reloadPrivacyState();
+            };
+
+            const render = (): void => {
+                container.replaceChildren();
+                const enabled = get(settingsStore).privacyEnabled;
+                const toggle = document.createElement("input");
+                toggle.type = "checkbox";
+                toggle.className = "b3-switch fn__flex-center";
+                toggle.checked = enabled;
+                toggle.addEventListener("change", () => {
+                    void handleToggle(toggle);
+                });
+                container.appendChild(toggle);
+                if (!enabled) {
+                    return;
+                }
+                const change = document.createElement("button");
+                change.type = "button";
+                change.className = "b3-button b3-button--outline";
+                change.textContent = t("privacyChangePassword");
+                change.addEventListener("click", () => {
+                    void (async () => {
+                        if (await requestChangePrivacyPassword()) {
+                            showMessage(t("privacyPasswordChanged"), 3000);
+                        }
+                    })();
+                });
+                container.appendChild(change);
+                if (biometricAvailable) {
+                    const hasCredential = privacyRecord?.webauthn !== undefined;
+                    const bio = document.createElement("button");
+                    bio.type = "button";
+                    bio.className = "b3-button b3-button--outline";
+                    bio.textContent = hasCredential
+                        ? t("privacyDisableBiometric")
+                        : t("privacyEnableBiometric");
+                    bio.addEventListener("click", () => {
+                        void (async () => {
+                            if (hasCredential) {
+                                try {
+                                    await removePrivacyWebAuthn();
+                                    showMessage(t("privacyBiometricOff"), 3000);
+                                } catch (error) {
+                                    showMessage(String(error), 5000, "error");
+                                }
+                                await reloadPrivacyState();
+                                return;
+                            }
+                            const credential = await createPlatformCredential();
+                            if (credential === null) {
+                                return;
+                            }
+                            try {
+                                if (await savePrivacyWebAuthn(credential)) {
+                                    showMessage(t("privacyBiometricEnabled"), 3000);
+                                }
+                            } catch (error) {
+                                showMessage(String(error), 5000, "error");
+                            }
+                            await reloadPrivacyState();
+                        })();
+                    });
+                    container.appendChild(bio);
+                }
+            };
+
+            renderPrivacyActions = render;
+            render();
+            return container;
+        };
+
+        void platformAuthenticatorAvailable().then((available) => {
+            biometricAvailable = available;
+            renderPrivacyActions?.();
+        });
+        void reloadPrivacyState();
+
         const setting = new Setting({
             confirmCallback: async () => {
                 const next: Settings = normalizeSettings(draft);
+                // The privacy switch is persisted immediately by its action row; the draft copy
+                // may be stale (e.g. after a password reset), so the store value always wins.
+                next.privacyEnabled = get(settingsStore).privacyEnabled;
                 // Credentials must never leave the machine in cleartext.
                 const calendarError = validateCalendarAccounts(next.calendar);
                 if (calendarError !== null) {
@@ -1028,6 +1214,11 @@ export default class DailyTodoPlugin extends Plugin {
         setting.addItem({
             title: t("settingsNotificationPermission"),
             createActionElement: buildNotificationActions
+        });
+        setting.addItem({
+            title: t("settingsPrivacy"),
+            description: t("settingsPrivacyDesc"),
+            createActionElement: buildPrivacyActions
         });
         let calendarSection: CalendarSectionView | null = null;
         setting.addItem({

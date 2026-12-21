@@ -651,6 +651,22 @@
     color: #c2703f;
 }
 
+/* Private tasks (spec 1.6.0 §6.2): lock badge on locked cards, faint unlocked mark. */
+.task-card-lock {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--b3-theme-on-surface, #6b7280);
+}
+
+.task-card-unlocked {
+    flex-shrink: 0;
+    font-size: 11px;
+    line-height: 1;
+    opacity: 0.6;
+}
+
 .task-card-dates {
     color: var(--b3-theme-on-surface, #6b7280);
     font-size: 12px;

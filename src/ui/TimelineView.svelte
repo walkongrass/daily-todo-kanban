@@ -9,6 +9,7 @@
     } from "@/i18n";
     import type { StoredMeeting } from "@/model/calendar/meetings";
     import { formatMmDd, type DateStr } from "@/model/dates";
+    import { isTaskLocked, maskTitle, privacySession } from "@/model/privacy";
     import { reminderUnseen } from "@/model/reminders";
     import { settingsStore } from "@/model/settings";
     import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
@@ -221,6 +222,17 @@
             openSingle(task);
         }
     }
+    // Private tasks (spec 1.6.0 §6.1 / §6.2): a locked timeline node shows the masked title,
+    // lock icon, priority pill, status label and reminder bell — no progress text or bar.
+    const privacyEnabled = $derived($settingsStore.privacyEnabled);
+    const privacyUnlocked = $derived($privacySession.unlocked);
+    function nodeLocked(task: Task | undefined): boolean {
+        return task !== undefined && isTaskLocked(task, privacyEnabled, privacyUnlocked);
+    }
+    function titleText(task: Task): string {
+        return isTaskLocked(task, privacyEnabled, privacyUnlocked) ? maskTitle(task.title) : task.title;
+    }
+
 </script>
 
 <div class="timeline-view" data-testid="timeline-view">
@@ -418,9 +430,9 @@
                                                         ></span>
                                                         <span
                                                             class="day-title-text"
-                                                            title={item.entry.title}
+                                                            title={titleText(item.entry)}
                                                         >
-                                                            {item.entry.title}
+                                                            {titleText(item.entry)}
                                                         </span>
                                                         <span
                                                             class="day-title-prio prio-{item.entry.priority}"
@@ -463,8 +475,37 @@
                                         onkeydown={(event) => handleTaskKeydown(event, top)}
                                     >
                                         <div class="card-head">
-                                            <span class="card-title" title={top.title}>{top.title}</span>
-                                            {#if $settingsStore.reminderEnabled && reminderUnseen(top, $nowStore, $settingsStore.reminderIconSince)}
+                                            <span class="card-title" title={titleText(top)}>{titleText(top)}</span>
+                                            {#if nodeLocked(top)}
+                                                <span
+                                                    class="card-lock"
+                                                    data-testid="timeline-lock-{top.id}"
+                                                    role="img"
+                                                    aria-label={t("privacyLockedAria")}
+                                                    title={t("privacyLockedAria")}
+                                                >
+                                                    <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                                                        <path
+                                                            d="M4.5 7V5.5a3.5 3.5 0 0 1 7 0V7"
+                                                            fill="none"
+                                                            stroke="currentColor"
+                                                            stroke-width="1.6"
+                                                            stroke-linecap="round"
+                                                        />
+                                                        <rect
+                                                            x="3"
+                                                            y="7"
+                                                            width="10"
+                                                            height="7"
+                                                            rx="1.6"
+                                                            fill="none"
+                                                            stroke="currentColor"
+                                                            stroke-width="1.6"
+                                                        />
+                                                    </svg>
+                                                </span>
+                                            {/if}
+                                            {#if !nodeLocked(top) && $settingsStore.reminderEnabled && reminderUnseen(top, $nowStore, $settingsStore.reminderIconSince)}
                                                 <span
                                                     class="card-reminder"
                                                     data-testid="timeline-reminder-{top.id}"
@@ -505,17 +546,20 @@
                                         </div>
                                         <div class="card-foot">
                                             <span class="status-label">{statusLabel(top.status)}</span>
-                                            <span class="progress-text">
-                                                {top.status === "doing" ||
-                                                top.status === "done" ||
-                                                top.progress > 0
-                                                    ? `${top.progress}%`
-                                                    : ""}
-                                            </span>
+                                            {#if !nodeLocked(top)}
+                                                <span class="progress-text">
+                                                    {top.status === "doing" ||
+                                                    top.status === "done" ||
+                                                    top.progress > 0
+                                                        ? `${top.progress}%`
+                                                        : ""}
+                                                </span>
+                                            {/if}
                                         </div>
-                                        {#if top.status === "doing" ||
-                                        top.status === "done" ||
-                                        top.progress > 0}
+                                        {#if !nodeLocked(top) &&
+                                        (top.status === "doing" ||
+                                            top.status === "done" ||
+                                            top.progress > 0)}
                                             <span class="card-progress">
                                                 <span
                                                     class="card-progress-fill"
@@ -619,6 +663,13 @@
 </div>
 
 <style>
+    .card-lock {
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        color: var(--b3-theme-on-surface, #6b7280);
+    }
+
     .timeline-view {
         --timeline-thread: var(--daily-todo-accent, #409eba);
         --timeline-thread-strong: color-mix(

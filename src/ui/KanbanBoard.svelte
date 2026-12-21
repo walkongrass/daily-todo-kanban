@@ -6,6 +6,7 @@
     import { meetingDayLabel } from "@/model/calendar/meetingDays";
     import { compareDates } from "@/model/dates";
     import type { PluginUpdateState } from "@/model/pluginUpdate";
+    import { maskLockedTasks, maskTitle, privacySession } from "@/model/privacy";
     import { completionLabel, partitionRecentDone } from "@/model/recentDone";
     import { settingsStore } from "@/model/settings";
     import {
@@ -64,7 +65,9 @@
         onSyncNow = () => undefined,
         onFixAccounts = () => undefined,
         updateState = undefined,
-        onUpdatePlugin = () => undefined
+        onUpdatePlugin = () => undefined,
+        showLockNow = false,
+        onLockNow = () => undefined
     }: {
         tasks: Task[];
         filter: TaskFilter;
@@ -106,6 +109,10 @@
         onFixAccounts?(): void;
         updateState?: PluginUpdateState;
         onUpdatePlugin?(): void;
+        /** True while the private-task session is unlocked and at least one private task exists. */
+        showLockNow?: boolean;
+        /** 「🔓 已解锁 · 上锁」: locks the session again (spec 1.6.0 §7.3). */
+        onLockNow?(): void;
     } = $props();
 
     let view = $state<"board" | "timeline">("board");
@@ -121,7 +128,14 @@
     // doing stay flat: they are the working set and intentionally unbounded.
     const GROUPED_STATUSES: ReadonlySet<TaskStatus> = new Set(["done", "cancelled"]);
 
-    const visibleTasks = $derived(filterTasks(tasks, filter));
+    // Spec 1.6.0 §6.1: locked private tasks enter the views masked (masked title, empty
+    // description) so the real content never reaches a component prop or the DOM; the search
+    // matches only the masked title. Internal title-based matching (just-done / undo) keeps
+    // using the raw `tasks` list.
+    const privacyEnabled = $derived($settingsStore.privacyEnabled);
+    const privacyUnlocked = $derived($privacySession.unlocked);
+    const displayTasks = $derived(maskLockedTasks(tasks, privacyEnabled, privacyUnlocked));
+    const visibleTasks = $derived(filterTasks(displayTasks, filter));
     const columnViewPrefs = $derived($columnViewStore);
 
     function groupsForMode(mode: ColumnViewMode, columnTasks: Task[]): TaskColumnGroup[] {
@@ -403,6 +417,8 @@
     interface LastMove {
         taskId: string;
         title: string;
+        /** Whether the moved task is private: the notice shows the masked title while locked. */
+        isPrivate: boolean;
         from: TaskStatus;
         to: TaskStatus;
         start: string;
@@ -792,6 +808,7 @@
             lastMove = {
                 taskId,
                 title: draggedTask.title,
+                isPrivate: draggedTask.private === true,
                 from: draggedTask.status,
                 to: status,
                 start: draggedTask.start,
@@ -867,6 +884,35 @@
                     />
                 </svg>
             </button>
+            {#if showLockNow}
+                <button
+                    class="kanban-button privacy-lock-now"
+                    type="button"
+                    data-testid="privacy-lock-now"
+                    onclick={onLockNow}
+                >
+                    <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                        <path
+                            d="M4.5 7V5.5a3.5 3.5 0 0 1 6.4-2"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.6"
+                            stroke-linecap="round"
+                        />
+                        <rect
+                            x="3"
+                            y="7"
+                            width="10"
+                            height="7"
+                            rx="1.6"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.6"
+                        />
+                    </svg>
+                    {t("privacyLockNow")}
+                </button>
+            {/if}
             {#if updateState}
                 <UpdateNoticeButton state={updateState} onUpdate={onUpdatePlugin} />
             {/if}
@@ -1418,10 +1464,14 @@
     {/if}
 
     {#if lastMove !== null}
+        {@const movedTitle =
+            privacyEnabled && !privacyUnlocked && lastMove.isPrivate
+                ? maskTitle(lastMove.title)
+                : lastMove.title}
         <div class="kanban-move-notice" role="status" data-testid="move-notice">
             <span class="kanban-move-text">
                 {tf("moveNotice", {
-                    title: lastMove.title,
+                    title: movedTitle,
                     column: t(lastMove.to === "done" ? "columnDone" : "columnCancelled"),
                     month:
                         lastMove.to === "done"
@@ -1444,6 +1494,13 @@
         display: inline-flex;
         align-items: center;
         gap: 4px;
+    }
+
+    .privacy-lock-now {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
     }
 
     .kanban-icon-button {

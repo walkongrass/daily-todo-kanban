@@ -6,6 +6,7 @@ import KanbanBoard from "@/ui/KanbanBoard.svelte";
 import { setMessages } from "@/i18n";
 import type { StoredMeeting } from "@/model/calendar/meetings";
 import type { MeetingEvent } from "@/model/calendar/types";
+import { lockPrivacySession, resetPrivacySession, unlockPrivacySession } from "@/model/privacy";
 import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
 import type { Task, TaskFilter, TaskStatus } from "@/model/tasks";
 import { columnViewStore } from "@/stores/columnViewStore";
@@ -88,7 +89,10 @@ setMessages({
     recentDoneDate: "{date} 完成",
     recentDoneTodayNoTime: "今天完成",
     recentDoneYesterdayNoTime: "昨天完成",
-    recentDoneJustNow: "刚完成"
+    recentDoneJustNow: "刚完成",
+    privacyLockedAria: "隐私任务（已锁定）",
+    privacyUnlockedBadge: "已解锁",
+    privacyLockNow: "已解锁 · 上锁"
 }, "zh-CN");
 
 interface BoardProps {
@@ -107,6 +111,8 @@ interface BoardProps {
     onRefresh: () => void;
     onExport: () => void;
     onOpenSettings: () => void;
+    showLockNow?: boolean;
+    onLockNow?: () => void;
 }
 
 function task(
@@ -1917,5 +1923,107 @@ describe("column display modes", () => {
         await fireEvent.dragStart(getByTestId("task-t1"));
         await fireEvent.drop(getByTestId("column-todo"));
         expect(onStatusChange).not.toHaveBeenCalled();
+    });
+});
+
+describe("KanbanBoard privacy tasks", () => {
+    function enablePrivacy(on: boolean): void {
+        settingsStore.set({
+            ...DEFAULT_SETTINGS,
+            privacyEnabled: on,
+            priorityLabels: { ...DEFAULT_SETTINGS.priorityLabels }
+        });
+    }
+
+    afterEach(() => {
+        lockPrivacySession();
+        enablePrivacy(false);
+    });
+
+    it("masks locked private tasks in the columns and never puts the real content in the DOM", () => {
+        enablePrivacy(true);
+        const { getByTestId, container } = render(KanbanBoard, {
+            props: baseProps([
+                task("p1", "todo", "去医院复查报告", {
+                    private: true,
+                    description: "秘密描述内容"
+                }),
+                task("o1", "todo", "买菜")
+            ])
+        });
+        const card = getByTestId("task-p1");
+        expect(card.textContent).toContain("去医＊＊＊报告");
+        expect(getByTestId("card-lock-p1")).toBeTruthy();
+        expect(container.textContent).not.toContain("去医院复查报告");
+        expect(container.textContent).not.toContain("秘密描述内容");
+        // Ordinary tasks keep their full content.
+        expect(getByTestId("task-o1").textContent).toContain("买菜");
+    });
+
+    it("searches locked tasks by the masked title only; unlocked tasks by the full title", () => {
+        enablePrivacy(true);
+        const privateTask = task("p1", "todo", "去医院复查报告", { private: true });
+        const props = baseProps([privateTask]);
+        const hidden = render(KanbanBoard, {
+            props: { ...props, filter: { ...props.filter, search: "复查" } }
+        });
+        expect(hidden.queryByTestId("task-p1")).toBeNull();
+        hidden.unmount();
+
+        const visible = render(KanbanBoard, {
+            props: { ...props, filter: { ...props.filter, search: "去医" } }
+        });
+        expect(visible.getByTestId("task-p1")).toBeTruthy();
+        visible.unmount();
+
+        unlockPrivacySession();
+        const unlocked = render(KanbanBoard, {
+            props: { ...props, filter: { ...props.filter, search: "复查" } }
+        });
+        expect(unlocked.getByTestId("task-p1").textContent).toContain("去医院复查报告");
+        expect(unlocked.queryByTestId("card-lock-p1")).toBeNull();
+        expect(unlocked.getByTestId("card-unlocked-p1")).toBeTruthy();
+    });
+
+    it("shows the lock-now button only when asked and reports clicks", async () => {
+        enablePrivacy(true);
+        const onLockNow = vi.fn();
+        const first = render(KanbanBoard, {
+            props: { ...baseProps([task("p1", "todo", "写周报", { private: true })]), showLockNow: true, onLockNow }
+        });
+        await fireEvent.click(first.getByTestId("privacy-lock-now"));
+        expect(onLockNow).toHaveBeenCalledTimes(1);
+        expect(first.getByTestId("privacy-lock-now").textContent).toContain("已解锁 · 上锁");
+        first.unmount();
+
+        const second = render(KanbanBoard, {
+            props: baseProps([task("p1", "todo", "写周报", { private: true })])
+        });
+        expect(second.queryByTestId("privacy-lock-now")).toBeNull();
+    });
+
+    it("masks the title in the move notice when a private task is moved to done while locked", async () => {
+        enablePrivacy(true);
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([task("p1", "todo", "去医院复查报告", { private: true })])
+        });
+        await fireEvent.dragStart(getByTestId("task-p1"));
+        await fireEvent.drop(getByTestId("column-done"));
+        await tick();
+        const notice = getByTestId("move-notice");
+        expect(notice.textContent).toContain("去医＊＊＊报告");
+        expect(notice.textContent).not.toContain("去医院复查报告");
+    });
+
+    it("keeps the full title in the move notice once unlocked", async () => {
+        enablePrivacy(true);
+        unlockPrivacySession();
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([task("p1", "todo", "去医院复查报告", { private: true })])
+        });
+        await fireEvent.dragStart(getByTestId("task-p1"));
+        await fireEvent.drop(getByTestId("column-done"));
+        await tick();
+        expect(getByTestId("move-notice").textContent).toContain("去医院复查报告");
     });
 });

@@ -31,6 +31,8 @@
         onOpenSource,
         onDetach,
         onDelete,
+        onSetPrivate = () => {},
+        onUnsetPrivate = () => {},
         meetingLink = null,
         onOpenMeeting = () => {},
         onDirtyChange = () => {},
@@ -62,6 +64,10 @@
         onOpenSource(): void;
         onDetach(): void;
         onDelete(): void;
+        /** 「🔒 设为隐私任务」 (spec 1.6.0 §5): the container confirms and writes the mark. */
+        onSetPrivate?(): void;
+        /** 「取消隐私任务」 (spec 1.6.0 §5): offered for an open private task (unlocked session). */
+        onUnsetPrivate?(): void;
         /** Meeting this task was converted from, when any. */
         meetingLink?: { title: string; date: string } | null;
         onOpenMeeting?(): void;
@@ -648,7 +654,27 @@
 <aside class="task-detail" class:is-mobile={mobile}>
     <div class="task-detail-scroll">
     <header class="task-detail-header">
-        <h2 class="task-detail-heading">{t("taskDetail", "任务详情")}</h2>
+        <div class="task-detail-header-left">
+            <h2 class="task-detail-heading">{t("taskDetail", "任务详情")}</h2>
+            {#if $settingsStore.privacyEnabled}
+                {#if task.private === true}
+                    <button
+                        class="task-detail-privacy"
+                        type="button"
+                        data-testid="privacy-unmark"
+                        onclick={() => onUnsetPrivate()}>{t("privacyUnmark")}</button
+                    >
+                {:else}
+                    <button
+                        class="task-detail-privacy"
+                        type="button"
+                        data-testid="privacy-mark"
+                        onclick={() => onSetPrivate()}
+                    >🔒 {t("privacyMark")}</button
+                    >
+                {/if}
+            {/if}
+        </div>
         <button
             class="task-detail-close"
             type="button"
@@ -1156,6 +1182,28 @@
     .task-detail-heading {
         margin: 0;
         font-size: 16px;
+    }
+
+    .task-detail-header-left {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+    }
+
+    .task-detail-privacy {
+        padding: 2px 8px;
+        border: 1px solid var(--b3-border-color, #d7dae0);
+        border-radius: 4px;
+        background: none;
+        color: inherit;
+        font-size: 12px;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+
+    .task-detail-privacy:hover {
+        background: var(--b3-theme-surface, #f2f3f5);
     }
 
     .task-detail-close {

@@ -30,6 +30,7 @@
         restoreLogEntry
     } from "@/model/logs";
     import type { LogEntry, LogSnapshot } from "@/model/logs";
+    import { lockPrivacySession, locked, privacySession } from "@/model/privacy";
     import { settingsStore } from "@/model/settings";
     import {
         createTask,
@@ -38,6 +39,7 @@
         saveTaskDescription,
         setTaskDates,
         setTaskPriority,
+        setTaskPrivate,
         setTaskProgress,
         setTaskRemind,
         setTaskRemindAck,
@@ -77,6 +79,7 @@
     import MeetingHistoryPanel from "@/ui/MeetingHistoryPanel.svelte";
     import KanbanBoard from "@/ui/KanbanBoard.svelte";
     import TaskDetail from "@/ui/TaskDetail.svelte";
+    import { requestUnlock } from "@/ui/privacyDialogs";
     import { requestNotificationPermission } from "@/ui/notifications";
 
     const STATUS_LABEL_KEYS: Record<TaskStatus, string> = {
@@ -171,6 +174,8 @@
     let selectedTaskId = $state<string | null>(null);
     let logs = $state<LogEntry[]>([]);
     let logsLoading = $state(false);
+    // Mirrors privacySession.unlocked (in-memory session, spec 1.6.0 §7.3).
+    let privacyUnlocked = $state(get(privacySession).unlocked);
 
     let calendarState = $state<CalendarViewState>({
         ...EMPTY_CALENDAR_VIEW,
@@ -221,6 +226,14 @@
             : board.tasks.find((task) => task.id === selectedTaskId) ?? null
     );
 
+    // 「🔓 已解锁 · 上锁」 shows only while the master switch is on, at least one private task
+    // exists and the session is unlocked (spec §7.3).
+    const showLockNow = $derived(
+        settings.privacyEnabled &&
+            privacyUnlocked &&
+            board.tasks.some((task) => task.private === true)
+    );
+
     const moveSheetTask = $derived(
         moveSheetTaskId === null
             ? null
@@ -236,6 +249,9 @@
             const successNoticeTimer = setTimeout(() => announceUpdateSuccess(), 2000);
             void successNoticeTimer;
         }
+        const unsubscribePrivacy = privacySession.subscribe((value) => {
+            privacyUnlocked = value.unlocked;
+        });
         const unsubscribeSettings = settingsStore.subscribe((value) => {
             const previousNotebook = settings.dailyNoteNotebook;
             settings = value;
@@ -266,6 +282,7 @@
         }
 
         return () => {
+            unsubscribePrivacy();
             unsubscribeSettings();
             unsubscribeTasks();
             unsubscribeCalendar();
@@ -806,6 +823,17 @@
         if (!task) {
             return;
         }
+        // Spec 1.6.0 §7.1: a locked private task never opens its detail directly (and its logs
+        // are not requested) — ask for the unlock first, then continue with the normal path
+        // (unsaved-draft confirmations included).
+        if (locked(task)) {
+            void requestUnlock().then((ok) => {
+                if (ok) {
+                    handleOpenDetail(taskId);
+                }
+            });
+            return;
+        }
         if (meetingDetail !== null && meetingDirty) {
             void confirmDiscardChanges(
                 t("meetingDiscardMessage", "结论有未保存的修改，关闭后将丢失。")
@@ -829,6 +857,62 @@
             return;
         }
         openTaskDrawer(task);
+    }
+
+    /** 「🔓 已解锁 · 上锁」: locks everything again; a private task drawer closes (spec §7.3). */
+    function handleLockNow(): void {
+        lockPrivacySession();
+        showMessage(t("privacyLockedToast"), 3000);
+        if (selectedTask !== null && selectedTask.private === true) {
+            closeDetail();
+        }
+    }
+
+    /** 「🔒 设为隐私任务」 (spec §5): confirm → write custom-todo-private=1 → apply + toast. */
+    function handleSetPrivate(): void {
+        const task = selectedTask;
+        const notebook = settings.dailyNoteNotebook;
+        if (!task || task.private === true || !notebook) {
+            return;
+        }
+        confirm(t("privacyMarkTitle"), t("privacyMarkConfirm"), () => {
+            void (async () => {
+                try {
+                    const updated = await setTaskPrivate(task, true);
+                    applyTask(updated, notebook);
+                    scheduleRefresh(notebook, 3500);
+                    showMessage(t("privacyMarked"), 3000);
+                    // Locked session: the mark takes effect immediately — close the drawer so
+                    // the card turns into its locked skeleton.
+                    if (!get(privacySession).unlocked) {
+                        closeDetail();
+                    }
+                } catch (err) {
+                    showMessage(String(err), 5000, "error");
+                }
+            })();
+        });
+    }
+
+    /** 「取消隐私任务」 (spec §5): only offered while the private task is open (unlocked). */
+    function handleUnsetPrivate(): void {
+        const task = selectedTask;
+        const notebook = settings.dailyNoteNotebook;
+        if (!task || task.private !== true || !notebook) {
+            return;
+        }
+        confirm(t("privacyUnmarkTitle"), t("privacyUnmarkConfirm"), () => {
+            void (async () => {
+                try {
+                    const updated = await setTaskPrivate(task, false);
+                    applyTask(updated, notebook);
+                    scheduleRefresh(notebook, 3500);
+                    showMessage(t("privacyUnmarked"), 3000);
+                } catch (err) {
+                    showMessage(String(err), 5000, "error");
+                }
+            })();
+        });
     }
 
     function openTaskDrawer(task: Task): void {
@@ -1316,6 +1400,8 @@
         onRefresh={handleRefresh}
         updateState={update ? updateState : undefined}
         onUpdatePlugin={handlePluginUpdate}
+        {showLockNow}
+        onLockNow={handleLockNow}
     />
 {:else}
     <KanbanBoard
@@ -1352,6 +1438,8 @@
         onFixAccounts={onOpenSettings}
         updateState={update ? updateState : undefined}
         onUpdatePlugin={handlePluginUpdate}
+        {showLockNow}
+        onLockNow={handleLockNow}
     />
 {/if}
 
@@ -1413,6 +1501,8 @@
             onOpenSource={handleOpenSource}
             onDetach={handleDetach}
             onDelete={handleDelete}
+            onSetPrivate={handleSetPrivate}
+            onUnsetPrivate={handleUnsetPrivate}
         />
     {/key}
 {/if}
