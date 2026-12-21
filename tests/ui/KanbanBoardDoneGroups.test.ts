@@ -233,43 +233,39 @@ afterEach(() => {
 });
 
 describe("done column default rows and load-all entry (AC-44-01…06)", () => {
-    it("shows recent completed + newest two months + load-all entry, at most 4 rows", () => {
+    it("shows recent completed + newest two months + load-all entry, at most 4 rows", async () => {
         const { getByTestId, queryByTestId, container } = render(KanbanBoard, {
             props: baseProps(fixture())
         });
         const doneBody = body(container);
-        expect(doneBody.classList.contains("is-done-expanded")).toBe(true);
-        // Row order: expanded recent group, then the pinned footer holding the
-        // two newest month headers and the load-all entry.
-        expect(childIds(doneBody)).toEqual(["recent-done-group", "done-pinned-footer"]);
+        // Spec 1.6.0 §10: default collapsed — every group is a flow row (recent first, then the
+        // two newest months and the load-all entry); nothing is pinned and nothing is expanded.
+        expect(doneBody.classList.contains("is-done-expanded")).toBe(false);
+        expect(childIds(doneBody)).toEqual([
+            "recent-done-group",
+            "month-done-2026-11",
+            "month-done-2026-10",
+            "done-load-all"
+        ]);
+        expect(queryByTestId("done-pinned-footer")).toBeNull();
 
         const recentHeader = getByTestId("recent-done-header");
-        expect(recentHeader.getAttribute("aria-expanded")).toBe("true");
+        expect(recentHeader.getAttribute("aria-expanded")).toBe("false");
         expect(recentHeader.textContent).toContain("最近完成");
         expect(recentHeader.textContent).toContain("近 7 天");
         expect(getByTestId("recent-done-count").textContent).toBe("2");
 
         const recentCards = getByTestId("recent-done-cards");
-        expect(recentCards.getAttribute("aria-hidden")).toBe("false");
-        expect(recentCards.getAttribute("role")).toBe("region");
-        expect(recentCards.getAttribute("tabindex")).toBe("0");
-        expect(recentCards.getAttribute("aria-labelledby")).toBe("recent-done-header");
+        expect(recentCards.getAttribute("aria-hidden")).toBe("true");
+        expect(recentCards.getAttribute("role")).toBeNull();
+        expect(recentCards.getAttribute("tabindex")).toBeNull();
+        expect(recentCards.getAttribute("aria-labelledby")).toBeNull();
         expect(
             Array.from(recentCards.querySelectorAll(".task-card")).map((card) =>
                 card.getAttribute("data-testid")
             )
         ).toEqual(["task-r1", "task-r2"]);
 
-        const footer = getByTestId("done-pinned-footer");
-        expect(childIds(footer)).toEqual([
-            "month-done-2026-11",
-            "month-done-2026-10",
-            "done-load-all"
-        ]);
-        expect(monthHeaderIds(footer)).toEqual([
-            "month-header-done-2026-11",
-            "month-header-done-2026-10"
-        ]);
         for (const month of ["2026-11", "2026-10"]) {
             const header = getByTestId(`month-header-done-${month}`);
             expect(header.tagName).toBe("BUTTON");
@@ -297,38 +293,51 @@ describe("done column default rows and load-all entry (AC-44-01…06)", () => {
         expect(
             getByTestId("column-done").querySelector(".kanban-column-count")?.textContent
         ).toBe("10");
+
+        // Manually expanding the recent area pins the two newest months + load-all at the bottom.
+        await fireEvent.click(recentHeader);
+        expect(doneBody.classList.contains("is-done-expanded")).toBe(true);
+        expect(childIds(doneBody)).toEqual(["recent-done-group", "done-pinned-footer"]);
+        expect(recentHeader.getAttribute("aria-expanded")).toBe("true");
+        expect(recentCards.getAttribute("aria-hidden")).toBe("false");
+        expect(recentCards.getAttribute("role")).toBe("region");
+        expect(recentCards.getAttribute("tabindex")).toBe("0");
+        expect(recentCards.getAttribute("aria-labelledby")).toBe("recent-done-header");
+        const footer = getByTestId("done-pinned-footer");
+        expect(childIds(footer)).toEqual([
+            "month-done-2026-11",
+            "month-done-2026-10",
+            "done-load-all"
+        ]);
+        expect(monthHeaderIds(footer)).toEqual([
+            "month-header-done-2026-11",
+            "month-header-done-2026-10"
+        ]);
     });
 
     it("omits the entry when there are at most two month groups, whatever the mix", async () => {
         const cases: Array<{ tasks: Task[]; expected: string[] }> = [
             {
                 tasks: [recentDone("r1"), monthDone("n1", "2026-11"), monthDone("d1", "2026-10")],
-                // recent expanded → pinned footer with the two months only
-                expected: ["month-done-2026-11", "month-done-2026-10"]
+                // Default collapsed: recent first, then the two months as plain flow rows.
+                expected: ["recent-done-group", "month-done-2026-11", "month-done-2026-10"]
             },
             {
                 tasks: [recentDone("r1"), monthDone("n1", "2026-11")],
-                expected: ["month-done-2026-11"]
+                expected: ["recent-done-group", "month-done-2026-11"]
             },
             {
                 tasks: [recentDone("r1")],
-                expected: []
+                expected: ["recent-done-group"]
             }
         ];
         for (const item of cases) {
-            const { getByTestId, queryByTestId } = render(KanbanBoard, {
+            const { queryByTestId, container } = render(KanbanBoard, {
                 props: baseProps(item.tasks)
             });
             expect(queryByTestId("done-load-all")).toBeNull();
-            if (item.expected.length === 0) {
-                expect(queryByTestId("done-pinned-footer")).toBeNull();
-            } else {
-                const footer = getByTestId("done-pinned-footer");
-                expect(childIds(footer)).toEqual(item.expected);
-                expect(monthHeaderIds(footer)).toEqual(
-                    item.expected.map((id) => id.replace("month-done-", "month-header-done-"))
-                );
-            }
+            expect(queryByTestId("done-pinned-footer")).toBeNull();
+            expect(childIds(body(container))).toEqual(item.expected);
             cleanup();
         }
 
@@ -514,8 +523,9 @@ describe("done column default rows and load-all entry (AC-44-01…06)", () => {
         expect(second.getByTestId("done-load-all")).toBeTruthy();
         expect(second.getByTestId("done-load-all-more").textContent).toBe("还有 4 个");
         expect(second.queryByTestId("month-header-done-2026-09")).toBeNull();
+        // Spec 1.6.0 §10: remounting returns to the default — the recent area stays collapsed.
         expect(second.getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
-            "true"
+            "false"
         );
     });
 });
@@ -768,7 +778,7 @@ describe("done column single expansion, pinned footer and scroll window (AC-44-0
         ).toBe(false);
     });
 
-    it("keeps the current-month chip and counts on pinned headers", () => {
+    it("keeps the current-month chip and counts on pinned headers", async () => {
         const tasks = [
             recentDone("r1"),
             // Completed before the recent window but started in December.
@@ -782,6 +792,8 @@ describe("done column single expansion, pinned footer and scroll window (AC-44-0
         const { getByTestId, queryByTestId } = render(KanbanBoard, {
             props: baseProps(tasks)
         });
+        // Spec 1.6.0 §10: expand the recent area manually so the months are pinned in the footer.
+        await fireEvent.click(getByTestId("recent-done-header"));
         const footer = getByTestId("done-pinned-footer");
         expect(childIds(footer)).toEqual([
             "month-done-2026-12",
@@ -800,7 +812,7 @@ describe("done column single expansion, pinned footer and scroll window (AC-44-0
 });
 
 describe("done column completion, drag and undo (AC-44-14, 15)", () => {
-    it("a new completion expands recent as the only expanded group; undo restores the month", async () => {
+    it("a new completion no longer expands recent (the user's expanded month stays); undo restores it", async () => {
         const scroll = stubScrollIntoView();
         try {
             const onStatusChange = vi.fn();
@@ -813,7 +825,7 @@ describe("done column completion, drag and undo (AC-44-14, 15)", () => {
             const { getByTestId, queryByTestId, rerender } = render(KanbanBoard, {
                 props: { ...baseProps(tasks), onStatusChange, onUndoStatusChange }
             });
-            // Expand 2026-11 so the recent area is collapsed before the drop.
+            // The user expanded 2026-11 manually; the recent area stays collapsed (default).
             await fireEvent.click(getByTestId("month-header-done-2026-11"));
             expect(getByTestId("month-header-done-2026-11").getAttribute("aria-expanded")).toBe(
                 "true"
@@ -842,12 +854,13 @@ describe("done column completion, drag and undo (AC-44-14, 15)", () => {
             });
             await tick();
 
-            // Recent becomes the only expanded group; the month collapses to the pinned footer.
+            // Spec 1.6.0 §10: the completion does NOT expand the recent area and does NOT scroll
+            // while it is collapsed — only the count badge flashes and the card is highlighted.
             expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
-                "true"
+                "false"
             );
             const recentCards = getByTestId("recent-done-cards");
-            expect(recentCards.getAttribute("aria-hidden")).toBe("false");
+            expect(recentCards.getAttribute("aria-hidden")).toBe("true");
             expect(
                 Array.from(recentCards.querySelectorAll(".task-card")).map((card) =>
                     card.getAttribute("data-testid")
@@ -856,23 +869,15 @@ describe("done column completion, drag and undo (AC-44-14, 15)", () => {
             const card = getByTestId("task-moving");
             expect(card.classList.contains("is-just-done")).toBe(true);
             expect(getByTestId("just-done-tag").textContent).toBe("刚完成");
-            expect(scroll.calls).toEqual([
-                { testId: "task-moving", options: { block: "nearest" } }
-            ]);
+            expect(scroll.calls).toEqual([]);
+            // The user's November expansion is untouched.
             expect(getByTestId("month-header-done-2026-11").getAttribute("aria-expanded")).toBe(
-                "false"
-            );
-            expect(getByTestId("month-cards-done-2026-11").getAttribute("aria-hidden")).toBe(
                 "true"
             );
-            expect(childIds(getByTestId("done-pinned-footer"))).toEqual([
-                "month-done-2026-11",
-                "month-done-2026-10",
-                "done-load-all"
-            ]);
             expect(getByTestId("recent-done-count").textContent).toBe("3");
+            expect(getByTestId("recent-done-count").classList.contains("is-flashing")).toBe(true);
 
-            // Undo restores the expansion that was open before the drop.
+            // Undo restores the expansion that was open before the drop (November).
             await fireEvent.click(getByTestId("undo-move"));
             expect(onUndoStatusChange).toHaveBeenCalledWith(
                 "moving",
@@ -914,8 +919,7 @@ describe("done column completion, drag and undo (AC-44-14, 15)", () => {
             const { getByTestId, rerender } = render(KanbanBoard, {
                 props: baseProps([recentDone("r0", "2026-12-07 09:00"), moving])
             });
-            // Collapse the default-expanded recent area before dragging.
-            await fireEvent.click(getByTestId("recent-done-header"));
+            // Default: collapsed (spec 1.6.0 §10); no click needed.
             expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
                 "false"
             );
@@ -935,9 +939,16 @@ describe("done column completion, drag and undo (AC-44-14, 15)", () => {
                 ])
             );
             await tick();
+            // Completing does not auto-expand the recent area.
+            expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
+                "false"
+            );
+            // The user expands it manually after the drop…
+            await fireEvent.click(getByTestId("recent-done-header"));
             expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
                 "true"
             );
+            // …and undo restores the state captured at drop time (collapsed).
             await fireEvent.click(getByTestId("undo-move"));
             expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
                 "false"
@@ -1051,16 +1062,15 @@ describe("done column filter and search boundaries (AC-44-16, 18)", () => {
             props: baseProps(tasks, { priority: "0" })
         });
         expect(p0.queryByTestId("done-load-all")).toBeNull();
+        // Default collapsed: recent first, then the two months as plain flow rows.
         expect(childIds(body(p0.container))).toEqual([
             "recent-done-group",
-            "done-pinned-footer"
-        ]);
-        expect(childIds(p0.getByTestId("done-pinned-footer"))).toEqual([
             "month-done-2026-11",
             "month-done-2026-10"
         ]);
+        expect(p0.queryByTestId("done-pinned-footer")).toBeNull();
         expect(p0.getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
-            "true"
+            "false"
         );
         expect(p0.queryByTestId("month-header-done-2026-09")).toBeNull();
         cleanup();
@@ -1081,13 +1091,11 @@ describe("done column filter and search boundaries (AC-44-16, 18)", () => {
         expect(p2.getByTestId("done-load-all-more").textContent).toBe("还有 3 个");
         expect(childIds(body(p2.container))).toEqual([
             "recent-done-group",
-            "done-pinned-footer"
-        ]);
-        expect(childIds(p2.getByTestId("done-pinned-footer"))).toEqual([
             "month-done-2026-11",
             "month-done-2026-09",
             "done-load-all"
         ]);
+        expect(p2.queryByTestId("done-pinned-footer")).toBeNull();
     });
 
     it("falls back to the default state when a filter empties the expanded month and restores it when cleared", async () => {
@@ -1109,16 +1117,15 @@ describe("done column filter and search boundaries (AC-44-16, 18)", () => {
         );
 
         // Search hides every task in the expanded month; recent + 2 months remain.
+        // Spec 1.6.0 §10: the fallback is "everything collapsed" (no expansion), not "recent".
         await rerender(baseProps(tasks, { search: "保留" }));
         await tick();
         expect(queryByTestId("month-header-done-2026-09")).toBeNull();
         expect(queryByTestId("done-load-all")).toBeNull();
-        expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe("true");
+        expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe("false");
+        expect(queryByTestId("done-pinned-footer")).toBeNull();
         expect(childIds(body(container))).toEqual([
             "recent-done-group",
-            "done-pinned-footer"
-        ]);
-        expect(childIds(getByTestId("done-pinned-footer"))).toEqual([
             "month-done-2026-11",
             "month-done-2026-10"
         ]);

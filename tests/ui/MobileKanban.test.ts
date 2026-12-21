@@ -824,7 +824,7 @@ describe("MobileKanban recent done", () => {
         ];
     }
 
-    it("puts the recent-done area at the top of the done group and excludes it from months", () => {
+    it("puts the recent-done area at the top of the done group, collapsed by default, and excludes it from months", async () => {
         render(MobileKanban, { props: props({ tasks: doneTasks() }) });
         const group = document.querySelector('[data-testid="mobile-group-done"]');
         expect(group).not.toBeNull();
@@ -836,12 +836,19 @@ describe("MobileKanban recent done", () => {
 
         const recent = group?.querySelector('[data-testid="mobile-recent-done-group"]');
         const label = recent?.querySelector('[data-testid="mobile-recent-done-label"]');
+        // Spec 1.6.0 §10: the mobile recent-done block starts collapsed; the header row is a
+        // button that toggles it and shows the count even while collapsed.
+        expect(label?.tagName).toBe("BUTTON");
+        expect(label?.getAttribute("aria-expanded")).toBe("false");
         expect(label?.textContent).toContain("最近完成");
         expect(label?.textContent).toContain("近 7 天");
         expect(
             recent?.querySelector('[data-testid="mobile-recent-done-count"]')?.textContent
         ).toBe("2");
+        expect(recent?.querySelectorAll(".task-card").length ?? 0).toBe(0);
 
+        await fireEvent.click(label!);
+        expect(label?.getAttribute("aria-expanded")).toBe("true");
         const recentCards = Array.from(recent?.querySelectorAll(".task-card") ?? []);
         expect(recentCards.map((card) => card.getAttribute("data-testid"))).toEqual([
             "task-r1",
@@ -907,7 +914,7 @@ describe("MobileKanban recent done", () => {
         expect(document.querySelector('[data-testid="mobile-month-done-2026-11"]')).toBeNull();
     });
 
-    it("highlights a newly completed mobile card for 3 seconds without scrolling", async () => {
+    it("highlights a newly completed mobile card for 3 seconds without auto-expanding or scrolling", async () => {
         const original = HTMLElement.prototype.scrollIntoView;
         const scrolled: string[] = [];
         HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
@@ -927,6 +934,11 @@ describe("MobileKanban recent done", () => {
                 props: props({ tasks: [todo, done] })
             });
             expect(document.querySelector('[data-testid="just-done-tag"]')).toBeNull();
+            const header = () =>
+                document.querySelector<HTMLButtonElement>(
+                    '[data-testid="mobile-recent-done-label"]'
+                )!;
+            expect(header().getAttribute("aria-expanded")).toBe("false");
 
             await rerender({
                 ...props({
@@ -945,6 +957,17 @@ describe("MobileKanban recent done", () => {
             });
             await tick();
 
+            // Spec 1.6.0 §10: the mobile recent-done block stays collapsed — the count updates
+            // and nothing scrolls; the card is rendered once the block is expanded.
+            expect(header().getAttribute("aria-expanded")).toBe("false");
+            expect(
+                document.querySelector('[data-testid="mobile-recent-done-count"]')?.textContent
+            ).toBe("2");
+            expect(document.querySelector('[data-testid="task-t1"]')).toBeNull();
+            expect(scrolled).toEqual([]);
+
+            await fireEvent.click(header());
+            expect(header().getAttribute("aria-expanded")).toBe("true");
             const card = document.querySelector('[data-testid="task-t1"]');
             expect(card?.getAttribute("data-recent-done")).toBe("1");
             expect(card?.classList.contains("is-just-done")).toBe(true);
@@ -975,7 +998,7 @@ describe("MobileKanban recent done", () => {
         }
     });
 
-    it("shows the recent-done area on the done page in the paged layout", () => {
+    it("shows the recent-done area on the done page in the paged layout", async () => {
         localStorage.setItem("daily-todo-mobile-layout", "paged");
         render(MobileKanban, { props: props({ tasks: doneTasks() }) });
         const page = document.querySelector('[data-testid="mobile-page-done"]');
@@ -985,6 +1008,13 @@ describe("MobileKanban recent done", () => {
         expect(
             recent?.querySelector('[data-testid="mobile-recent-done-count"]')?.textContent
         ).toBe("2");
+        // The paged layout uses the same collapsed-by-default block; expand it to see the cards.
+        const header = recent?.querySelector<HTMLButtonElement>(
+            '[data-testid="mobile-recent-done-label"]'
+        );
+        expect(header?.getAttribute("aria-expanded")).toBe("false");
+        await fireEvent.click(header!);
+        expect(header?.getAttribute("aria-expanded")).toBe("true");
         expect(page?.querySelector('[data-testid="mobile-month-done-2026-12"]')).not.toBeNull();
         expect(page?.querySelector('[data-testid="mobile-month-done-2026-11"]')).not.toBeNull();
         const oldDec = page?.querySelector('[data-testid="task-old2"]');
@@ -1023,5 +1053,71 @@ describe("MobileKanban recent done", () => {
         expect(document.querySelector('[data-testid="mobile-timeline"]')).not.toBeNull();
         expect(document.querySelector('[data-testid="mobile-recent-done-group"]')).toBeNull();
         expect(document.querySelector('[data-testid="task-r1"]')).not.toBeNull();
+    });
+});
+
+describe("MobileKanban recent-done default collapse (spec 1.6.0 §10)", () => {
+    function recentTasks(): Task[] {
+        return [
+            task("r1", "done", {
+                title: "今天最新",
+                start: "2026-12-11",
+                end: "2026-12-11",
+                doneAt: "2026-12-11 11:05",
+                marker: "x",
+                progress: 100
+            }),
+            task("r2", "done", {
+                title: "昨天完成",
+                start: "2026-12-01",
+                end: "2026-12-10",
+                doneAt: "2026-12-10 09:00",
+                marker: "x",
+                progress: 100
+            }),
+            task("old1", "done", {
+                title: "旧任务",
+                start: "2026-11-10",
+                doneAt: "2026-11-10 10:00",
+                marker: "x",
+                progress: 100
+            })
+        ];
+    }
+
+    it("starts collapsed, toggles from the header, and is not persisted across remounts", async () => {
+        const first = render(MobileKanban, { props: props({ tasks: recentTasks() }) });
+        const header = (): HTMLButtonElement =>
+            document.querySelector<HTMLButtonElement>(
+                '[data-testid="mobile-group-done"] [data-testid="mobile-recent-done-label"]'
+            )!;
+        const recentCards = (): number =>
+            document.querySelectorAll(
+                '[data-testid="mobile-group-done"] [data-testid="mobile-recent-done-group"] .task-card'
+            ).length;
+
+        expect(header().getAttribute("aria-expanded")).toBe("false");
+        expect(
+            document.querySelector(
+                '[data-testid="mobile-group-done"] [data-testid="mobile-recent-done-count"]'
+            )?.textContent
+        ).toBe("2");
+        expect(recentCards()).toBe(0);
+
+        await fireEvent.click(header());
+        expect(header().getAttribute("aria-expanded")).toBe("true");
+        expect(recentCards()).toBe(2);
+
+        await fireEvent.click(header());
+        expect(header().getAttribute("aria-expanded")).toBe("false");
+        expect(recentCards()).toBe(0);
+
+        // Still expanded when remounted: the open state is session-only and never persisted.
+        await fireEvent.click(header());
+        expect(recentCards()).toBe(2);
+        first.unmount();
+        render(MobileKanban, { props: props({ tasks: recentTasks() }) });
+        expect(header().getAttribute("aria-expanded")).toBe("false");
+        expect(recentCards()).toBe(0);
     });
 });

@@ -323,6 +323,10 @@
         justDoneTimers.clear();
     });
 
+    // Spec 1.6.0 §10: the recent-done block starts collapsed and completing a task never
+    // expands it; the header row toggles it (session only, not persisted).
+    let recentDoneOpen = $state(false);
+
     // The cancelled group starts folded into one row each time the board
     // opens; expanding is a temporary view, not a saved preference.
     let cancelledOpen = $state(false);
@@ -427,6 +431,46 @@
         {onToggleDone}
         {onLongPress}
     />
+{/snippet}
+
+{#snippet mobileRecentDone(group: StatusGroup)}
+    <section class="mobile-recent-done" data-testid="mobile-recent-done-group">
+        <button
+            class="mobile-recent-done-label mobile-recent-done-header"
+            type="button"
+            data-testid="mobile-recent-done-label"
+            aria-expanded={recentDoneOpen}
+            onclick={() => (recentDoneOpen = !recentDoneOpen)}
+        >
+            <svg
+                class="mobile-recent-done-chevron"
+                class:is-open={recentDoneOpen}
+                width="12"
+                height="12"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+            >
+                <path
+                    d="M6 4l4 4-4 4"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                />
+            </svg>
+            <span class="mobile-recent-done-title">{t("recentDoneHeading")}</span>
+            <span class="mobile-recent-done-range">{t("recentDoneRange")}</span>
+            <span class="mobile-recent-done-count" data-testid="mobile-recent-done-count"
+                >{group.recent.length}</span
+            >
+        </button>
+        {#if recentDoneOpen}
+            {#each group.recent as card (card.id)}
+                {@render mobileTaskCard(card, true)}
+            {/each}
+        {/if}
+    </section>
 {/snippet}
 
 <div class="mobile-kanban" data-testid="mobile-kanban" data-layout={layout}>
@@ -699,30 +743,7 @@
                         </header>
                         <div class="mobile-group-body">
                             {#if group.recent.length > 0}
-                                <section
-                                    class="mobile-recent-done"
-                                    data-testid="mobile-recent-done-group"
-                                >
-                                    <div
-                                        class="mobile-recent-done-label"
-                                        data-testid="mobile-recent-done-label"
-                                    >
-                                        <span class="mobile-recent-done-title"
-                                            >{t("recentDoneHeading")}</span
-                                        >
-                                        <span class="mobile-recent-done-range"
-                                            >{t("recentDoneRange")}</span
-                                        >
-                                        <span
-                                            class="mobile-recent-done-count"
-                                            data-testid="mobile-recent-done-count"
-                                            >{group.recent.length}</span
-                                        >
-                                    </div>
-                                    {#each group.recent as card (card.id)}
-                                        {@render mobileTaskCard(card, true)}
-                                    {/each}
-                                </section>
+                                {@render mobileRecentDone(group)}
                             {/if}
                             {#if group.viewMode !== "flat"}
                                 {#each group.viewGroups as viewGroup (groupKey(viewGroup))}
@@ -931,30 +952,7 @@
                                         </div>
                                     {/if}
                                     {#if group.recent.length > 0}
-                                        <section
-                                            class="mobile-recent-done"
-                                            data-testid="mobile-recent-done-group"
-                                        >
-                                            <div
-                                                class="mobile-recent-done-label"
-                                                data-testid="mobile-recent-done-label"
-                                            >
-                                                <span class="mobile-recent-done-title"
-                                                    >{t("recentDoneHeading")}</span
-                                                >
-                                                <span class="mobile-recent-done-range"
-                                                    >{t("recentDoneRange")}</span
-                                                >
-                                                <span
-                                                    class="mobile-recent-done-count"
-                                                    data-testid="mobile-recent-done-count"
-                                                    >{group.recent.length}</span
-                                                >
-                                            </div>
-                                            {#each group.recent as card (card.id)}
-                                                {@render mobileTaskCard(card, true)}
-                                            {/each}
-                                        </section>
+                                        {@render mobileRecentDone(group)}
                                     {/if}
                                     {#if group.viewMode !== "flat"}
                                         {#each group.viewGroups as viewGroup (groupKey(viewGroup))}
@@ -1303,6 +1301,25 @@
         font-size: 12px;
         font-weight: 600;
         color: var(--b3-theme-on-surface, #6b7280);
+    }
+
+    .mobile-recent-done-header {
+        width: 100%;
+        padding: 4px 0;
+        border: none;
+        background: transparent;
+        font-family: inherit;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .mobile-recent-done-chevron {
+        flex: 0 0 auto;
+        transition: transform 0.16s ease;
+    }
+
+    .mobile-recent-done-chevron.is-open {
+        transform: rotate(90deg);
     }
 
     .mobile-recent-done-range {

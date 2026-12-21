@@ -936,9 +936,13 @@ describe("KanbanBoard", () => {
         expect(
             getByTestId("recent-done-count").classList.contains("is-flashing")
         ).toBe(true);
+        // Spec 1.6.0 §10: a new completion keeps the recent-done area collapsed — the header
+        // stays aria-expanded="false" and the cards stay in the DOM but aria-hidden; the count
+        // badge flashes and the card keeps its highlight.
         expect(
             getByTestId("recent-done-header").getAttribute("aria-expanded")
-        ).toBe("true");
+        ).toBe("false");
+        expect(getByTestId("recent-done-cards").getAttribute("aria-hidden")).toBe("true");
         expect(
             getByTestId("recent-done-group").querySelector('[data-testid="task-moving"]')
         ).not.toBeNull();
@@ -1102,30 +1106,31 @@ describe("KanbanBoard recent done", () => {
         };
     }
 
-    it("shows recent completions at the top of the done column, excluded from month groups", () => {
-        const { getByTestId } = render(KanbanBoard, {
+    it("shows recent completions at the top of the done column, excluded from month groups", async () => {
+        const { getByTestId, queryByTestId } = render(KanbanBoard, {
             props: baseProps(recentFixture())
         });
         const column = getByTestId("column-done");
-        // With the recent area expanded, the month groups after it are pinned
-        // at the bottom of the column as headers (cards stay collapsed).
-        const sections = Array.from(
-            column.querySelectorAll(".kanban-column-body-monthly > .task-month-group")
-        ).map((section) => section.getAttribute("data-testid"));
-        expect(sections).toEqual(["recent-done-group"]);
-        const pinned = getByTestId("done-pinned-footer");
-        expect(
-            Array.from(pinned.querySelectorAll(":scope > .task-month-group")).map(
+        const sections = (): (string | null)[] =>
+            Array.from(column.querySelectorAll(".kanban-column-body-monthly > .task-month-group")).map(
                 (section) => section.getAttribute("data-testid")
-            )
-        ).toEqual(["month-done-2026-12", "month-done-2026-11"]);
+            );
+        // Spec 1.6.0 §10: the recent area starts collapsed. Every group is a row in the flow,
+        // recent first, then the newest two months and the load-all entry — nothing is pinned.
+        expect(sections()).toEqual([
+            "recent-done-group",
+            "month-done-2026-12",
+            "month-done-2026-11"
+        ]);
+        expect(queryByTestId("done-pinned-footer")).toBeNull();
 
         const header = getByTestId("recent-done-header");
-        expect(header.getAttribute("aria-expanded")).toBe("true");
+        expect(header.getAttribute("aria-expanded")).toBe("false");
         expect(header.textContent).toContain("最近完成");
         expect(header.textContent).toContain("近 7 天");
         expect(getByTestId("recent-done-count").textContent).toBe("4");
-        expect(getByTestId("recent-done-cards").getAttribute("aria-hidden")).toBe("false");
+        // Collapsed: the cards stay in the DOM (CSS collapse) but are aria-hidden.
+        expect(getByTestId("recent-done-cards").getAttribute("aria-hidden")).toBe("true");
 
         const recentCards = Array.from(
             getByTestId("recent-done-cards").querySelectorAll(".task-card")
@@ -1160,6 +1165,19 @@ describe("KanbanBoard recent done", () => {
         expect(getByTestId("recent-done-label-old").textContent).toBe("11月30日 完成");
         // Column header count is the filtered done total (recent + months).
         expect(column.querySelector(".kanban-column-count")?.textContent).toBe("7");
+
+        // Manually expanding the recent area pins the months after it at the bottom (existing rule).
+        await fireEvent.click(header);
+        expect(header.getAttribute("aria-expanded")).toBe("true");
+        expect(getByTestId("recent-done-cards").getAttribute("aria-hidden")).toBe("false");
+        expect(sections()).toEqual(["recent-done-group"]);
+        const pinned = getByTestId("done-pinned-footer");
+        expect(
+            Array.from(pinned.querySelectorAll(":scope > .task-month-group")).map(
+                (section) => section.getAttribute("data-testid")
+            )
+        ).toEqual(["month-done-2026-12", "month-done-2026-11"]);
+        expect(getByTestId("month-cards-done-2026-12").getAttribute("aria-hidden")).toBe("true");
     });
 
     it("hides the recent-done area when no completion is recent", () => {
@@ -1184,19 +1202,23 @@ describe("KanbanBoard recent done", () => {
         expect(getByTestId("column-done").textContent).toContain("暂无任务");
     });
 
-    it("collapses and expands the recent-done area from its header", async () => {
+    it("starts collapsed and toggles the recent-done area from its header", async () => {
         const { getByTestId } = render(KanbanBoard, {
             props: baseProps([task("r1", "done", "最近完成", { doneAt: "2026-12-07 11:05" })])
         });
         const header = getByTestId("recent-done-header");
         const cards = getByTestId("recent-done-cards");
-        await fireEvent.click(header);
+        // Spec 1.6.0 §10: default collapsed (cards in the DOM but aria-hidden; count still shown).
         expect(header.getAttribute("aria-expanded")).toBe("false");
         expect(cards.getAttribute("aria-hidden")).toBe("true");
         expect(getByTestId("recent-done-count").textContent).toBe("1");
         await fireEvent.click(header);
         expect(header.getAttribute("aria-expanded")).toBe("true");
         expect(cards.getAttribute("aria-hidden")).toBe("false");
+        expect(cards.querySelector('[data-testid="task-r1"]')).not.toBeNull();
+        await fireEvent.click(header);
+        expect(header.getAttribute("aria-expanded")).toBe("false");
+        expect(cards.getAttribute("aria-hidden")).toBe("true");
     });
 
     it("does not highlight or scroll recent completions on initial render", () => {
@@ -1213,7 +1235,7 @@ describe("KanbanBoard recent done", () => {
         }
     });
 
-    it("auto-expands, highlights for 3 seconds and scrolls a newly completed card into view", async () => {
+    it("highlights a newly completed card for 3 seconds without auto-expanding or scrolling", async () => {
         const scroll = stubScrollIntoView();
         try {
             const onStatusChange = vi.fn();
@@ -1227,7 +1249,6 @@ describe("KanbanBoard recent done", () => {
             const { getByTestId, queryByTestId, rerender } = render(KanbanBoard, {
                 props: { ...baseProps([existing, completing]), onStatusChange }
             });
-            await fireEvent.click(getByTestId("recent-done-header"));
             expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
                 "false"
             );
@@ -1247,9 +1268,12 @@ describe("KanbanBoard recent done", () => {
             });
             await tick();
 
+            // Spec 1.6.0 §10: completing a task no longer expands the recent-done area and no
+            // longer scrolls; only the count badges flash and the card gets its highlight.
             expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
-                "true"
+                "false"
             );
+            expect(getByTestId("recent-done-cards").getAttribute("aria-hidden")).toBe("true");
             const cards = Array.from(
                 getByTestId("recent-done-cards").querySelectorAll(".task-card")
             );
@@ -1262,9 +1286,7 @@ describe("KanbanBoard recent done", () => {
             expect(card.classList.contains("is-just-done")).toBe(true);
             expect(getByTestId("just-done-tag").textContent).toBe("刚完成");
             expect(getByTestId("recent-done-label-t1").textContent).toBe("今天 11:05 完成");
-            expect(scroll.calls).toEqual([
-                { testId: "task-t1", options: { block: "nearest" } }
-            ]);
+            expect(scroll.calls).toEqual([]);
             expect(
                 getByTestId("column-done")
                     .querySelector(".kanban-column-count")
@@ -1292,6 +1314,51 @@ describe("KanbanBoard recent done", () => {
             expect(
                 getByTestId("recent-done-count").classList.contains("is-flashing")
             ).toBe(false);
+        } finally {
+            scroll.restore();
+        }
+    });
+
+    it("still scrolls a newly completed card into view when the recent area was manually expanded", async () => {
+        const scroll = stubScrollIntoView();
+        try {
+            const existing = task("r0", "done", "更早完成", {
+                doneAt: "2026-12-07 09:00"
+            });
+            const completing = task("t1", "todo", "刚做完", {
+                start: "2026-12-07",
+                end: "2026-12-07"
+            });
+            const { getByTestId, rerender } = render(KanbanBoard, {
+                props: baseProps([existing, completing])
+            });
+            // The user manually expands the recent-done area during this session.
+            await fireEvent.click(getByTestId("recent-done-header"));
+            expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe("true");
+
+            await rerender(
+                baseProps([
+                    existing,
+                    {
+                        ...completing,
+                        status: "done",
+                        marker: "x",
+                        progress: 100,
+                        doneAt: "2026-12-07 11:05"
+                    }
+                ])
+            );
+            await tick();
+
+            expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe("true");
+            expect(getByTestId("recent-done-cards").getAttribute("aria-hidden")).toBe("false");
+            const card = getByTestId("task-t1");
+            expect(card.classList.contains("is-just-done")).toBe(true);
+            expect(getByTestId("just-done-tag").textContent).toBe("刚完成");
+            expect(scroll.calls).toEqual([
+                { testId: "task-t1", options: { block: "nearest" } }
+            ]);
+            expect(getByTestId("recent-done-count").classList.contains("is-flashing")).toBe(true);
         } finally {
             scroll.restore();
         }
@@ -1368,9 +1435,9 @@ describe("KanbanBoard recent done", () => {
             expect(card.getAttribute("data-recent-done")).toBe("1");
             expect(card.classList.contains("is-just-done")).toBe(true);
             expect(getByTestId("just-done-tag")).toBeTruthy();
-            expect(scroll.calls).toEqual([
-                { testId: "task-newId", options: { block: "nearest" } }
-            ]);
+            // Collapsed by default (spec 1.6.0 §10): the card is highlighted but not scrolled to.
+            expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe("false");
+            expect(scroll.calls).toEqual([]);
         } finally {
             scroll.restore();
         }
@@ -1403,7 +1470,7 @@ describe("KanbanBoard recent done", () => {
         expect(getByTestId("column-done").querySelector(".kanban-column-count")?.textContent).toBe("2");
     });
 
-    it("restores the collapsed recent-done state and clears the highlight on undo", async () => {
+    it("keeps the user's expanded state across a drop and restores it on undo", async () => {
         const scroll = stubScrollIntoView();
         try {
             const onStatusChange = vi.fn();
@@ -1411,17 +1478,23 @@ describe("KanbanBoard recent done", () => {
             const existing = task("r0", "done", "更早完成", {
                 doneAt: "2026-12-07 09:00"
             });
+            const old = task("old", "done", "上个月", {
+                start: "2026-11-10",
+                doneAt: "2026-11-10 10:00"
+            });
             const moving = task("moving", "todo", "移动任务", { start: "2026-11-20" });
             const { getByTestId, queryByTestId, rerender } = render(KanbanBoard, {
                 props: {
-                    ...baseProps([existing, moving]),
+                    ...baseProps([existing, old, moving]),
                     onStatusChange,
                     onUndoStatusChange
                 }
             });
-            await fireEvent.click(getByTestId("recent-done-header"));
-            expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
-                "false"
+            // Default: everything collapsed. The user manually expands November.
+            expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe("false");
+            await fireEvent.click(getByTestId("month-header-done-2026-11"));
+            expect(getByTestId("month-header-done-2026-11").getAttribute("aria-expanded")).toBe(
+                "true"
             );
 
             await fireEvent.dragStart(getByTestId("task-moving"));
@@ -1429,6 +1502,7 @@ describe("KanbanBoard recent done", () => {
             await rerender({
                 ...baseProps([
                     existing,
+                    old,
                     {
                         ...moving,
                         status: "done",
@@ -1441,10 +1515,18 @@ describe("KanbanBoard recent done", () => {
                 onUndoStatusChange
             });
             await tick();
-            expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
+            // The completion does not expand the recent area and leaves the November expansion.
+            expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe("false");
+            expect(getByTestId("month-header-done-2026-11").getAttribute("aria-expanded")).toBe(
                 "true"
             );
             expect(getByTestId("just-done-tag")).toBeTruthy();
+
+            // Collapse November before undoing (still inside the undo window).
+            await fireEvent.click(getByTestId("month-header-done-2026-11"));
+            expect(getByTestId("month-header-done-2026-11").getAttribute("aria-expanded")).toBe(
+                "false"
+            );
 
             await fireEvent.click(getByTestId("undo-move"));
             expect(onUndoStatusChange).toHaveBeenCalledWith(
@@ -1454,8 +1536,9 @@ describe("KanbanBoard recent done", () => {
                 "",
                 0
             );
-            expect(getByTestId("recent-done-header").getAttribute("aria-expanded")).toBe(
-                "false"
+            // Undo restores the expansion captured at drop time (November expanded).
+            expect(getByTestId("month-header-done-2026-11").getAttribute("aria-expanded")).toBe(
+                "true"
             );
             expect(queryByTestId("just-done-tag")).toBeNull();
             expect(getByTestId("task-moving").classList.contains("is-just-done")).toBe(false);

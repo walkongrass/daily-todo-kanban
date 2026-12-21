@@ -44,11 +44,13 @@ import { createPluginUpdateController, type PluginUpdateController } from "@/mod
 import {
     configurePrivacyStore,
     lockPrivacySession,
+    locked,
     readPrivacyRecord,
     removePrivacyWebAuthn,
     savePrivacyWebAuthn,
     type PrivacyCredentialRecord
 } from "@/model/privacy";
+import { reminderMessage } from "@/model/reminderMessages";
 import { parseTaskTitle } from "@/model/tasks";
 import type { Priority, Task } from "@/model/tasks";
 import {
@@ -93,7 +95,8 @@ import {
     confirmBiometricPrompt,
     confirmDisablePrivacy,
     requestChangePrivacyPassword,
-    requestSetPrivacyPassword
+    requestSetPrivacyPassword,
+    requestUnlock
 } from "@/ui/privacyDialogs";
 import { createPlatformCredential, platformAuthenticatorAvailable } from "@/ui/webauthn";
 import { mobileExportSetting, systemNotificationAvailable } from "@/ui/mobileSettings";
@@ -122,23 +125,6 @@ const HTML_ESCAPES: Record<string, string> = {
 
 function escapeHtml(value: string): string {
     return value.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char]);
-}
-
-/** Notification body for a due reminder (localized). */
-function reminderMessage(task: Task): string {
-    const today = todayStr();
-    if (task.end === "") {
-        // Any-time reminder: no due date to phrase the message around.
-        return tf("reminderAtTime", { title: task.title });
-    }
-    if (task.end < today) {
-        return tf("reminderOverdue", { title: task.title });
-    }
-    if (task.end === today) {
-        const time = task.remind ? task.remind.slice(11, 16) : "";
-        return tf("reminderToday", { title: task.title, time });
-    }
-    return tf("reminderUpcoming", { title: task.title, end: task.end });
 }
 
 /**
@@ -558,12 +544,29 @@ export default class DailyTodoPlugin extends Plugin {
                 void this.toggleStripTask(taskId, done);
             },
             onOpenTask: (taskId) => {
-                void this.acknowledgeReminder(taskId);
-                void this.openTaskBlock(taskId);
+                void this.handleStripOpenTask(taskId);
             }
         });
         // StripHost subscribes to the store; the refresh makes new data arrive.
         scheduleRefresh(settings.dailyNoteNotebook);
+    }
+
+    /**
+     * Opening a task from the cross-day strip (spec 1.6.0 §7.1): the strip opens the source
+     * note directly, so for a locked private task the unlock dialog is shown first and
+     * `openTaskBlock` is not called unless the session unlocks; afterwards the normal path
+     * (acknowledge the reminder + open the source note at the task block) runs.
+     */
+    private async handleStripOpenTask(taskId: string): Promise<void> {
+        const task = get(taskState).tasks.find((item) => item.id === taskId);
+        if (task && locked(task)) {
+            const unlocked = await requestUnlock();
+            if (!unlocked) {
+                return;
+            }
+        }
+        void this.acknowledgeReminder(taskId);
+        void this.openTaskBlock(taskId);
     }
 
     private async toggleStripTask(taskId: string, done: boolean): Promise<void> {

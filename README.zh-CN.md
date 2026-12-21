@@ -1,6 +1,6 @@
 # 日记任务看板
 
-**V1.5.11** · 需要思源 3.8.3 或更高版本（桌面端 / 浏览器桌面 / 手机 App）
+**V1.6.0** · 需要思源 3.8.3 或更高版本（桌面端 / 浏览器桌面 / 手机 App）
 
 把散落在各天日记里的原生任务汇总成一个看板。任务仍是日记中的 `- [ ]` 列表项，
 描述和进展是任务下的普通子段落；停用插件后文档依然可读。
@@ -16,15 +16,18 @@
 - **历史会议**：会议列列头入口可打开任意过去已记录在日记里的会议（不受同步窗口限制）：按日期倒序分组、标题搜索、每次 20 场加载更多；点条目补写或修改结论。
 - **任务详情 + Markdown 富文本**：标题、描述、起止日期、状态、优先级、提醒与 0–100 进度；描述与进展为 Markdown 编辑器（工具栏、图片上传 / 粘贴 / 拖入、编辑｜预览切换）。
 - **进度联动**：拖到 100% 自动完成；低于 100% 回到进行中；已完成任务仍可拖回。
-- **最近完成置顶区**：已完成列顶部默认展开近 7 天「最近完成」，按完成时间倒序；任何方式完成任务都会自动展开、置顶高亮并滚入视区，可撤销。
+- **最近完成（默认折叠）**：已完成列顶部「最近完成 · 近 7 天」按完成时间倒序，默认折叠为一行标题与数量；点标题行可展开 / 收起（手机端同样默认折叠）。完成任务不再自动展开或滚动，仅数量闪一下；若当次已手动展开，新卡照常滚入视区并高亮；可撤销。
 - **月分组与列展示**：已完成 / 已取消按开始月份分组，默认折叠；未开始 / 进行中列可切换「全部展示 / 按优先级 / 按开始日期 / 按到期日期」，每列独立记忆。
 - **时间线视图**：任务与会议按开始日期排在蛇形时间线上，同一天的任务聚合展开；右侧年份索引；支持全部 / 今天 / 本周 / 逾期筛选和「今天」跳转。
 - **原生存储**：任务存放在开始日期对应的日记里，可搜索、可导出，不依赖私有数据库。
 - **快速新建**：新建任务弹窗打开即聚焦标题，可设置描述、起止日期、提醒与优先级。
 - **到期提醒**：看板卡片、跨日任务条与时间线卡片显示到期提醒铃铛，打开任务即消失；桌面端支持系统通知。
+- **隐私任务（界面层隐私锁）**：设置里提供「隐私任务」总开关（默认关）。开启后可在任务详情把任务「设为隐私任务」：锁定态下卡片 / 时间线 / 顶栏任务条 / 手机移动面板只显示 🔒、打码标题（中间打码、前后保留部分内容）与日期等骨架，描述、进展、图片与进度不渲染、不加载；点锁定任务先弹出解锁（密码；本机支持 Windows Hello / Touch ID 时可改用系统验证），解锁一次本次面板会话内全部解锁，可随时「上锁」；导出与到期提醒通知对隐私任务始终脱敏。
 - **一键导出**：全部任务或指定年月范围导出为自包含 zip（Markdown + 可直接双击的 HTML 分享页 + `assets/` 下的附件）；可设置进展顺序与是否包含自动记录。
 - **跨日任务条与月份汇总**：日记正文上方列出覆盖当天的任务，勾选即写回源日记；命令「打开本月笔记」把当月日记嵌入上一层父文档。
 - **筛选与搜索**：今天 / 本周 / 逾期、优先级、标题搜索；中英文界面。
+
+> **隐私任务的安全边界**：隐私任务只在插件界面里隐藏（界面层遮挡，不是加密）——描述、进展与标题原文仍以明文保存在思源日记笔记里，打开日记正文、思源全局搜索、同步 / 备份、本地 `.sy` 文件、历史版本、其他插件或月记嵌入仍能看到；1.5.11 及更早版本也不隐藏。忘记密码无法找回，只能重置（清除密码与全部隐私标记，任务数据不受影响）。插件导出（Markdown / HTML / zip）对隐私任务只输出打码标题、日期状态与「隐私任务，内容未导出」，其图片不打包。
 
 ## 手机端（Android / iOS）
 
@@ -39,35 +42,35 @@
 
 看板与会议列：会议列展示今日与未来会议、今日待补 / 历史待补与「历史会议」入口；已完成列顶部是近 7 天「最近完成」置顶区。
 
-![看板与会议列](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.11/images/kanban-board.png)
+![看板与会议列](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/kanban-board.png)
 
 历史会议：按日期倒序浏览全部过去会议，标题搜索、状态徽标与加载更多。
 
-![历史会议](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.11/images/meeting-history.png)
+![历史会议](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/meeting-history.png)
 
 任务详情：Markdown 富文本描述与进展——工具栏、图片嵌入与编辑｜预览切换。
 
-![任务详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.11/images/task-detail.png)
+![任务详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/task-detail.png)
 
 会议详情：会议结论采用同款 Markdown 富文本编辑器，行动项可转为任务。
 
-![会议详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.11/images/meeting-conclusion.png)
+![会议详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/meeting-conclusion.png)
 
 时间线视图：任务与会议按日期排列，同一天多任务聚合，右侧年份索引。
 
-![时间线视图](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.11/images/timeline-view.png)
+![时间线视图](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/timeline-view.png)
 
 一键导出：全部或指定年月范围，打包 Markdown、HTML 分享页与附件。
 
-![导出弹窗](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.11/images/export-dialog.png)
+![导出弹窗](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/export-dialog.png)
 
 新建任务：打开即聚焦标题，可设置描述、起止日期、提醒与优先级。
 
-![新建任务](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.11/images/create-task.png)
+![新建任务](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/create-task.png)
 
 日记中的原生任务、跨日任务条与会议记录。
 
-![跨日任务条](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.11/images/daily-note-strip.png)
+![跨日任务条](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/daily-note-strip.png)
 
 ## 版本更新
 
@@ -77,7 +80,7 @@
 
 如果这个插件对你有帮助，欢迎扫码赞赏支持。
 
-![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.5.11/images/wechat-reward.png)
+![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/wechat-reward.png)
 
 ## License
 

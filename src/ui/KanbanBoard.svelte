@@ -198,10 +198,12 @@
 
     // Done column view state (session only):
     // - at most one date group is expanded at a time: "recent" or a month key;
-    //   the initial choice is the recent-done area when it has cards.
+    //   spec 1.6.0 §10: the recent-done area starts COLLAPSED (no group expanded) and
+    //   completing a task no longer auto-expands it. A manual expand / collapse stays
+    //   session-only (not persisted).
     // - until "load all" is clicked the list shows the recent area plus the
     //   two newest month groups and the load-all entry (at most 4 rows).
-    let expandedDone = $state<string | null>("recent");
+    let expandedDone = $state<string | null>(null);
     let doneShowAllMonths = $state(false);
 
     type DoneRow =
@@ -239,7 +241,7 @@
         const recentExists = recent.length > 0;
         // A requested expansion that is no longer available (its group was
         // filtered away or fell out of the visible months) falls back to the
-        // default state: expand the recent area when it has cards, else none.
+        // default state: everything collapsed (spec 1.6.0 §10).
         let expanded: string | null = expandedDone;
         if (expanded === "recent") {
             expanded = recentExists ? "recent" : null;
@@ -247,7 +249,7 @@
             expanded !== null &&
             !visibleMonths.some((group) => group.month === expanded)
         ) {
-            expanded = recentExists ? "recent" : null;
+            expanded = null;
         }
         const rows: DoneRow[] = [];
         if (recentExists) {
@@ -569,12 +571,16 @@
         }
 
         markJustDone(newlyDone);
-        expandedDone = "recent";
+        // Spec 1.6.0 §10: completing a task never auto-expands the recent-done area and never
+        // scrolls to the new card — only the count badge flashes. When the user has manually
+        // expanded the recent-done area in this session, the new card still scrolls into view.
         flashCounts(["done", "done:recent"]);
-        const scrollId = newlyDone[0];
-        void tick().then(() => {
-            scrollCardIntoView(scrollId);
-        });
+        if (expandedDone === "recent") {
+            const scrollId = newlyDone[0];
+            void tick().then(() => {
+                scrollCardIntoView(scrollId);
+            });
+        }
     });
 
     function flashCounts(keys: string[]): void {
