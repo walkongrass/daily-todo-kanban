@@ -199,12 +199,13 @@ const STYLE = [
     "h3{font-size:1.02rem;margin:0 0 4px}",
     "h4{font-size:.95rem;margin:12px 0 4px}",
     ".meta{color:#59636e;font-size:.86rem;margin:4px 0}",
+    ".private-placeholder{color:#59636e;font-size:.9rem;margin:6px 0}",
     ".rich{margin:8px 0}",
     ".rich img,.log img{max-width:100%;height:auto;border-radius:6px;margin:6px 0}",
     ".log{margin:4px 0;padding-left:20px}",
     ".log li{margin:6px 0}",
     "a{color:#0969da}",
-    "@media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}article{background:#161b22;border-color:#30363d}h2{border-color:#30363d}.meta{color:#8d96a0}a{color:#4493f8}}"
+    "@media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}article{background:#161b22;border-color:#30363d}h2{border-color:#30363d}.meta{color:#8d96a0}.private-placeholder{color:#8d96a0}a{color:#4493f8}}"
 ].join("");
 
 function pageLang(): string {
@@ -221,6 +222,11 @@ function renderTaskArticle(view: ExportTaskView): string {
         `<h3>${title}</h3>`,
         `<p class="meta">${escapeHtml(view.meta)}</p>`
     ];
+    if (view.redacted === true) {
+        parts.push(
+            `<p class="private-placeholder">${escapeHtml(t("exportPrivatePlaceholder", "🔒 隐私任务，内容未导出"))}</p>`
+        );
+    }
     if (view.description.trim() !== "") {
         parts.push(`<div class="rich">${renderRichText(view.description)}</div>`);
     }

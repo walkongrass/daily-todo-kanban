@@ -173,6 +173,7 @@
   "exportSuccessFiles": "已导出 {tasks} 个任务：{files} 个文件（{size}）",
   "exportSuccessMissing": "；{missing} 个文件缺失，已列在「{fileName}」",
   "exportMissingFileName": "缺失文件.txt",
+  "exportPrivatePlaceholder": "🔒 隐私任务，内容未导出",
   "exportMissingListTitle": "缺失文件",
   "exportMissingRefDescription": "描述",
   "exportMissingRefProgress": "进展",

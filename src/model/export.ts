@@ -1,8 +1,11 @@
+import { get } from "svelte/store";
 import { formatPriorityLabel, t, tf } from "@/i18n";
 import type { DateStr } from "@/model/dates";
 import { nowStamp } from "@/model/dates";
 import type { LogEntry } from "@/model/logs";
 import { imageRefMarkdown } from "@/model/images";
+import { maskTitle } from "@/model/privacy";
+import { settingsStore } from "@/model/settings";
 import type { PriorityLabels } from "@/model/settings";
 import { sortTasks } from "@/model/tasks";
 import type { Task, TaskStatus } from "@/model/tasks";
@@ -159,6 +162,12 @@ export interface ExportTaskView {
     meta: string;
     description: string;
     logs: ExportLogView[];
+    /**
+     * Spec 1.6.0 §8: set when the task is private and the master switch is on — the title is
+     * already masked in `task.title`, description / logs are empty and the renderers emit the
+     * "content not exported" placeholder instead.
+     */
+    redacted?: boolean;
 }
 
 /** One daily-note section of the export document. */
@@ -195,8 +204,11 @@ function statusBreakdown(tasks: Task[]): string {
         .join(" · ");
 }
 
-/** `状态 · 优先级 · 日期/起止 [· 进度]`, joined with middle dots. */
-function taskMetaLine(task: Task, priorityLabels: PriorityLabels): string {
+/**
+ * `状态 · 优先级 · 日期/起止 [· 进度]`, joined with middle dots. A redacted private task
+ * omits the progress part (spec 1.6.0 §8: skeleton = date / status / priority only).
+ */
+function taskMetaLine(task: Task, priorityLabels: PriorityLabels, includeProgress = true): string {
     const parts = [
         tf("exportMetaStatus", { status: t(STATUS_LABEL_KEYS[task.status]) }),
         tf("exportMetaPriority", {
@@ -211,14 +223,32 @@ function taskMetaLine(task: Task, priorityLabels: PriorityLabels): string {
     ];
     // Done tasks always project 100%; only an explicit in-progress value is
     // meaningful in the export.
-    if (task.status !== "done" && task.progress > 0) {
+    if (includeProgress && task.status !== "done" && task.progress > 0) {
         parts.push(tf("exportMetaProgress", { progress: task.progress }));
     }
     return parts.join(" · ");
 }
 
-/** Builds one task view: meta line, raw description and ordered log views. */
-function buildTaskView(task: Task, input: BuildExportInput): ExportTaskView {
+/**
+ * Builds one task view: meta line, raw description and ordered log views.
+ * With `privacyEnabled` (master switch on), a private task is redacted regardless of the
+ * session unlock state: masked title, skeleton meta without progress, no description, no logs
+ * and no image references (spec 1.6.0 §8).
+ */
+function buildTaskView(
+    task: Task,
+    input: BuildExportInput,
+    privacyEnabled: boolean
+): ExportTaskView {
+    if (privacyEnabled && task.private === true) {
+        return {
+            task: { ...task, title: maskTitle(task.title), description: "" },
+            meta: taskMetaLine(task, input.priorityLabels, false),
+            description: "",
+            logs: [],
+            redacted: true
+        };
+    }
     const entries = input.logsByTask.get(task.id) ?? [];
     const visible = entries.filter(
         (entry) => input.includeAuto || entry.auto !== true
@@ -246,9 +276,12 @@ function buildTaskView(task: Task, input: BuildExportInput): ExportTaskView {
 
 /**
  * Builds the structured export document: a header plus one section per
- * daily-note date (oldest first) with one view per task.
+ * daily-note date (oldest first) with one view per task. Private tasks are
+ * redacted while `settings.privacyEnabled` is on (spec 1.6.0 §8); with the
+ * switch off they are exported like any other task.
  */
 export function buildExportDoc(input: BuildExportInput): ExportDoc {
+    const privacyEnabled = get(settingsStore).privacyEnabled;
     const tasks = filterTasksByRange(input.tasks, input.range);
     const groups = groupTasksByStartDate(tasks);
     const breakdown = statusBreakdown(tasks) || t("noTasks", "暂无任务");
@@ -259,7 +292,7 @@ export function buildExportDoc(input: BuildExportInput): ExportDoc {
         summaryLine: tf("exportSummary", { count: tasks.length, breakdown }),
         days: groups.map((group) => ({
             date: group.date,
-            tasks: group.tasks.map((task) => buildTaskView(task, input))
+            tasks: group.tasks.map((task) => buildTaskView(task, input, privacyEnabled))
         }))
     };
 }
@@ -270,6 +303,9 @@ function renderTaskView(view: ExportTaskView): string {
         `- [${view.task.status === "done" ? "x" : " "}] ${view.task.title}`,
         `    - ${view.meta}`
     ];
+    if (view.redacted === true) {
+        lines.push(`    - ${t("exportPrivatePlaceholder", "🔒 隐私任务，内容未导出")}`);
+    }
     if (view.description.trim() !== "") {
         const text = view.description.replace(/\r?\n/g, "\n      ");
         lines.push(`    - ${tf("exportDescription", { text })}`);

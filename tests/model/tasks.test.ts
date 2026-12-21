@@ -596,3 +596,37 @@ describe("column display grouping", () => {
         expect(groupTasksByDueDate([])).toEqual([]);
     });
 });
+
+describe("normalizeTask private mark", () => {
+    it("reads custom-todo-private=1 into private: true", () => {
+        const r = normalizeTask({
+            block,
+            attrs: { ...attrs, "custom-todo-private": "1" },
+            docDate: "2026-12-07"
+        })!;
+        expect(r.task.private).toBe(true);
+    });
+
+    it("omits private for a missing or non-'1' value without repairing or deleting it", () => {
+        for (const raw of [undefined, "", "0", "true", "yes", "2"]) {
+            const nextAttrs = raw === undefined ? { ...attrs } : { ...attrs, "custom-todo-private": raw };
+            const r = normalizeTask({ block, attrs: nextAttrs, docDate: "2026-12-07" })!;
+            expect(r.task.private).toBeUndefined();
+            expect("private" in r.task).toBe(false);
+            // The unknown / non-matching attribute is neither rewritten nor cleared.
+            expect(r.attrWrites["custom-todo-private"]).toBeUndefined();
+        }
+    });
+
+    it("keeps the private mark on done and cancelled tasks and adds no other repair", () => {
+        for (const status of ["done", "cancelled"] as const) {
+            const r = normalizeTask({
+                block,
+                attrs: { ...attrs, "custom-todo-status": status, "custom-todo-private": "1" },
+                docDate: "2026-12-07"
+            })!;
+            expect(r.task.private).toBe(true);
+            expect(r.attrWrites["custom-todo-private"]).toBeUndefined();
+        }
+    });
+});

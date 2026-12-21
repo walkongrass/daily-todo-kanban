@@ -39,6 +39,8 @@ export interface Task {
     meetingId?: string;
     /** Explicit completion stamp `YYYY-MM-DD HH:mm` (local); absent when unset. */
     doneAt?: string;
+    /** Private task (`custom-todo-private=1`, spec 1.6.0 §3.1); absent when not private. */
+    private?: boolean;
 }
 
 export interface TaskFilter {
@@ -266,6 +268,9 @@ export function normalizeTask(input: {
     }
 
     const meetingId = attrs["custom-todo-meeting"] ?? "";
+    // Private mark (spec 1.6.0 §3.1): only the exact value "1" marks a task private; any other
+    // value is simply not private (unknown values are neither repaired nor deleted).
+    const isPrivate = attrs["custom-todo-private"] === "1";
     const task: Task = {
         id: block.id,
         title: parsed.title,
@@ -281,7 +286,8 @@ export function normalizeTask(input: {
         progress,
         description,
         ...(meetingId !== "" ? { meetingId } : {}),
-        ...(doneAt !== "" ? { doneAt } : {})
+        ...(doneAt !== "" ? { doneAt } : {}),
+        ...(isPrivate ? { private: true } : {})
     };
     if (remind !== "") {
         task.remind = remind;

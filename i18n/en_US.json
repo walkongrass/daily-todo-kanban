@@ -173,6 +173,7 @@
   "exportSuccessFiles": "Exported {tasks} tasks: {files} files ({size})",
   "exportSuccessMissing": "; {missing} files missing, listed in \"{fileName}\"",
   "exportMissingFileName": "missing-files.txt",
+  "exportPrivatePlaceholder": "🔒 Private task — content not exported",
   "exportMissingListTitle": "Missing files",
   "exportMissingRefDescription": "description",
   "exportMissingRefProgress": "update",

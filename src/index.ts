@@ -41,6 +41,7 @@ import { todayStr } from "@/model/dates";
 import type { ExportOptions, ExportProgress } from "@/model/export";
 import { getMonthNoteInfo, monthOfDate, updateMonthNote } from "@/model/monthNote";
 import { createPluginUpdateController, type PluginUpdateController } from "@/model/pluginUpdate";
+import { configurePrivacyStore } from "@/model/privacy";
 import { parseTaskTitle } from "@/model/tasks";
 import type { Priority, Task } from "@/model/tasks";
 import {
@@ -192,6 +193,8 @@ export default class DailyTodoPlugin extends Plugin {
 
     async onload(): Promise<void> {
         configureApi((url, body) => fetchSyncPost(url, body));
+        // Private tasks store their credential in privacy.json through this plugin instance.
+        configurePrivacyStore(this);
         // Images: the kernel asset endpoint is multipart, which fetchSyncPost
         // cannot carry, so the uploader posts FormData directly.
         configureAssetUpload(async (file: File) => {

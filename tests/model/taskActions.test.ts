@@ -13,6 +13,7 @@ import {
     saveTaskDescription,
     setTaskDates,
     setTaskPriority,
+    setTaskPrivate,
     setTaskProgress,
     setTaskRemind,
     markTaskRemindSent,
@@ -1268,6 +1269,38 @@ describe("setTaskPriority", () => {
 
         expect(updated).toEqual({ ...TASK, priority: "0" });
         expect(urls()).toEqual(["/api/attr/setBlockAttrs"]);
+    });
+});
+
+describe("setTaskPrivate", () => {
+    it("writes custom-todo-private=1 and returns the task with private: true", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "t1", attrs: { "custom-todo-private": "1" } });
+                return ok(null);
+            }
+        });
+
+        const updated = await setTaskPrivate(TASK, true);
+
+        expect(updated).toEqual({ ...TASK, private: true });
+        expect(updated.private).toBe(true);
+        expect(urls()).toEqual(["/api/attr/setBlockAttrs"]);
+    });
+
+    it("clears the attribute (null) and drops the private field when unmarked", async () => {
+        fakeKernel({
+            "/api/attr/setBlockAttrs": (body) => {
+                expect(body).toEqual({ id: "t1", attrs: { "custom-todo-private": null } });
+                return ok(null);
+            }
+        });
+
+        const updated = await setTaskPrivate({ ...TASK, private: true }, false);
+
+        expect(updated.private).toBeUndefined();
+        expect("private" in updated).toBe(false);
+        expect(updated).toEqual(TASK);
     });
 });
 

@@ -32,6 +32,7 @@ const EXPECTED_DEFAULTS: Settings = {
     reminderIconSince: "",
     systemNotification: true,
     inAppNotification: true,
+    privacyEnabled: false,
     calendar: {
         accounts: [],
         autoSyncOnOpen: true,
@@ -137,7 +138,8 @@ describe("normalizeSettings", () => {
                 priorityLabels: { "0": "紧急", "1": "高", "2": "普通" },
                 reminderEnabled: false,
                 systemNotification: false,
-                inAppNotification: true
+                inAppNotification: true,
+                privacyEnabled: true
             })
         ).toEqual({
             dailyNoteNotebook: "nb",
@@ -150,6 +152,7 @@ describe("normalizeSettings", () => {
             reminderIconSince: "",
             systemNotification: false,
             inAppNotification: true,
+            privacyEnabled: true,
             calendar: {
                 accounts: [],
                 autoSyncOnOpen: true,
@@ -160,6 +163,14 @@ describe("normalizeSettings", () => {
                 autoCreateDailyNote: true
             }
         });
+    });
+
+    it("defaults privacyEnabled to false and rejects non-boolean values", () => {
+        expect(normalizeSettings({}).privacyEnabled).toBe(false);
+        expect(normalizeSettings({ privacyEnabled: "true" }).privacyEnabled).toBe(false);
+        expect(normalizeSettings({ privacyEnabled: 1 }).privacyEnabled).toBe(false);
+        expect(normalizeSettings({ privacyEnabled: true }).privacyEnabled).toBe(true);
+        expect(normalizeSettings({ privacyEnabled: false }).privacyEnabled).toBe(false);
     });
 
     it("keeps a valid reminder icon baseline and rejects an invalid one", () => {

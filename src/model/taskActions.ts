@@ -412,6 +412,20 @@ export async function setTaskPriority(task: Task, priority: Priority): Promise<T
     return { ...task, priority };
 }
 
+/**
+ * Sets or clears a task's private mark (`custom-todo-private=1`, spec 1.6.0 §5):
+ * the attribute write and the returned task carry the new state; clearing removes
+ * the attribute and the optional `private` field.
+ */
+export async function setTaskPrivate(task: Task, isPrivate: boolean): Promise<Task> {
+    await setBlockAttrs(task.id, { "custom-todo-private": isPrivate ? "1" : null });
+    if (isPrivate) {
+        return { ...task, private: true };
+    }
+    const { private: _dropped, ...rest } = task;
+    return rest;
+}
+
 /** Deletes the task list item (the kernel cascades its child blocks). */
 export async function deleteTask(taskId: string): Promise<void> {
     await deleteBlock(taskId);

@@ -27,6 +27,8 @@ export interface Settings {
     systemNotification: boolean;
     /** Fall back to in-app messages. */
     inAppNotification: boolean;
+    /** Master switch for private tasks (spec 1.6.0 §3.1 / §4); off by default. */
+    privacyEnabled: boolean;
     /** CalDAV accounts, options and credentials (local only). */
     calendar: CalendarConfig;
 }
@@ -59,6 +61,7 @@ export const DEFAULT_SETTINGS: Settings = {
     reminderIconSince: "",
     systemNotification: true,
     inAppNotification: true,
+    privacyEnabled: false,
     calendar: DEFAULT_CALENDAR_CONFIG
 };
 
@@ -144,6 +147,10 @@ export function normalizeSettings(raw: unknown): Settings {
         inAppNotification: booleanOr(
             source.inAppNotification,
             DEFAULT_SETTINGS.inAppNotification
+        ),
+        privacyEnabled: booleanOr(
+            source.privacyEnabled,
+            DEFAULT_SETTINGS.privacyEnabled
         ),
         calendar: normalizeCalendarConfig(source.calendar)
     };
