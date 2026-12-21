@@ -77,7 +77,8 @@ setMessages(
         recentDoneDate: "{date} 完成",
         recentDoneTodayNoTime: "今天完成",
         recentDoneYesterdayNoTime: "昨天完成",
-        recentDoneJustNow: "刚完成"
+        recentDoneJustNow: "刚完成",
+        privacyLockNow: "已解锁 · 上锁"
     },
     "zh-CN"
 );
@@ -1119,5 +1120,33 @@ describe("MobileKanban recent-done default collapse (spec 1.6.0 §10)", () => {
         render(MobileKanban, { props: props({ tasks: recentTasks() }) });
         expect(header().getAttribute("aria-expanded")).toBe("false");
         expect(recentCards()).toBe(0);
+    });
+});
+
+describe("MobileKanban privacy lock-now button (spec 1.6.0 §7.3 / AC-19)", () => {
+    it("renders 已解锁 · 上锁 in the header only when asked and reports clicks", async () => {
+        const onLockNow = vi.fn();
+        render(MobileKanban, {
+            props: props({
+                tasks: [task("p1", "todo", { private: true })],
+                showLockNow: true,
+                onLockNow
+            })
+        });
+        const button = document.querySelector<HTMLButtonElement>(
+            '[data-testid="privacy-lock-now"]'
+        );
+        expect(button).not.toBeNull();
+        expect(button!.textContent).toContain("已解锁 · 上锁");
+        // Left of the update pill slot (the header buttons before the settings button).
+        expect(button!.nextElementSibling?.getAttribute("data-testid")).toBe("mobile-settings");
+        await fireEvent.click(button!);
+        expect(onLockNow).toHaveBeenCalledTimes(1);
+
+        document.body.innerHTML = "";
+        render(MobileKanban, {
+            props: props({ tasks: [task("p1", "todo", { private: true })] })
+        });
+        expect(document.querySelector('[data-testid="privacy-lock-now"]')).toBeNull();
     });
 });

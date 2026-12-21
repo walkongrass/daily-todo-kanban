@@ -30,7 +30,12 @@
         restoreLogEntry
     } from "@/model/logs";
     import type { LogEntry, LogSnapshot } from "@/model/logs";
-    import { lockPrivacySession, locked, privacySession } from "@/model/privacy";
+    import {
+        lockPrivacySession,
+        locked,
+        privacySession,
+        resetPrivacySession
+    } from "@/model/privacy";
     import { settingsStore } from "@/model/settings";
     import {
         createTask,
@@ -287,6 +292,9 @@
             unsubscribeTasks();
             unsubscribeCalendar();
             clearLogsRetry();
+            // Spec 1.6.0 §7.3 / AC-20: closing or refreshing the board panel (component unmount)
+            // drops the in-memory unlock session — everything locks again.
+            resetPrivacySession();
         };
     });
 

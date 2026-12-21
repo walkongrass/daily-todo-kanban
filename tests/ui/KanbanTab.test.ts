@@ -2311,6 +2311,22 @@ describe("KanbanTab privacy tasks", () => {
         expect(queryByTestId("privacy-lock-now")).toBeNull();
     });
 
+    it("re-locks the session when the board unmounts (closing / refreshing the panel)", async () => {
+        enablePrivacy(true);
+        unlockPrivacySession();
+        vi.mocked(loadTasks).mockResolvedValue([
+            task({ private: true, title: "去医院复查报告" })
+        ]);
+
+        const { getByTestId, unmount } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await waitFor(() => expect(getByTestId("privacy-lock-now")).toBeTruthy());
+        expect(get(privacySession).unlocked).toBe(true);
+
+        unmount();
+        expect(get(privacySession)).toEqual({ unlocked: false, failures: 0, cooldownUntil: 0 });
+    });
+
     it("hides the lock-now button without private tasks", async () => {
         enablePrivacy(true);
         unlockPrivacySession();
