@@ -1,6 +1,6 @@
 # 日记任务看板
 
-**V1.6.0** · 需要思源 3.8.3 或更高版本（桌面端 / 浏览器桌面 / 手机 App）
+**V1.7.0** · 需要思源 3.8.3 或更高版本（桌面端 / 浏览器桌面 / 手机 App）
 
 把散落在各天日记里的原生任务汇总成一个看板。任务仍是日记中的 `- [ ]` 列表项，
 描述和进展是任务下的普通子段落；停用插件后文档依然可读。
@@ -22,12 +22,13 @@
 - **原生存储**：任务存放在开始日期对应的日记里，可搜索、可导出，不依赖私有数据库。
 - **快速新建**：新建任务弹窗打开即聚焦标题，可设置描述、起止日期、提醒与优先级。
 - **到期提醒**：看板卡片、跨日任务条与时间线卡片显示到期提醒铃铛，打开任务即消失；桌面端支持系统通知。
-- **隐私任务（界面层隐私锁）**：设置里提供「隐私任务」总开关（默认关）。开启后可在任务详情把任务「设为隐私任务」：锁定态下卡片 / 时间线 / 顶栏任务条 / 手机移动面板只显示 🔒、打码标题（中间打码、前后保留部分内容）与日期等骨架，描述、进展、图片与进度不渲染、不加载；点锁定任务先弹出解锁（密码；本机支持 Windows Hello / Touch ID 时可改用系统验证），解锁一次本次面板会话内全部解锁，可随时「上锁」；导出与到期提醒通知对隐私任务始终脱敏。
+- **隐私任务（界面层隐私锁）**：设置里提供「隐私任务」总开关（默认关）。开启后可在任务详情把任务「设为隐私任务」——点一下直接生效、不再每次弹确认框（「取消隐私任务」仍会确认）：锁定态下卡片 / 时间线 / 顶栏任务条 / 手机移动面板只显示 🔒、打码标题（中间打码、前后保留部分内容）与日期等骨架，描述、进展、图片与进度不渲染、不加载；点锁定任务先弹出解锁。只要有隐私任务，面板工具栏（设置齿轮旁，手机顶栏同位置）常驻解锁按钮：锁定态「🔒 解锁」，已解锁态「已解锁 · 上锁」；解锁一次本次面板会话内全部解锁，可随时重新上锁；导出与到期提醒通知对隐私任务始终脱敏。
+- **系统验证解锁（Windows Hello / Touch ID）**：设置页的系统验证项始终显示——本机支持时「启用系统验证解锁」会先弹出系统弹窗、通过后才生效，已启用可随时「关闭系统验证」；本机不支持（未配置 Windows Hello / 无 Touch ID / 手机端）时置灰并说明原因。点工具栏「🔒 解锁」时，已启用且可用会直接唤起系统弹窗，通过即解锁（不弹密码框）；取消或不可用则落到解锁对话框，密码始终兜底。连续输错密码 5 次的 30 秒冷却期间仍可用系统验证解锁，系统验证取消 / 失败不计入密码错误次数。验证由操作系统完成：插件不接触、不保存指纹 / 人脸模板或公钥，只在本机 `privacy.json` 保存一条经系统加密（DPAPI / Keychain）的「已启用」标记——不随同步 / 导出，换设备、换系统账户或移除系统验证后视为失效，设置页可直接重新启用。手机端暂不支持系统验证，仍用密码。
 - **一键导出**：全部任务或指定年月范围导出为自包含 zip（Markdown + 可直接双击的 HTML 分享页 + `assets/` 下的附件）；可设置进展顺序与是否包含自动记录。
 - **跨日任务条与月份汇总**：日记正文上方列出覆盖当天的任务，勾选即写回源日记；命令「打开本月笔记」把当月日记嵌入上一层父文档。
 - **筛选与搜索**：今天 / 本周 / 逾期、优先级、标题搜索；中英文界面。
 
-> **隐私任务的安全边界**：隐私任务只在插件界面里隐藏（界面层遮挡，不是加密）——描述、进展与标题原文仍以明文保存在思源日记笔记里，打开日记正文、思源全局搜索、同步 / 备份、本地 `.sy` 文件、历史版本、其他插件或月记嵌入仍能看到；1.5.11 及更早版本也不隐藏。忘记密码无法找回，只能重置（清除密码与全部隐私标记，任务数据不受影响）。插件导出（Markdown / HTML / zip）对隐私任务只输出打码标题、日期状态与「隐私任务，内容未导出」，其图片不打包。
+> **隐私任务的安全边界**：隐私任务只在插件界面里隐藏（界面层遮挡，不是加密）——描述、进展与标题原文仍以明文保存在思源日记笔记里，打开日记正文、思源全局搜索、同步 / 备份、本地 `.sy` 文件、历史版本、其他插件或月记嵌入仍能看到；1.5.11 及更早版本也不隐藏。忘记密码无法找回，只能重置（清除密码与全部隐私标记，任务数据不受影响）。插件导出（Markdown / HTML / zip）对隐私任务只输出打码标题、日期状态与「隐私任务，内容未导出」，其图片不打包。系统验证解锁由操作系统（Windows Hello / Touch ID）完成：插件不接触、不保存指纹 / 人脸模板或公钥，只在本机保存一条经系统加密的「已启用」绑定标记（不随同步 / 导出，换设备或移除系统验证后视为不可用，需重新启用）；能通过系统验证的人即本机已登录系统账户的人。
 
 ## 手机端（Android / iOS）
 
@@ -42,35 +43,35 @@
 
 看板与会议列：会议列展示今日与未来会议、今日待补 / 历史待补与「历史会议」入口；已完成列顶部是近 7 天「最近完成」置顶区。
 
-![看板与会议列](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/kanban-board.png)
+![看板与会议列](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/kanban-board.png)
 
 历史会议：按日期倒序浏览全部过去会议，标题搜索、状态徽标与加载更多。
 
-![历史会议](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/meeting-history.png)
+![历史会议](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/meeting-history.png)
 
 任务详情：Markdown 富文本描述与进展——工具栏、图片嵌入与编辑｜预览切换。
 
-![任务详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/task-detail.png)
+![任务详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/task-detail.png)
 
 会议详情：会议结论采用同款 Markdown 富文本编辑器，行动项可转为任务。
 
-![会议详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/meeting-conclusion.png)
+![会议详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/meeting-conclusion.png)
 
 时间线视图：任务与会议按日期排列，同一天多任务聚合，右侧年份索引。
 
-![时间线视图](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/timeline-view.png)
+![时间线视图](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/timeline-view.png)
 
 一键导出：全部或指定年月范围，打包 Markdown、HTML 分享页与附件。
 
-![导出弹窗](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/export-dialog.png)
+![导出弹窗](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/export-dialog.png)
 
 新建任务：打开即聚焦标题，可设置描述、起止日期、提醒与优先级。
 
-![新建任务](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/create-task.png)
+![新建任务](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/create-task.png)
 
 日记中的原生任务、跨日任务条与会议记录。
 
-![跨日任务条](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/daily-note-strip.png)
+![跨日任务条](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/daily-note-strip.png)
 
 ## 版本更新
 
@@ -80,7 +81,7 @@
 
 如果这个插件对你有帮助，欢迎扫码赞赏支持。
 
-![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/wechat-reward.png)
+![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/wechat-reward.png)
 
 ## License
 

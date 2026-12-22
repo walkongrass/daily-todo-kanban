@@ -1,6 +1,6 @@
 # Daily Todo Kanban
 
-**Version 1.6.0** · Requires SiYuan 3.8.3 or later (desktop / browser desktop / mobile app)
+**Version 1.7.0** · Requires SiYuan 3.8.3 or later (desktop / browser desktop / mobile app)
 
 Gathers the native task checkboxes scattered across your daily notes into one
 kanban board. Tasks stay `- [ ]` list items in their daily notes; descriptions
@@ -24,12 +24,13 @@ without the plugin.
 - **Document-native storage**: tasks live in the daily note of their start date; searchable, exportable, no private database.
 - **Quick create**: the new-task dialog focuses the title; set description, start/end dates, reminder and priority.
 - **Due reminders**: a reminder bell on kanban cards, the cross-day strip and timeline cards until the task is opened; system notifications on desktop.
-- **Private tasks (an interface-level privacy lock)**: a "Private tasks" master switch in the plugin settings (off by default). When on, mark a task private from its details: while locked, cards / the timeline / the cross-day strip / the mobile move sheet show only a 🔒, the masked title (the middle is masked; the start and end stay visible) and dates — description, progress, images and logs are neither rendered nor loaded; clicking a locked task asks to unlock first (password; system verification such as Windows Hello / Touch ID when available on this device), one unlock covers every private task in this panel session, and "Lock now" re-locks everything at once; exports and due-reminder notifications always use the masked title.
+- **Private tasks (an interface-level privacy lock)**: a "Private tasks" master switch in the plugin settings (off by default). When on, mark a task private from its details — one click applies it right away, with no confirmation prompt every time (removing the mark still asks). While locked, cards / the timeline / the cross-day strip / the mobile move sheet show only a 🔒, the masked title (the middle is masked; the start and end stay visible) and dates — description, progress, images and logs are neither rendered nor loaded; clicking a locked task asks to unlock first. Whenever private tasks exist, the toolbar (next to the settings gear; same slot in the mobile header) keeps an unlock button: "🔒 Unlock" while locked and "Unlocked · Lock now" while unlocked. One unlock covers every private task in this panel session, and "Lock now" re-locks everything at once; exports and due-reminder notifications always use the masked title.
+- **System verification unlock (Windows Hello / Touch ID)**: the system-verification row is always shown in the settings — when supported on this device, "Enable system verification" prompts the system dialog first and only takes effect once it passes (and can be turned off again at any time); when unsupported (no Windows Hello / Touch ID set up, or on mobile) it is greyed out with an explanation. With system verification enabled and available, the toolbar "🔒 Unlock" prompts the system dialog directly and unlocks once it passes (no password dialog); cancelled or unavailable falls back to the unlock dialog, and the password always remains the fallback. System verification stays usable during the 30-second password cooldown (5 wrong attempts), and cancelling / failing it never counts as a wrong password. Verification is performed by the operating system: the plugin never touches or stores fingerprint / face templates or public keys — it only keeps an OS-encrypted (DPAPI / Keychain) "enabled" marker in the local `privacy.json`, which is not synced or exported and becomes invalid after changing devices / system accounts or removing system verification; the settings row then lets you enable it again. System verification is not available on mobile yet — the password is used there.
 - **One-click export**: all tasks or a year-month range as a self-contained zip — the Markdown, a static HTML share page you can double-click, and attachments under `assets/`; choose the update order and whether automatic updates are included.
 - **Cross-day strip and monthly aggregation**: tasks covering the day appear above the editor; toggling a checkbox writes back to the source note; **Open this month's note** embeds every daily note of the month into the parent document.
 - **Filters and search**: today / this week / overdue, priority, title search; Chinese and English UI.
 
-> **Privacy boundary**: private tasks are only hidden in the plugin UI (interface-level masking, not encryption) — descriptions, updates and the real titles stay in plain text in the SiYuan daily notes, visible in the note editor, SiYuan's full-text search, sync / backups, local `.sy` files, history, other plugins and monthly-note embeds; versions 1.5.11 and earlier do not hide them either. A forgotten password cannot be recovered, only reset (clears the password and every private mark; task data is untouched). Plugin exports (Markdown / HTML / zip) contain only the masked title, dates / status / priority and "🔒 Private task — content not exported" for private tasks, and their images are not packaged.
+> **Privacy boundary**: private tasks are only hidden in the plugin UI (interface-level masking, not encryption) — descriptions, updates and the real titles stay in plain text in the SiYuan daily notes, visible in the note editor, SiYuan's full-text search, sync / backups, local `.sy` files, history, other plugins and monthly-note embeds; versions 1.5.11 and earlier do not hide them either. A forgotten password cannot be recovered, only reset (clears the password and every private mark; task data is untouched). Plugin exports (Markdown / HTML / zip) contain only the masked title, dates / status / priority and "🔒 Private task — content not exported" for private tasks, and their images are not packaged. System verification unlock is performed by the operating system (Windows Hello / Touch ID): the plugin never touches or stores fingerprint / face templates or public keys; it only stores an OS-encrypted "enabled" binding marker locally (not synced or exported; invalid after changing devices or removing system verification, so it must be enabled again); anyone who can pass system verification is someone already signed in to the system account on this device.
 
 ## Mobile app (Android / iOS)
 
@@ -46,35 +47,35 @@ The screenshots show the English UI; a Chinese interface is also available.
 
 Four-column board and meeting column: today's and upcoming meetings, pending notes, the Meeting history entry, and the Recently completed area in the Done column.
 
-![Board and meeting column](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/en/kanban-board.png)
+![Board and meeting column](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/en/kanban-board.png)
 
 Meeting history: browse past meetings newest first with title search, status badges and load more.
 
-![Meeting history](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/en/meeting-history.png)
+![Meeting history](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/en/meeting-history.png)
 
 Task details: Markdown-rich description and progress with a toolbar, embedded images and Edit / Preview.
 
-![Task details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/en/task-detail.png)
+![Task details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/en/task-detail.png)
 
 Meeting details: conclusions use the same Markdown editor; action items can be converted to tasks.
 
-![Meeting details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/en/meeting-conclusion.png)
+![Meeting details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/en/meeting-conclusion.png)
 
 Timeline view: tasks and meetings by date, same-day tasks grouped, year index on the right.
 
-![Timeline view](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/en/timeline-view.png)
+![Timeline view](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/en/timeline-view.png)
 
 One-click export: all tasks or a year-month range as Markdown, an HTML share page and attachments.
 
-![Export dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/en/export-dialog.png)
+![Export dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/en/export-dialog.png)
 
 New task dialog: the title is focused on open; set description, dates, reminder and priority.
 
-![New task dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/en/create-task.png)
+![New task dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/en/create-task.png)
 
 Native tasks in a daily note, the cross-day strip and a meeting record.
 
-![Cross-day task strip](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/en/daily-note-strip.png)
+![Cross-day task strip](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/en/daily-note-strip.png)
 
 ## Releases
 
@@ -84,7 +85,7 @@ See [Releases](https://github.com/walkongrass/daily-todo-kanban/releases) for th
 
 If this plugin helps you, you can scan the QR code to support the author.
 
-![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.6.0/images/wechat-reward.png)
+![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.0/images/wechat-reward.png)
 
 ## License
 
