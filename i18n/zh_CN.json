@@ -499,6 +499,8 @@
   "privacyUnlockedBadge": "已解锁",
   "privacyUnlockTitle": "解锁隐私任务",
   "privacyUnlock": "解锁",
+  "privacyUnlockNow": "解锁",
+  "privacyUnlockNowAria": "解锁隐私任务",
   "privacyWrongPassword": "密码不对，请重试",
   "privacyCooldown": "请 {s} 秒后再试",
   "privacyForgot": "忘记密码？",

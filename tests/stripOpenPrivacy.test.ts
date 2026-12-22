@@ -13,6 +13,7 @@ import { taskState } from "@/stores/taskStore";
 const hoisted = vi.hoisted(() => ({
     openTab: vi.fn(async (..._args: unknown[]) => ({})),
     requestUnlock: vi.fn(async () => false),
+    requestUnlockFromToolbar: vi.fn(async () => false),
     injectStrip: vi.fn()
 }));
 
@@ -74,6 +75,7 @@ vi.mock("@/stores/taskStore", async (importOriginal) => {
 
 vi.mock("@/ui/privacyDialogs", () => ({
     requestUnlock: hoisted.requestUnlock,
+    requestUnlockFromToolbar: hoisted.requestUnlockFromToolbar,
     requestSetPrivacyPassword: vi.fn(),
     requestChangePrivacyPassword: vi.fn(),
     confirmBiometricPrompt: vi.fn(),

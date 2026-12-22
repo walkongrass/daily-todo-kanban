@@ -310,6 +310,15 @@ describe("privacy 1.7.0 messages (spec §23.8)", () => {
             expect(locale.privacyMarkConfirm, `${name} privacyMarkConfirm`).toBeUndefined();
         }
     });
+
+    it("defines the toolbar unlock button labels in both locales", () => {
+        const zh = loadLocale("zh_CN.json");
+        const en = loadLocale("en_US.json");
+        expect(zh.privacyUnlockNow).toBe("解锁");
+        expect(en.privacyUnlockNow).toBe("Unlock");
+        expect(zh.privacyUnlockNowAria).toBe("解锁隐私任务");
+        expect(en.privacyUnlockNowAria).toBe("Unlock private tasks");
+    });
 });
 
 describe("task description and progress rich-text messages", () => {

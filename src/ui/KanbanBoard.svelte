@@ -67,7 +67,10 @@
         updateState = undefined,
         onUpdatePlugin = () => undefined,
         showLockNow = false,
-        onLockNow = () => undefined
+        onLockNow = () => undefined,
+        showUnlockNow = false,
+        onUnlockNow = () => undefined,
+        unlockNowBusy = false
     }: {
         tasks: Task[];
         filter: TaskFilter;
@@ -113,6 +116,12 @@
         showLockNow?: boolean;
         /** 「🔓 已解锁 · 上锁」: locks the session again (spec 1.6.0 §7.3). */
         onLockNow?(): void;
+        /** True while the session is locked and at least one private task exists (spec 1.7.0 §23.6.1). */
+        showUnlockNow?: boolean;
+        /** 「🔒 解锁」: one-tap system verification or the unlock dialog (spec 1.7.0 §23.6.3). */
+        onUnlockNow?(): void;
+        /** Disables the 解锁 button while the one-tap attempt is in flight. */
+        unlockNowBusy?: boolean;
     } = $props();
 
     let view = $state<"board" | "timeline">("board");
@@ -890,7 +899,42 @@
                     />
                 </svg>
             </button>
-            {#if showLockNow}
+            {#if showUnlockNow}
+                <button
+                    class="kanban-button privacy-lock-now privacy-unlock-now"
+                    type="button"
+                    data-testid="privacy-unlock-now"
+                    aria-label={t("privacyUnlockNowAria")}
+                    title={t("privacyUnlockNowAria")}
+                    disabled={unlockNowBusy}
+                    onclick={() => {
+                        if (!unlockNowBusy) {
+                            onUnlockNow();
+                        }
+                    }}
+                >
+                    <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                        <path
+                            d="M4.5 7V5.5a3.5 3.5 0 0 1 7 0V7"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.6"
+                            stroke-linecap="round"
+                        />
+                        <rect
+                            x="3"
+                            y="7"
+                            width="10"
+                            height="7"
+                            rx="1.6"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.6"
+                        />
+                    </svg>
+                    {t("privacyUnlockNow")}
+                </button>
+            {:else if showLockNow}
                 <button
                     class="kanban-button privacy-lock-now"
                     type="button"

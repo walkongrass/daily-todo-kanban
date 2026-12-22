@@ -499,6 +499,8 @@
   "privacyUnlockedBadge": "Unlocked",
   "privacyUnlockTitle": "Unlock private task",
   "privacyUnlock": "Unlock",
+  "privacyUnlockNow": "Unlock",
+  "privacyUnlockNowAria": "Unlock private tasks",
   "privacyWrongPassword": "Wrong password, please try again",
   "privacyCooldown": "Try again in {s}s",
   "privacyForgot": "Forgot password?",

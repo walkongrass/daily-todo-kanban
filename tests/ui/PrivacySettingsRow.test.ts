@@ -18,7 +18,8 @@ const hoisted = vi.hoisted(() => ({
     requestChangePassword: vi.fn(async () => true),
     confirmBiometricPrompt: vi.fn(async () => false),
     confirmDisablePrivacy: vi.fn(async () => true),
-    requestUnlock: vi.fn(async () => false)
+    requestUnlock: vi.fn(async () => false),
+    requestUnlockFromToolbar: vi.fn(async () => false)
 }));
 
 vi.mock("siyuan", () => {
@@ -84,6 +85,7 @@ vi.mock("@/model/monthNote", async (importOriginal) => {
 
 vi.mock("@/ui/privacyDialogs", () => ({
     requestUnlock: hoisted.requestUnlock,
+    requestUnlockFromToolbar: hoisted.requestUnlockFromToolbar,
     requestSetPrivacyPassword: hoisted.requestSetPassword,
     requestChangePrivacyPassword: hoisted.requestChangePassword,
     confirmBiometricPrompt: hoisted.confirmBiometricPrompt,

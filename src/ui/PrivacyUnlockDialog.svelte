@@ -16,14 +16,18 @@
         checkSystemVerifyAvailability,
         systemVerifyLabelKey,
         systemVerifyUiState,
-        verifyWithSystem
+        verifyWithSystem,
+        type SystemVerifySnapshot
     } from "@/ui/systemVerify";
 
     let {
-        onDone
+        onDone,
+        snapshot = undefined
     }: {
         /** true = the session is unlocked; false = cancelled or reset. */
         onDone(ok: boolean): void;
+        /** Availability + binding already checked by the toolbar one-tap flow (optional). */
+        snapshot?: SystemVerifySnapshot;
     } = $props();
 
     let password = $state("");
@@ -71,6 +75,12 @@
             now = Date.now();
         }, 500);
         void tick().then(() => inputEl?.focus());
+        if (snapshot !== undefined) {
+            const ui = systemVerifyUiState(snapshot.availability, snapshot.binding);
+            bioAvailable = ui.unlockButton;
+            bioStale = ui.staleHint;
+            return;
+        }
         void (async () => {
             try {
                 const availability = await checkSystemVerifyAvailability();

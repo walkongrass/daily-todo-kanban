@@ -78,7 +78,9 @@ setMessages(
         recentDoneTodayNoTime: "今天完成",
         recentDoneYesterdayNoTime: "昨天完成",
         recentDoneJustNow: "刚完成",
-        privacyLockNow: "已解锁 · 上锁"
+        privacyLockNow: "已解锁 · 上锁",
+        privacyUnlockNow: "解锁",
+        privacyUnlockNowAria: "解锁隐私任务"
     },
     "zh-CN"
 );
@@ -1148,5 +1150,50 @@ describe("MobileKanban privacy lock-now button (spec 1.6.0 §7.3 / AC-19)", () =
             props: props({ tasks: [task("p1", "todo", { private: true })] })
         });
         expect(document.querySelector('[data-testid="privacy-lock-now"]')).toBeNull();
+    });
+
+    it("renders the 解锁 button in the header slot only when asked, reports clicks and disables while busy", async () => {
+        const onUnlockNow = vi.fn();
+        render(MobileKanban, {
+            props: props({
+                tasks: [task("p1", "todo", { private: true })],
+                showUnlockNow: true,
+                onUnlockNow
+            })
+        });
+        const button = document.querySelector<HTMLButtonElement>(
+            '[data-testid="privacy-unlock-now"]'
+        );
+        expect(button).not.toBeNull();
+        expect(button!.textContent).toContain("解锁");
+        expect(button!.getAttribute("aria-label")).toBe("解锁隐私任务");
+        expect(button!.getAttribute("title")).toBe("解锁隐私任务");
+        // Same slot as 已解锁 · 上锁: left of the settings button (and the update pill slot).
+        expect(button!.nextElementSibling?.getAttribute("data-testid")).toBe("mobile-settings");
+        expect(document.querySelector('[data-testid="privacy-lock-now"]')).toBeNull();
+        await fireEvent.click(button!);
+        expect(onUnlockNow).toHaveBeenCalledTimes(1);
+
+        document.body.innerHTML = "";
+        render(MobileKanban, {
+            props: props({
+                tasks: [task("p1", "todo", { private: true })],
+                showUnlockNow: true,
+                unlockNowBusy: true,
+                onUnlockNow
+            })
+        });
+        const busy = document.querySelector<HTMLButtonElement>(
+            '[data-testid="privacy-unlock-now"]'
+        )!;
+        expect(busy.disabled).toBe(true);
+        await fireEvent.click(busy);
+        expect(onUnlockNow).toHaveBeenCalledTimes(1);
+
+        document.body.innerHTML = "";
+        render(MobileKanban, {
+            props: props({ tasks: [task("p1", "todo", { private: true })] })
+        });
+        expect(document.querySelector('[data-testid="privacy-unlock-now"]')).toBeNull();
     });
 });

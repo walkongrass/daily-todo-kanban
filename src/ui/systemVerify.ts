@@ -46,6 +46,16 @@ export interface SystemVerifyUiState {
     toolbarDirect: boolean;
 }
 
+/**
+ * Availability + binding already evaluated by the toolbar one-tap flow; passed to the unlock
+ * dialog so it can render its system-verification button / stale hint without checking again
+ * (spec §23.4.2: "可把刚拿到的可用性结果传给对话框复用").
+ */
+export interface SystemVerifySnapshot {
+    availability: SystemVerifyAvailability;
+    binding: SystemVerifyBindingState;
+}
+
 /** PowerShell 5.1 is killed after 120 s; the script itself gives up slightly earlier. */
 export const SYSTEM_VERIFY_TIMEOUT_MS = 120000;
 

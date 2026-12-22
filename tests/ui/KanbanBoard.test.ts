@@ -92,7 +92,9 @@ setMessages({
     recentDoneJustNow: "刚完成",
     privacyLockedAria: "隐私任务（已锁定）",
     privacyUnlockedBadge: "已解锁",
-    privacyLockNow: "已解锁 · 上锁"
+    privacyLockNow: "已解锁 · 上锁",
+    privacyUnlockNow: "解锁",
+    privacyUnlockNowAria: "解锁隐私任务"
 }, "zh-CN");
 
 interface BoardProps {
@@ -113,6 +115,9 @@ interface BoardProps {
     onOpenSettings: () => void;
     showLockNow?: boolean;
     onLockNow?: () => void;
+    showUnlockNow?: boolean;
+    onUnlockNow?: () => void;
+    unlockNowBusy?: boolean;
 }
 
 function task(
@@ -2083,6 +2088,48 @@ describe("KanbanBoard privacy tasks", () => {
             props: baseProps([task("p1", "todo", "写周报", { private: true })])
         });
         expect(second.queryByTestId("privacy-lock-now")).toBeNull();
+    });
+
+    it("shows the 解锁 button in the same toolbar slot only when asked, reports clicks and disables while busy", async () => {
+        enablePrivacy(true);
+        const onUnlockNow = vi.fn();
+        const first = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("p1", "todo", "写周报", { private: true })]),
+                showUnlockNow: true,
+                onUnlockNow
+            }
+        });
+        const button = first.getByTestId("privacy-unlock-now");
+        expect(button.tagName).toBe("BUTTON");
+        expect(button.textContent).toContain("解锁");
+        expect(button.getAttribute("aria-label")).toBe("解锁隐私任务");
+        expect(button.getAttribute("title")).toBe("解锁隐私任务");
+        // Same slot as 已解锁 · 上锁: directly right of the settings gear.
+        expect(first.getByTestId("open-settings").nextElementSibling).toBe(button);
+        expect(first.queryByTestId("privacy-lock-now")).toBeNull();
+        await fireEvent.click(button);
+        expect(onUnlockNow).toHaveBeenCalledTimes(1);
+        first.unmount();
+
+        const busy = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("p1", "todo", "写周报", { private: true })]),
+                showUnlockNow: true,
+                unlockNowBusy: true,
+                onUnlockNow
+            }
+        });
+        const busyButton = busy.getByTestId("privacy-unlock-now") as HTMLButtonElement;
+        expect(busyButton.disabled).toBe(true);
+        await fireEvent.click(busyButton);
+        expect(onUnlockNow).toHaveBeenCalledTimes(1);
+        busy.unmount();
+
+        const none = render(KanbanBoard, {
+            props: baseProps([task("p1", "todo", "写周报", { private: true })])
+        });
+        expect(none.queryByTestId("privacy-unlock-now")).toBeNull();
     });
 
     it("masks the title in the move notice when a private task is moved to done while locked", async () => {

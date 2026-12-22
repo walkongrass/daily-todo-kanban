@@ -84,7 +84,7 @@
     import MeetingHistoryPanel from "@/ui/MeetingHistoryPanel.svelte";
     import KanbanBoard from "@/ui/KanbanBoard.svelte";
     import TaskDetail from "@/ui/TaskDetail.svelte";
-    import { requestUnlock } from "@/ui/privacyDialogs";
+    import { requestUnlock, requestUnlockFromToolbar } from "@/ui/privacyDialogs";
     import { requestNotificationPermission } from "@/ui/notifications";
 
     const STATUS_LABEL_KEYS: Record<TaskStatus, string> = {
@@ -181,6 +181,8 @@
     let logsLoading = $state(false);
     // Mirrors privacySession.unlocked (in-memory session, spec 1.6.0 §7.3).
     let privacyUnlocked = $state(get(privacySession).unlocked);
+    // True while the toolbar 「🔒 解锁」 one-tap (OS prompt / dialog) is in flight (spec 1.7.0 §23.6.3).
+    let unlockNowBusy = $state(false);
 
     let calendarState = $state<CalendarViewState>({
         ...EMPTY_CALENDAR_VIEW,
@@ -231,13 +233,14 @@
             : board.tasks.find((task) => task.id === selectedTaskId) ?? null
     );
 
-    // 「🔓 已解锁 · 上锁」 shows only while the master switch is on, at least one private task
-    // exists and the session is unlocked (spec §7.3).
-    const showLockNow = $derived(
-        settings.privacyEnabled &&
-            privacyUnlocked &&
-            board.tasks.some((task) => task.private === true)
+    // 1.7.0 §23.6.1: with the master switch on and at least one private task (done / cancelled /
+    // recent-done included), the toolbar slot next to the settings gear switches between
+    // 「🔒 解锁」 (locked) and 「🔓 已解锁 · 上锁」 (unlocked). No private tasks → neither shows.
+    const hasPrivateTasks = $derived(
+        settings.privacyEnabled && board.tasks.some((task) => task.private === true)
     );
+    const showLockNow = $derived(hasPrivateTasks && privacyUnlocked);
+    const showUnlockNow = $derived(hasPrivateTasks && !privacyUnlocked);
 
     const moveSheetTask = $derived(
         moveSheetTaskId === null
@@ -877,6 +880,21 @@
     }
 
     /**
+     * 「🔒 解锁」 one-tap (spec 1.7.0 §23.6.3): prompts the OS verifier when a binding is active
+     * and available (unlocking on success without a dialog), otherwise opens the unlock dialog.
+     * The button stays disabled until the attempt settles (single-flight, no stacked prompts).
+     */
+    function handleUnlockFromToolbar(): void {
+        if (unlockNowBusy) {
+            return;
+        }
+        unlockNowBusy = true;
+        void requestUnlockFromToolbar().finally(() => {
+            unlockNowBusy = false;
+        });
+    }
+
+    /**
      * 「🔒 设为隐私任务」 (spec 1.7.0 §23.5.1 / AC-36): applies directly with no confirm dialog —
      * write custom-todo-private=1 → apply + toast; the security-boundary note lives in the
      * settings description / reset help / README instead of a per-action prompt.
@@ -1412,6 +1430,9 @@
         onUpdatePlugin={handlePluginUpdate}
         {showLockNow}
         onLockNow={handleLockNow}
+        {showUnlockNow}
+        onUnlockNow={handleUnlockFromToolbar}
+        {unlockNowBusy}
     />
 {:else}
     <KanbanBoard
@@ -1450,6 +1471,9 @@
         onUpdatePlugin={handlePluginUpdate}
         {showLockNow}
         onLockNow={handleLockNow}
+        {showUnlockNow}
+        onUnlockNow={handleUnlockFromToolbar}
+        {unlockNowBusy}
     />
 {/if}
 

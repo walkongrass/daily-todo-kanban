@@ -5,9 +5,21 @@
  */
 import { mount, unmount } from "svelte";
 import { t } from "@/i18n";
+import {
+    readSystemVerifyBindingState,
+    unlockPrivacySession,
+    type SystemVerifyBindingState
+} from "@/model/privacy";
 import PrivacyPasswordDialog from "@/ui/PrivacyPasswordDialog.svelte";
 import PrivacyPromptDialog from "@/ui/PrivacyPromptDialog.svelte";
 import PrivacyUnlockDialog from "@/ui/PrivacyUnlockDialog.svelte";
+import {
+    checkSystemVerifyAvailability,
+    systemVerifyUiState,
+    verifyWithSystem,
+    type SystemVerifyAvailability,
+    type SystemVerifySnapshot
+} from "@/ui/systemVerify";
 
 // Svelte 5 `mount` accepts the compiled component; the structural type keeps this module free
 // of Svelte internals.
@@ -50,13 +62,19 @@ let unlockActive: Promise<boolean> | null = null;
 /**
  * Opens the unlock modal (spec §7.2). Single instance: a second request while the dialog is open
  * joins the same promise. Resolves true once the session is unlocked, false on cancel/Esc/backdrop
- * or after a password reset.
+ * or after a password reset. `snapshot` (optional) carries an availability + binding result the
+ * caller already has, so the dialog renders its system-verification button / stale hint without
+ * checking again (spec 1.7.0 §23.4.2).
  */
-export function requestUnlock(): Promise<boolean> {
+export function requestUnlock(snapshot?: SystemVerifySnapshot): Promise<boolean> {
     if (unlockActive !== null) {
         return unlockActive;
     }
-    const promise = openDialog<boolean, Record<string, unknown>>(PrivacyUnlockDialog as unknown as DialogComponent, {});
+    const props: Record<string, unknown> = snapshot !== undefined ? { snapshot } : {};
+    const promise = openDialog<boolean, Record<string, unknown>>(
+        PrivacyUnlockDialog as unknown as DialogComponent,
+        props
+    );
     unlockActive = promise;
     void promise.then(() => {
         if (unlockActive === promise) {
@@ -64,6 +82,59 @@ export function requestUnlock(): Promise<boolean> {
         }
     });
     return promise;
+}
+
+let toolbarUnlockActive: Promise<boolean> | null = null;
+
+/**
+ * 工具栏「🔒 解锁」 one-tap (spec 1.7.0 §23.6.3 / AC-50): when a binding is active and the OS
+ * verifier is available, prompt it first and unlock on success without any password dialog
+ * (single-flight; the button is also disabled while this promise is pending). Cancelled /
+ * unavailable / error / not enabled / no binding → the regular unlock dialog, reusing the
+ * availability result just obtained. Whenever the dialog is already open this joins it.
+ */
+export function requestUnlockFromToolbar(): Promise<boolean> {
+    if (toolbarUnlockActive !== null) {
+        return toolbarUnlockActive;
+    }
+    const run = (async (): Promise<boolean> => {
+        let availability: SystemVerifyAvailability = "unsupported";
+        let binding: SystemVerifyBindingState = "none";
+        try {
+            availability = await checkSystemVerifyAvailability();
+            binding = await readSystemVerifyBindingState();
+        } catch {
+            // Any check failure falls straight through to the password dialog.
+        }
+        const snapshot: SystemVerifySnapshot = { availability, binding };
+        if (!systemVerifyUiState(availability, binding).toolbarDirect) {
+            return requestUnlock(snapshot);
+        }
+        const result = await verifyWithSystem(t("privacyUnlockTitle"));
+        if (result.status === "ok") {
+            unlockPrivacySession();
+            return true;
+        }
+        let dialogSnapshot = snapshot;
+        if (result.status === "unavailable") {
+            // The verifier went away between the check and the prompt: refresh before opening
+            // the dialog so it can show the stale hint instead of a dead button.
+            try {
+                availability = await checkSystemVerifyAvailability();
+                dialogSnapshot = { availability, binding };
+            } catch {
+                // Keep the previous snapshot.
+            }
+        }
+        return requestUnlock(dialogSnapshot);
+    })();
+    toolbarUnlockActive = run;
+    void run.then(() => {
+        if (toolbarUnlockActive === run) {
+            toolbarUnlockActive = null;
+        }
+    });
+    return run;
 }
 
 /** First-time unlock password setup (spec §4.2). Resolves true when privacy.json was written. */

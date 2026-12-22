@@ -26,7 +26,8 @@ import {
     confirmDisablePrivacy,
     requestChangePrivacyPassword,
     requestSetPrivacyPassword,
-    requestUnlock
+    requestUnlock,
+    requestUnlockFromToolbar
 } from "@/ui/privacyDialogs";
 
 vi.mock("siyuan", () => ({
@@ -615,5 +616,112 @@ describe("privacy dialog services", () => {
         );
         await fireEvent.click(cancelBtn!);
         await expect(bio).resolves.toBe(false);
+    });
+});
+
+describe("requestUnlockFromToolbar (spec §23.6.3 / AC-50)", () => {
+    it("unlocks through the OS prompt when a binding is active and the verifier is available — no dialog", async () => {
+        await seedRecordWithSystemVerify();
+        systemVerify.checkSystemVerifyAvailability.mockResolvedValue("available");
+        systemVerify.verifyWithSystem.mockResolvedValueOnce({ status: "ok" });
+
+        const result = await requestUnlockFromToolbar();
+        expect(result).toBe(true);
+        expect(systemVerify.verifyWithSystem).toHaveBeenCalledWith("解锁隐私任务");
+        expect(get(privacySession)).toEqual({ unlocked: true, failures: 0, cooldownUntil: 0 });
+        expect(document.body.querySelector('[data-testid="privacy-unlock-dialog"]')).toBeNull();
+    });
+
+    it("falls back to the unlock dialog when the system prompt is cancelled, reusing the availability snapshot", async () => {
+        await seedRecordWithSystemVerify();
+        systemVerify.checkSystemVerifyAvailability.mockResolvedValue("available");
+        systemVerify.verifyWithSystem.mockResolvedValueOnce({ status: "cancelled" });
+
+        const promise = requestUnlockFromToolbar();
+        await waitFor(() =>
+            expect(document.body.querySelector('[data-testid="privacy-unlock-dialog"]')).not.toBeNull()
+        );
+        // The toolbar's availability snapshot is passed through: the dialog shows its system
+        // verification button immediately without running the check a second time.
+        expect(document.body.querySelector('[data-testid="privacy-unlock-biometric"]')).not.toBeNull();
+        expect(systemVerify.checkSystemVerifyAvailability).toHaveBeenCalledTimes(1);
+
+        // The password stays the fallback inside the dialog.
+        await fireEvent.input(document.body.querySelector('[data-testid="privacy-unlock-input"]')!, {
+            target: { value: "secret1" }
+        });
+        await fireEvent.click(document.body.querySelector('[data-testid="privacy-unlock-submit"]')!);
+        await expect(promise).resolves.toBe(true);
+        expect(get(privacySession).unlocked).toBe(true);
+        expect(systemVerify.checkSystemVerifyAvailability).toHaveBeenCalledTimes(1);
+    });
+
+    it("opens the unlock dialog directly when system verification is not enabled", async () => {
+        await seedRecord();
+        installFakeSafeStorage();
+        systemVerify.checkSystemVerifyAvailability.mockResolvedValue("available");
+
+        const promise = requestUnlockFromToolbar();
+        await waitFor(() =>
+            expect(document.body.querySelector('[data-testid="privacy-unlock-dialog"]')).not.toBeNull()
+        );
+        expect(systemVerify.verifyWithSystem).not.toHaveBeenCalled();
+        expect(document.body.querySelector('[data-testid="privacy-unlock-biometric"]')).toBeNull();
+        expect(document.body.querySelector('[data-testid="privacy-unlock-stale"]')).toBeNull();
+
+        await fireEvent.click(document.body.querySelector('[data-testid="privacy-unlock-cancel"]')!);
+        await expect(promise).resolves.toBe(false);
+        expect(get(privacySession).unlocked).toBe(false);
+    });
+
+    it("opens the unlock dialog with the stale hint when the binding is active but the verifier is unavailable", async () => {
+        await seedRecordWithSystemVerify();
+        systemVerify.checkSystemVerifyAvailability.mockResolvedValue("device-not-present");
+
+        const promise = requestUnlockFromToolbar();
+        await waitFor(() =>
+            expect(document.body.querySelector('[data-testid="privacy-unlock-stale"]')).not.toBeNull()
+        );
+        expect(systemVerify.verifyWithSystem).not.toHaveBeenCalled();
+        expect(document.body.querySelector('[data-testid="privacy-unlock-biometric"]')).toBeNull();
+
+        await fireEvent.click(document.body.querySelector('[data-testid="privacy-unlock-cancel"]')!);
+        await expect(promise).resolves.toBe(false);
+    });
+
+    it("re-checks availability after the OS prompt reports unavailable and opens the dialog with the stale hint", async () => {
+        await seedRecordWithSystemVerify();
+        systemVerify.checkSystemVerifyAvailability
+            .mockResolvedValueOnce("available")
+            .mockResolvedValueOnce("device-not-present");
+        systemVerify.verifyWithSystem.mockResolvedValueOnce({ status: "unavailable" });
+
+        const promise = requestUnlockFromToolbar();
+        await waitFor(() =>
+            expect(document.body.querySelector('[data-testid="privacy-unlock-stale"]')).not.toBeNull()
+        );
+        expect(systemVerify.checkSystemVerifyAvailability).toHaveBeenCalledTimes(2);
+        expect(document.body.querySelector('[data-testid="privacy-unlock-biometric"]')).toBeNull();
+
+        await fireEvent.click(document.body.querySelector('[data-testid="privacy-unlock-cancel"]')!);
+        await expect(promise).resolves.toBe(false);
+    });
+
+    it("is single-flight: concurrent toolbar clicks share one OS prompt", async () => {
+        await seedRecordWithSystemVerify();
+        systemVerify.checkSystemVerifyAvailability.mockResolvedValue("available");
+        let resolveVerify!: (result: import("@/ui/systemVerify").SystemVerifyResult) => void;
+        systemVerify.verifyWithSystem.mockImplementationOnce(
+            () => new Promise((resolve) => { resolveVerify = resolve; })
+        );
+
+        const first = requestUnlockFromToolbar();
+        const second = requestUnlockFromToolbar();
+        expect(second).toBe(first);
+        await waitFor(() => expect(systemVerify.verifyWithSystem).toHaveBeenCalledTimes(1));
+        resolveVerify({ status: "ok" });
+        await expect(first).resolves.toBe(true);
+        expect(systemVerify.verifyWithSystem).toHaveBeenCalledTimes(1);
+        expect(get(privacySession).unlocked).toBe(true);
     });
 });
