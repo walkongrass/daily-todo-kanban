@@ -7,7 +7,8 @@
  * exports / reminders are redacted. See §9 of the spec for the boundaries.
  *
  * All state here is in memory, except `privacy.json` which stores the PBKDF2 hash
- * (and optional WebAuthn credential) through the plugin's petal storage.
+ * (and an optional local "system verification enabled" binding marker, spec 1.7.0 §23.4.1)
+ * through the plugin's petal storage.
  */
 import { get, writable } from "svelte/store";
 import { batchSetBlockAttrs } from "@/api";
@@ -35,18 +36,26 @@ export const PRIVACY_MASK_CHAR = "＊";
 
 // ---- Credential record ----
 
-/** WebAuthn platform-authenticator credential (Windows Hello / Touch ID, spec §3.1). */
-export interface PrivacyWebAuthnCredential {
-    /** base64url credential id. */
-    credentialId: string;
-    /** base64url COSE public key. */
-    publicKey: string;
-    rpId: string;
-    /** ISO timestamp. */
-    createdAt: string;
+/**
+ * Plaintext constant sealed with `safeStorage` (DPAPI / Keychain) into `privacy.json`
+ * `systemVerify.encrypted` (spec 1.7.0 §23.4.1). Decrypting to anything else — or failing to
+ * decrypt at all (another device / user, a restored backup, safeStorage unavailable) — means
+ * the binding is stale.
+ */
+export const PRIVACY_SYSTEM_VERIFY_MARKER = "daily-todo-kanban:system-verify:v1";
+
+/**
+ * Local "system verification enabled" binding marker (spec 1.7.0 §23.4.1). Only an encrypted
+ * constant — never a biometric template or public key, and never synced / exported.
+ */
+export interface PrivacySystemVerifyBinding {
+    /** base64 of `safeStorage.encryptString(PRIVACY_SYSTEM_VERIFY_MARKER)`. */
+    encrypted: string;
+    /** ISO timestamp of when the marker was written. */
+    updatedAt: string;
 }
 
-/** Shape of `privacy.json` (spec §3.1). */
+/** Shape of `privacy.json` (spec 1.6.0 §3.1 + 1.7.0 §23.4.1). */
 export interface PrivacyCredentialRecord {
     v: 1;
     algo: "PBKDF2-SHA256";
@@ -55,10 +64,18 @@ export interface PrivacyCredentialRecord {
     salt: string;
     /** base64 of the derived hash bytes. */
     hash: string;
-    webauthn?: PrivacyWebAuthnCredential;
+    systemVerify?: PrivacySystemVerifyBinding;
     /** ISO timestamp of the last write. */
     updatedAt: string;
 }
+
+/**
+ * Binding state derived from a record (spec 1.7.0 §23.4.1 / §23.4.3):
+ * - `none`: no `systemVerify` marker;
+ * - `active`: the marker decrypts with this user's safeStorage to the constant;
+ * - `stale`: a marker exists but cannot be decrypted here or decrypts to something else.
+ */
+export type SystemVerifyBindingState = "none" | "active" | "stale";
 
 export interface PrivacyPluginLike extends PluginLike {
     removeData?(name: string): Promise<any>;
@@ -108,29 +125,24 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
     return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function normalizeWebAuthnCredential(raw: unknown): PrivacyWebAuthnCredential | null {
+function normalizeSystemVerifyBinding(raw: unknown): PrivacySystemVerifyBinding | null {
     if (!isPlainObject(raw)) {
         return null;
     }
-    const { credentialId, publicKey, rpId, createdAt } = raw;
-    if (
-        typeof credentialId !== "string" ||
-        credentialId === "" ||
-        typeof publicKey !== "string" ||
-        publicKey === "" ||
-        typeof rpId !== "string" ||
-        rpId === "" ||
-        typeof createdAt !== "string"
-    ) {
+    if (typeof raw.encrypted !== "string" || raw.encrypted === "") {
         return null;
     }
-    return { credentialId, publicKey, rpId, createdAt };
+    return {
+        encrypted: raw.encrypted,
+        updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : ""
+    };
 }
 
 /**
  * Validates parsed `privacy.json` data. Returns null for anything that is not a complete
- * v1 PBKDF2-SHA256 record with a 16-byte salt and a 32-byte hash; invalid optional
- * `webauthn` data is dropped (password unlock still works).
+ * v1 PBKDF2-SHA256 record with a 16-byte salt and a 32-byte hash. A malformed optional
+ * `systemVerify` marker is dropped (password unlock still works). The legacy 1.6.0 `webauthn`
+ * field is accepted on read and ignored — it is never kept and never written back.
  */
 export function normalizePrivacyRecord(raw: unknown): PrivacyCredentialRecord | null {
     if (!isPlainObject(raw)) {
@@ -162,9 +174,9 @@ export function normalizePrivacyRecord(raw: unknown): PrivacyCredentialRecord | 
         hash: raw.hash,
         updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : ""
     };
-    const webauthn = normalizeWebAuthnCredential(raw.webauthn);
-    if (webauthn !== null) {
-        record.webauthn = webauthn;
+    const systemVerify = normalizeSystemVerifyBinding(raw.systemVerify);
+    if (systemVerify !== null) {
+        record.systemVerify = systemVerify;
     }
     return record;
 }
@@ -283,7 +295,7 @@ export async function writePrivacyRecord(record: PrivacyCredentialRecord): Promi
     await requireStore().saveData(PRIVACY_FILE, record);
 }
 
-/** Deletes `privacy.json` (password and WebAuthn credential). */
+/** Deletes `privacy.json` (password and system-verification binding marker). */
 export async function removePrivacyRecord(): Promise<void> {
     const store = requireStore();
     if (typeof store.removeData === "function") {
@@ -314,8 +326,8 @@ export async function verifyPrivacyPassword(password: string): Promise<boolean> 
 
 /**
  * Changes the password after verifying `current`: false when the current password is wrong
- * (record untouched); otherwise writes a new salt / hash and keeps any WebAuthn credential
- * and the unlock session state.
+ * (record untouched); otherwise writes a new salt / hash and keeps any system-verification
+ * binding marker and the unlock session state.
  */
 export async function changePrivacyPassword(
     current: string,
@@ -327,43 +339,144 @@ export async function changePrivacyPassword(
         return false;
     }
     const updated = await createPrivacyRecord(next, options);
-    if (record.webauthn !== undefined) {
-        updated.webauthn = record.webauthn;
+    if (record.systemVerify !== undefined) {
+        updated.systemVerify = record.systemVerify;
     }
     await writePrivacyRecord(updated);
     return true;
 }
 
-/** True when the stored record exists and carries a WebAuthn credential. */
-export async function hasPrivacyWebAuthn(): Promise<boolean> {
-    const record = await readPrivacyRecord();
-    return record?.webauthn !== undefined;
+// ---- Local system-verification binding (spec 1.7.0 §23.4.1) ----
+
+interface SafeStorageLike {
+    isEncryptionAvailable?(): boolean;
+    encryptString?(plainText: string): unknown;
+    decryptString?(encrypted: unknown): string;
 }
 
-/** Stores the WebAuthn credential on the existing record; false when no password record exists. */
-export async function savePrivacyWebAuthn(
-    credential: PrivacyWebAuthnCredential
-): Promise<boolean> {
+/** Electron `safeStorage` through `@electron/remote`; null outside the desktop renderer. */
+function safeStorageApi(): SafeStorageLike | null {
+    try {
+        if (typeof window === "undefined") {
+            return null;
+        }
+        const req = (window as unknown as { require?: unknown }).require;
+        if (typeof req !== "function") {
+            return null;
+        }
+        const remote = (req as (name: string) => any)("@electron/remote");
+        const storage = remote?.safeStorage;
+        return storage !== null && typeof storage === "object" ? (storage as SafeStorageLike) : null;
+    } catch {
+        return null;
+    }
+}
+
+function encryptionAvailable(storage: SafeStorageLike): boolean {
+    if (typeof storage.isEncryptionAvailable !== "function") {
+        return true;
+    }
+    try {
+        return storage.isEncryptionAvailable() === true;
+    } catch {
+        return false;
+    }
+}
+
+/** `safeStorage.encryptString(marker)` → base64; null when unavailable or it throws. */
+function encodeSystemVerifyMarker(storage: SafeStorageLike): string | null {
+    try {
+        if (typeof storage.encryptString !== "function" || !encryptionAvailable(storage)) {
+            return null;
+        }
+        const encrypted = storage.encryptString(PRIVACY_SYSTEM_VERIFY_MARKER);
+        if (encrypted === null || encrypted === undefined) {
+            return null;
+        }
+        const bytes =
+            encrypted instanceof Uint8Array
+                ? encrypted
+                : new Uint8Array(encrypted as ArrayBufferLike);
+        if (bytes.length === 0) {
+            return null;
+        }
+        return bytesToBase64(bytes);
+    } catch {
+        return null;
+    }
+}
+
+/** True only when the stored ciphertext decrypts here to the constant (DPAPI / Keychain bound). */
+function decodeSystemVerifyMarker(storage: SafeStorageLike, encrypted: string): boolean {
+    try {
+        if (typeof storage.decryptString !== "function" || !encryptionAvailable(storage)) {
+            return false;
+        }
+        const bytes = base64ToBytes(encrypted);
+        if (bytes === null || bytes.length === 0) {
+            return false;
+        }
+        const payload = typeof Buffer !== "undefined" ? Buffer.from(bytes) : bytes;
+        return storage.decryptString(payload) === PRIVACY_SYSTEM_VERIFY_MARKER;
+    } catch {
+        return false;
+    }
+}
+
+/** Pure binding-state check for a (possibly null) record. */
+export function systemVerifyBindingStateOf(
+    record: PrivacyCredentialRecord | null
+): SystemVerifyBindingState {
+    if (record === null || record.systemVerify === undefined) {
+        return "none";
+    }
+    const storage = safeStorageApi();
+    if (storage === null) {
+        return "stale";
+    }
+    return decodeSystemVerifyMarker(storage, record.systemVerify.encrypted) ? "active" : "stale";
+}
+
+/** Reads `privacy.json` and classifies the local system-verification binding. */
+export async function readSystemVerifyBindingState(): Promise<SystemVerifyBindingState> {
+    return systemVerifyBindingStateOf(await readPrivacyRecord());
+}
+
+/**
+ * Seals `PRIVACY_SYSTEM_VERIFY_MARKER` with `safeStorage` and stores it on the existing record
+ * (overwriting a stale marker). Returns false — leaving the record untouched — when there is no
+ * password record or safeStorage is unavailable / fails. The caller runs the OS verification
+ * first and only calls this after it succeeded (spec §23.7.4).
+ */
+export async function savePrivacySystemVerify(): Promise<boolean> {
     const record = await readPrivacyRecord();
     if (record === null) {
         return false;
     }
-    const next: PrivacyCredentialRecord = {
+    const storage = safeStorageApi();
+    if (storage === null) {
+        return false;
+    }
+    const encrypted = encodeSystemVerifyMarker(storage);
+    if (encrypted === null) {
+        return false;
+    }
+    const now = new Date().toISOString();
+    await writePrivacyRecord({
         ...record,
-        webauthn: credential,
-        updatedAt: new Date().toISOString()
-    };
-    await writePrivacyRecord(next);
+        systemVerify: { encrypted, updatedAt: now },
+        updatedAt: now
+    });
     return true;
 }
 
-/** Removes the WebAuthn credential from the record (the password is kept). */
-export async function removePrivacyWebAuthn(): Promise<boolean> {
+/** Removes the binding marker (the password is kept). False when there was nothing to remove. */
+export async function removePrivacySystemVerify(): Promise<boolean> {
     const record = await readPrivacyRecord();
-    if (record === null || record.webauthn === undefined) {
+    if (record === null || record.systemVerify === undefined) {
         return false;
     }
-    const { webauthn: _dropped, ...rest } = record;
+    const { systemVerify: _dropped, ...rest } = record;
     await writePrivacyRecord({ ...rest, updatedAt: new Date().toISOString() });
     return true;
 }

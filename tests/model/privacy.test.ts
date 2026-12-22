@@ -9,11 +9,11 @@ import {
     PRIVACY_PBKDF2_ITERATIONS,
     PRIVACY_SALT_BYTES,
     PRIVACY_HASH_BYTES,
+    PRIVACY_SYSTEM_VERIFY_MARKER,
     changePrivacyPassword,
     configurePrivacyStore,
     constantTimeEqual,
     createPrivacyRecord,
-    hasPrivacyWebAuthn,
     isTaskLocked,
     lockPrivacySession,
     locked,
@@ -25,12 +25,14 @@ import {
     privacyCooldownRemaining,
     privacySession,
     readPrivacyRecord,
+    readSystemVerifyBindingState,
     removePrivacyRecord,
-    removePrivacyWebAuthn,
+    removePrivacySystemVerify,
     resetPrivacy,
     resetPrivacySession,
-    savePrivacyWebAuthn,
+    savePrivacySystemVerify,
     setPrivacyPassword,
+    systemVerifyBindingStateOf,
     unlockPrivacySession,
     validatePrivacyPassword,
     verifyPrivacyPassword,
@@ -87,6 +89,39 @@ class FakePrivacyPlugin implements PrivacyPluginLike {
     }
 }
 
+interface FakeSafeStorage {
+    available: boolean;
+    failEncrypt: boolean;
+    failDecrypt: boolean;
+}
+
+/** Installs a fake `@electron/remote` safeStorage on window.require (reversible `enc:` prefix). */
+function installFakeSafeStorage(overrides: Partial<FakeSafeStorage> = {}): FakeSafeStorage {
+    const state: FakeSafeStorage = { available: true, failEncrypt: false, failDecrypt: false, ...overrides };
+    const safeStorage = {
+        isEncryptionAvailable: () => state.available,
+        encryptString: (plain: string) => {
+            if (state.failEncrypt) {
+                throw new Error("safeStorage encrypt failed");
+            }
+            return Buffer.from(`enc:${plain}`, "utf8");
+        },
+        decryptString: (payload: Uint8Array) => {
+            if (state.failDecrypt) {
+                throw new Error("safeStorage decrypt failed");
+            }
+            const text = Buffer.from(payload).toString("utf8");
+            if (!text.startsWith("enc:")) {
+                throw new Error("unexpected ciphertext");
+            }
+            return text.slice(4);
+        }
+    };
+    (window as any).require = (moduleName: string) =>
+        moduleName === "@electron/remote" ? { safeStorage } : undefined;
+    return state;
+}
+
 let plugin: FakePrivacyPlugin;
 
 beforeEach(() => {
@@ -100,6 +135,7 @@ afterEach(() => {
     configurePrivacyStore(null);
     resetPrivacySession();
     settingsStore.set({ ...DEFAULT_SETTINGS });
+    delete (window as any).require;
 });
 
 describe("maskTitle (spec §6.1, AC-34)", () => {
@@ -182,7 +218,7 @@ describe("password records and PBKDF2 (spec §3.1 / §4.6)", () => {
         expect(atob(record.salt)).toHaveLength(16);
         expect(atob(record.hash)).toHaveLength(32);
         expect(typeof record.updatedAt).toBe("string");
-        expect(record.webauthn).toBeUndefined();
+        expect(record.systemVerify).toBeUndefined();
         // Two records for the same password use different salts → different hashes.
         const other = await createPrivacyRecord("secret1", { iterations: FAST_ITERATIONS });
         expect(other.salt).not.toBe(record.salt);
@@ -215,22 +251,43 @@ describe("normalizePrivacyRecord", () => {
         return createPrivacyRecord("secret1", { iterations: FAST_ITERATIONS });
     }
 
-    it("accepts a complete v1 record and drops invalid optional webauthn data", async () => {
+    it("accepts a complete v1 record", async () => {
         const record = await validRecord();
         expect(normalizePrivacyRecord(record)).toEqual(record);
-        expect(normalizePrivacyRecord({ ...record, webauthn: { credentialId: 1 } })).toEqual(record);
-        expect(normalizePrivacyRecord({ ...record, webauthn: "junk" })).toEqual(record);
     });
 
-    it("keeps a valid webauthn credential", async () => {
+    it("ignores the legacy webauthn field from 1.6.0 records (compat read, not kept)", async () => {
         const record = await validRecord();
-        const webauthn = {
+        const legacy = {
             credentialId: "cred-1",
             publicKey: "cose-key",
             rpId: "127.0.0.1",
             createdAt: "2026-12-21T10:00:00.000Z"
         };
-        expect(normalizePrivacyRecord({ ...record, webauthn })).toEqual({ ...record, webauthn });
+        const normalized = normalizePrivacyRecord({ ...record, webauthn: legacy });
+        expect(normalized).toEqual(record);
+        expect(Object.prototype.hasOwnProperty.call(normalized, "webauthn")).toBe(false);
+        expect(normalizePrivacyRecord({ ...record, webauthn: { credentialId: 1 } })).toEqual(record);
+        expect(normalizePrivacyRecord({ ...record, webauthn: "junk" })).toEqual(record);
+    });
+
+    it("keeps a valid systemVerify binding and drops malformed ones", async () => {
+        const record = await validRecord();
+        const systemVerify = { encrypted: "ciphertext==", updatedAt: "2026-12-22T02:00:00.000Z" };
+        expect(normalizePrivacyRecord({ ...record, systemVerify })).toEqual({ ...record, systemVerify });
+        // Missing updatedAt is tolerated; the ciphertext is what matters.
+        expect(
+            normalizePrivacyRecord({ ...record, systemVerify: { encrypted: "ciphertext==" } })
+        ).toEqual({ ...record, systemVerify: { encrypted: "ciphertext==", updatedAt: "" } });
+        for (const bad of [
+            null,
+            "junk",
+            { encrypted: "" },
+            { encrypted: 1 },
+            { updatedAt: "2026-12-22T02:00:00.000Z" }
+        ]) {
+            expect(normalizePrivacyRecord({ ...record, systemVerify: bad })).toEqual(record);
+        }
     });
 
     it("rejects missing, malformed or truncated records", async () => {
@@ -259,7 +316,7 @@ describe("normalizePrivacyRecord", () => {
 describe("privacy.json persistence", () => {
     it("reads null when the file is missing (loadData returns an empty string)", async () => {
         await expect(readPrivacyRecord()).resolves.toBeNull();
-        await expect(hasPrivacyWebAuthn()).resolves.toBe(false);
+        await expect(readSystemVerifyBindingState()).resolves.toBe("none");
     });
 
     it("setPrivacyPassword writes privacy.json; verifyPrivacyPassword checks it", async () => {
@@ -286,44 +343,133 @@ describe("privacy.json persistence", () => {
         expect(plugin.files.get("privacy.json")).toEqual(before);
     });
 
-    it("changePrivacyPassword rewrites salt/hash, keeps the webauthn credential and clears the old password", async () => {
+    it("changePrivacyPassword rewrites salt/hash, keeps the systemVerify binding and clears the old password", async () => {
         await setPrivacyPassword("secret1", { iterations: FAST_ITERATIONS });
-        await savePrivacyWebAuthn({
-            credentialId: "cred-1",
-            publicKey: "cose",
-            rpId: "127.0.0.1",
-            createdAt: "2026-12-21T10:00:00.000Z"
-        });
+        installFakeSafeStorage();
+        await expect(savePrivacySystemVerify()).resolves.toBe(true);
         const before = plugin.files.get("privacy.json");
+        expect(before.systemVerify).toBeDefined();
         await expect(
             changePrivacyPassword("secret1", "secret2", { iterations: FAST_ITERATIONS })
         ).resolves.toBe(true);
         const after = plugin.files.get("privacy.json");
         expect(after.hash).not.toBe(before.hash);
         expect(after.salt).not.toBe(before.salt);
-        expect(after.webauthn).toEqual(before.webauthn);
+        expect(after.systemVerify).toEqual(before.systemVerify);
         expect(await verifyPrivacyPassword("secret1")).toBe(false);
         expect(await verifyPrivacyPassword("secret2")).toBe(true);
     });
 
-    it("stores, reads and removes the webauthn credential while keeping the password", async () => {
+    it("savePrivacySystemVerify encrypts the marker with safeStorage and does not keep legacy webauthn", async () => {
         await setPrivacyPassword("secret1", { iterations: FAST_ITERATIONS });
-        const credential = {
-            credentialId: "cred-1",
-            publicKey: "cose",
-            rpId: "127.0.0.1",
-            createdAt: "2026-12-21T10:00:00.000Z"
-        };
-        await expect(savePrivacyWebAuthn(credential)).resolves.toBe(true);
-        await expect(hasPrivacyWebAuthn()).resolves.toBe(true);
-        await expect(removePrivacyWebAuthn()).resolves.toBe(true);
-        await expect(hasPrivacyWebAuthn()).resolves.toBe(false);
+        // A 1.6.0 record carrying a webauthn credential is rewritten without it.
+        plugin.files.set("privacy.json", {
+            ...plugin.files.get("privacy.json"),
+            webauthn: { credentialId: "cred-1", publicKey: "cose", rpId: "127.0.0.1", createdAt: "x" }
+        });
+        expect(PRIVACY_SYSTEM_VERIFY_MARKER).toBe("daily-todo-kanban:system-verify:v1");
+        installFakeSafeStorage();
+
+        await expect(savePrivacySystemVerify()).resolves.toBe(true);
+        const stored = plugin.files.get("privacy.json");
+        expect(stored.webauthn).toBeUndefined();
+        expect(typeof stored.systemVerify.encrypted).toBe("string");
+        expect(typeof stored.systemVerify.updatedAt).toBe("string");
+        // The stored ciphertext is the base64 of the safeStorage output (not the plaintext marker).
+        expect(stored.systemVerify.encrypted).not.toContain(PRIVACY_SYSTEM_VERIFY_MARKER);
+        expect(Buffer.from(stored.systemVerify.encrypted, "base64").toString("utf8")).toBe(
+            `enc:${PRIVACY_SYSTEM_VERIFY_MARKER}`
+        );
+        await expect(readSystemVerifyBindingState()).resolves.toBe("active");
+        expect(systemVerifyBindingStateOf(await readPrivacyRecord())).toBe("active");
+        // The password still works alongside the binding.
         expect(await verifyPrivacyPassword("secret1")).toBe(true);
-        // Removing again reports nothing to remove.
-        await expect(removePrivacyWebAuthn()).resolves.toBe(false);
-        // Without a password record there is nothing to attach a credential to.
+    });
+
+    it("reports stale when the binding cannot be decrypted or the plaintext does not match", async () => {
+        await setPrivacyPassword("secret1", { iterations: FAST_ITERATIONS });
+        installFakeSafeStorage();
+
+        // Tampered / foreign ciphertext (another device, another user, a restored backup).
+        plugin.files.set("privacy.json", {
+            ...plugin.files.get("privacy.json"),
+            systemVerify: { encrypted: Buffer.from("garbage").toString("base64"), updatedAt: "x" }
+        });
+        await expect(readSystemVerifyBindingState()).resolves.toBe("stale");
+
+        // Decrypts, but to a different constant.
+        plugin.files.set("privacy.json", {
+            ...plugin.files.get("privacy.json"),
+            systemVerify: {
+                encrypted: Buffer.from(`enc:${PRIVACY_SYSTEM_VERIFY_MARKER}-other`, "utf8").toString("base64"),
+                updatedAt: "x"
+            }
+        });
+        await expect(readSystemVerifyBindingState()).resolves.toBe("stale");
+
+        // A valid binding reads as active, then turns stale when safeStorage is unavailable or absent.
+        plugin.files.set("privacy.json", {
+            ...plugin.files.get("privacy.json"),
+            systemVerify: {
+                encrypted: Buffer.from(`enc:${PRIVACY_SYSTEM_VERIFY_MARKER}`, "utf8").toString("base64"),
+                updatedAt: "x"
+            }
+        });
+        await expect(readSystemVerifyBindingState()).resolves.toBe("active");
+        installFakeSafeStorage({ available: false });
+        await expect(readSystemVerifyBindingState()).resolves.toBe("stale");
+        delete (window as any).require;
+        await expect(readSystemVerifyBindingState()).resolves.toBe("stale");
+    });
+
+    it("savePrivacySystemVerify fails without touching the record when safeStorage is unavailable", async () => {
+        await setPrivacyPassword("secret1", { iterations: FAST_ITERATIONS });
+        const before = plugin.files.get("privacy.json");
+
+        delete (window as any).require;
+        await expect(savePrivacySystemVerify()).resolves.toBe(false);
+        expect(plugin.files.get("privacy.json")).toEqual(before);
+
+        installFakeSafeStorage({ available: false });
+        await expect(savePrivacySystemVerify()).resolves.toBe(false);
+        expect(plugin.files.get("privacy.json")).toEqual(before);
+
+        installFakeSafeStorage({ failEncrypt: true });
+        await expect(savePrivacySystemVerify()).resolves.toBe(false);
+        expect(plugin.files.get("privacy.json")).toEqual(before);
+
+        // Without a password record there is nothing to attach the binding to.
         plugin.files.clear();
-        await expect(savePrivacyWebAuthn(credential)).resolves.toBe(false);
+        installFakeSafeStorage();
+        await expect(savePrivacySystemVerify()).resolves.toBe(false);
+    });
+
+    it("savePrivacySystemVerify overwrites a stale binding with a fresh encrypted marker", async () => {
+        await setPrivacyPassword("secret1", { iterations: FAST_ITERATIONS });
+        plugin.files.set("privacy.json", {
+            ...plugin.files.get("privacy.json"),
+            systemVerify: { encrypted: Buffer.from("garbage").toString("base64"), updatedAt: "old" }
+        });
+        installFakeSafeStorage();
+        await expect(readSystemVerifyBindingState()).resolves.toBe("stale");
+
+        await expect(savePrivacySystemVerify()).resolves.toBe(true);
+        await expect(readSystemVerifyBindingState()).resolves.toBe("active");
+        expect(plugin.files.get("privacy.json").systemVerify.updatedAt).not.toBe("old");
+    });
+
+    it("removePrivacySystemVerify removes the binding while keeping the password", async () => {
+        await setPrivacyPassword("secret1", { iterations: FAST_ITERATIONS });
+        installFakeSafeStorage();
+        await expect(removePrivacySystemVerify()).resolves.toBe(false);
+        await expect(savePrivacySystemVerify()).resolves.toBe(true);
+        await expect(readSystemVerifyBindingState()).resolves.toBe("active");
+
+        await expect(removePrivacySystemVerify()).resolves.toBe(true);
+        expect(plugin.files.get("privacy.json").systemVerify).toBeUndefined();
+        await expect(readSystemVerifyBindingState()).resolves.toBe("none");
+        expect(await verifyPrivacyPassword("secret1")).toBe(true);
+        await expect(removePrivacySystemVerify()).resolves.toBe(false);
     });
 
     it("removePrivacyRecord deletes privacy.json through removeData", async () => {

@@ -12,6 +12,7 @@ import {
     privacyCooldownRemaining,
     privacySession,
     resetPrivacySession,
+    savePrivacySystemVerify,
     type PrivacyPluginLike
 } from "@/model/privacy";
 import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
@@ -36,15 +37,22 @@ vi.mock("siyuan", () => ({
     getFrontend: () => "desktop"
 }));
 
-const webauthn = vi.hoisted(() => ({
-    platformAuthenticatorAvailable: vi.fn(async () => false),
-    biometricLabelKey: vi.fn(() => "privacyUseHello" as const),
-    createPlatformCredential: vi.fn(async () => null as any),
-    verifyWithPlatformCredential: vi.fn(
-        async (): Promise<{ status: "ok" | "cancelled" | "stale" }> => ({ status: "ok" })
-    )
+const systemVerify = vi.hoisted(() => ({
+    checkSystemVerifyAvailability: vi.fn(async (): Promise<import("@/ui/systemVerify").SystemVerifyAvailability> => "unsupported"),
+    verifyWithSystem: vi.fn(
+        async (_reason: string): Promise<import("@/ui/systemVerify").SystemVerifyResult> => ({ status: "ok" })
+    ),
+    systemVerifyLabelKey: vi.fn((): "privacyUseHello" | "privacyUseTouchId" => "privacyUseHello")
 }));
-vi.mock("@/ui/webauthn", () => webauthn);
+vi.mock("@/ui/systemVerify", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@/ui/systemVerify")>();
+    return {
+        ...actual,
+        checkSystemVerifyAvailability: systemVerify.checkSystemVerifyAvailability,
+        verifyWithSystem: systemVerify.verifyWithSystem,
+        systemVerifyLabelKey: systemVerify.systemVerifyLabelKey
+    };
+});
 
 setMessages(JSON.parse(readFileSync("i18n/zh_CN.json", "utf8")), "zh-CN");
 
@@ -68,6 +76,42 @@ let apiCalls: { url: string; body: any }[] = [];
 
 async function seedRecord(password = "secret1"): Promise<void> {
     plugin.files.set("privacy.json", await createPrivacyRecord(password, { iterations: 1000 }));
+}
+
+/** Installs a fake @electron/remote safeStorage on window.require (reversible `enc:` prefix). */
+function installFakeSafeStorage(available = true): void {
+    (window as any).require = (moduleName: string) =>
+        moduleName === "@electron/remote"
+            ? {
+                  safeStorage: {
+                      isEncryptionAvailable: () => available,
+                      encryptString: (plain: string) => Buffer.from(`enc:${plain}`, "utf8"),
+                      decryptString: (payload: Uint8Array) => {
+                          const text = Buffer.from(payload).toString("utf8");
+                          if (!text.startsWith("enc:")) {
+                              throw new Error("unexpected ciphertext");
+                          }
+                          return text.slice(4);
+                      }
+                  }
+              }
+            : undefined;
+}
+
+/** Seeds a password record plus an active local system-verification binding. */
+async function seedRecordWithSystemVerify(password = "secret1"): Promise<void> {
+    installFakeSafeStorage();
+    await seedRecord(password);
+    await expect(savePrivacySystemVerify()).resolves.toBe(true);
+}
+
+/** Seeds a password record whose systemVerify marker cannot be decrypted on this device. */
+async function seedRecordWithStaleSystemVerify(password = "secret1"): Promise<void> {
+    installFakeSafeStorage();
+    await seedRecord(password);
+    const record = plugin.files.get("privacy.json");
+    record.systemVerify = { encrypted: Buffer.from("garbage").toString("base64"), updatedAt: "x" };
+    plugin.files.set("privacy.json", record);
 }
 
 function task(overrides: Partial<Task> = {}): Task {
@@ -95,9 +139,13 @@ beforeEach(() => {
     resetPrivacySession();
     settingsStore.set({ ...DEFAULT_SETTINGS });
     taskState.set({ tasks: [], loading: false, error: "" });
-    webauthn.platformAuthenticatorAvailable.mockResolvedValue(false);
-    webauthn.biometricLabelKey.mockReturnValue("privacyUseHello");
-    webauthn.verifyWithPlatformCredential.mockResolvedValue({ status: "ok" });
+    systemVerify.checkSystemVerifyAvailability.mockReset();
+    systemVerify.checkSystemVerifyAvailability.mockResolvedValue("unsupported");
+    systemVerify.systemVerifyLabelKey.mockReset();
+    systemVerify.systemVerifyLabelKey.mockReturnValue("privacyUseHello");
+    systemVerify.verifyWithSystem.mockReset();
+    systemVerify.verifyWithSystem.mockResolvedValue({ status: "ok" });
+    delete (window as any).require;
     apiCalls = [];
     configureApi(async (url, body) => {
         apiCalls.push({ url, body });
@@ -110,6 +158,7 @@ afterEach(() => {
     resetPrivacySession();
     settingsStore.set({ ...DEFAULT_SETTINGS });
     taskState.set({ tasks: [], loading: false, error: "" });
+    delete (window as any).require;
     document.body.querySelectorAll(".privacy-dialog-host").forEach((el) => el.remove());
 });
 
@@ -222,7 +271,7 @@ describe("PrivacyUnlockDialog (spec §7.2)", () => {
         expect(onDone).not.toHaveBeenCalled();
     });
 
-    it("hides the system-verification button when no platform authenticator is available", async () => {
+    it("hides the system-verification button without an active binding (legacy webauthn is ignored)", async () => {
         await seedRecord();
         const record = plugin.files.get("privacy.json");
         record.webauthn = {
@@ -232,22 +281,17 @@ describe("PrivacyUnlockDialog (spec §7.2)", () => {
             createdAt: "2026-12-21T10:00:00.000Z"
         };
         plugin.files.set("privacy.json", record);
+        systemVerify.checkSystemVerifyAvailability.mockResolvedValue("available");
         const { queryByTestId } = render(PrivacyUnlockDialog, { props: { onDone: vi.fn() } });
+        await waitFor(() => expect(systemVerify.checkSystemVerifyAvailability).toHaveBeenCalled());
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(queryByTestId("privacy-unlock-biometric")).toBeNull();
+        expect(queryByTestId("privacy-unlock-stale")).toBeNull();
     });
 
-    it("offers system verification when available with a credential and unlocks on success", async () => {
-        await seedRecord();
-        const record = plugin.files.get("privacy.json");
-        record.webauthn = {
-            credentialId: "cred",
-            publicKey: "cose",
-            rpId: location.hostname,
-            createdAt: "2026-12-21T10:00:00.000Z"
-        };
-        plugin.files.set("privacy.json", record);
-        webauthn.platformAuthenticatorAvailable.mockResolvedValue(true);
+    it("offers system verification when the binding is active and available, and unlocks on success", async () => {
+        await seedRecordWithSystemVerify();
+        systemVerify.checkSystemVerifyAvailability.mockResolvedValue("available");
         const onDone = vi.fn();
         const { getByTestId } = render(PrivacyUnlockDialog, { props: { onDone } });
 
@@ -255,44 +299,131 @@ describe("PrivacyUnlockDialog (spec §7.2)", () => {
         expect(button.textContent).toContain("用 Windows Hello 验证");
         await fireEvent.click(button);
         await waitFor(() => expect(onDone).toHaveBeenCalledWith(true));
-        expect(webauthn.verifyWithPlatformCredential).toHaveBeenCalledWith(
-            expect.objectContaining({ credentialId: "cred" })
-        );
+        expect(systemVerify.verifyWithSystem).toHaveBeenCalledWith("解锁隐私任务");
         expect(get(privacySession).unlocked).toBe(true);
     });
 
-    it("falls back to the password with a message when system verification is cancelled or stale", async () => {
-        await seedRecord();
-        const record = plugin.files.get("privacy.json");
-        record.webauthn = {
-            credentialId: "cred",
-            publicKey: "cose",
-            rpId: location.hostname,
-            createdAt: "2026-12-21T10:00:00.000Z"
-        };
-        plugin.files.set("privacy.json", record);
-        webauthn.platformAuthenticatorAvailable.mockResolvedValue(true);
-        webauthn.verifyWithPlatformCredential.mockResolvedValueOnce({ status: "cancelled" });
+    it("uses the Touch ID label on macOS", async () => {
+        await seedRecordWithSystemVerify();
+        systemVerify.checkSystemVerifyAvailability.mockResolvedValue("available");
+        systemVerify.systemVerifyLabelKey.mockReturnValue("privacyUseTouchId");
+        const { getByTestId } = render(PrivacyUnlockDialog, { props: { onDone: vi.fn() } });
+
+        const button = await waitFor(() => getByTestId("privacy-unlock-biometric"));
+        expect(button.textContent).toContain("用 Touch ID 验证");
+    });
+
+    it("shows the stale hint and no button when the binding cannot be decrypted here", async () => {
+        await seedRecordWithStaleSystemVerify();
+        systemVerify.checkSystemVerifyAvailability.mockResolvedValue("available");
+        const { queryByTestId, getByTestId } = render(PrivacyUnlockDialog, { props: { onDone: vi.fn() } });
+
+        const hint = await waitFor(() => getByTestId("privacy-unlock-stale"));
+        expect(hint.textContent).toBe("系统验证不可用（可能本机已移除系统验证或换了设备），请用密码解锁");
+        expect(queryByTestId("privacy-unlock-biometric")).toBeNull();
+    });
+
+    it("shows the stale hint and no button when the binding is active but the verifier is unavailable", async () => {
+        await seedRecordWithSystemVerify();
+        systemVerify.checkSystemVerifyAvailability.mockResolvedValue("device-not-present");
+        const { queryByTestId, getByTestId } = render(PrivacyUnlockDialog, { props: { onDone: vi.fn() } });
+
+        await waitFor(() => expect(getByTestId("privacy-unlock-stale")).toBeTruthy());
+        expect(queryByTestId("privacy-unlock-biometric")).toBeNull();
+    });
+
+    it("cancelled keeps the button, shows the cancelled message and focuses the password without counting a failure", async () => {
+        await seedRecordWithSystemVerify();
+        systemVerify.checkSystemVerifyAvailability.mockResolvedValue("available");
+        systemVerify.verifyWithSystem.mockResolvedValueOnce({ status: "cancelled" });
         const onDone = vi.fn();
-        const { getByTestId, queryByTestId } = render(PrivacyUnlockDialog, { props: { onDone } });
+        const { getByTestId } = render(PrivacyUnlockDialog, { props: { onDone } });
 
         const button = await waitFor(() => getByTestId("privacy-unlock-biometric"));
         await fireEvent.click(button);
         await waitFor(() =>
             expect(getByTestId("privacy-unlock-error").textContent).toBe("系统验证未完成，请用密码解锁")
         );
-        expect(get(privacySession).unlocked).toBe(false);
+        expect(getByTestId("privacy-unlock-biometric")).toBeTruthy();
+        expect(get(privacySession)).toEqual({ unlocked: false, failures: 0, cooldownUntil: 0 });
         expect(onDone).not.toHaveBeenCalled();
-
-        webauthn.verifyWithPlatformCredential.mockResolvedValueOnce({ status: "stale" });
-        await fireEvent.click(getByTestId("privacy-unlock-biometric"));
         await waitFor(() =>
-            expect(getByTestId("privacy-unlock-error").textContent).toBe(
-                "系统验证凭据已失效（可能换了设备），请用密码解锁"
+            expect(document.activeElement).toBe(getByTestId("privacy-unlock-input"))
+        );
+    });
+
+    it("unavailable hides the button, shows the stale message and focuses the password", async () => {
+        await seedRecordWithSystemVerify();
+        systemVerify.checkSystemVerifyAvailability.mockResolvedValue("available");
+        systemVerify.verifyWithSystem.mockResolvedValueOnce({ status: "unavailable" });
+        const onDone = vi.fn();
+        const { getByTestId, queryByTestId } = render(PrivacyUnlockDialog, { props: { onDone } });
+
+        const button = await waitFor(() => getByTestId("privacy-unlock-biometric"));
+        await fireEvent.click(button);
+        await waitFor(() =>
+            expect(getByTestId("privacy-unlock-stale").textContent).toBe(
+                "系统验证不可用（可能本机已移除系统验证或换了设备），请用密码解锁"
             )
         );
-        // A stale credential removes the system-verification option (password only).
         expect(queryByTestId("privacy-unlock-biometric")).toBeNull();
+        expect(get(privacySession)).toEqual({ unlocked: false, failures: 0, cooldownUntil: 0 });
+        await waitFor(() =>
+            expect(document.activeElement).toBe(getByTestId("privacy-unlock-input"))
+        );
+    });
+
+    it("shows the error message and focuses the password when system verification fails unexpectedly", async () => {
+        await seedRecordWithSystemVerify();
+        systemVerify.checkSystemVerifyAvailability.mockResolvedValue("available");
+        systemVerify.verifyWithSystem.mockResolvedValueOnce({ status: "error", message: "系统验证出错" });
+        const { getByTestId } = render(PrivacyUnlockDialog, { props: { onDone: vi.fn() } });
+
+        const button = await waitFor(() => getByTestId("privacy-unlock-biometric"));
+        await fireEvent.click(button);
+        await waitFor(() => expect(getByTestId("privacy-unlock-error").textContent).toBe("系统验证出错"));
+        await waitFor(() =>
+            expect(document.activeElement).toBe(getByTestId("privacy-unlock-input"))
+        );
+    });
+
+    it("keeps system verification usable during the password cooldown and does not count its failures", async () => {
+        await seedRecordWithSystemVerify();
+        systemVerify.checkSystemVerifyAvailability.mockResolvedValue("available");
+        const onDone = vi.fn();
+        const { getByTestId } = render(PrivacyUnlockDialog, { props: { onDone } });
+
+        const button = await waitFor(() => getByTestId("privacy-unlock-biometric"));
+        // Trigger the 30s cooldown with a 5th wrong password.
+        for (let index = 0; index < 4; index += 1) {
+            notePrivacyFailure();
+        }
+        await fireEvent.input(getByTestId("privacy-unlock-input"), { target: { value: "wrong-pw" } });
+        await fireEvent.click(getByTestId("privacy-unlock-submit"));
+        await waitFor(() => expect(getByTestId("privacy-unlock-cooldown")).toBeTruthy());
+        expect((getByTestId("privacy-unlock-submit") as HTMLButtonElement).disabled).toBe(true);
+
+        // The system-verification button is not subject to the password cooldown.
+        const bio = getByTestId("privacy-unlock-biometric") as HTMLButtonElement;
+        expect(bio.disabled).toBe(false);
+        await fireEvent.click(bio);
+        await waitFor(() => expect(onDone).toHaveBeenCalledWith(true));
+        expect(get(privacySession).unlocked).toBe(true);
+        expect(systemVerify.verifyWithSystem).toHaveBeenCalledTimes(1);
+    });
+
+    it("a cancelled system verification does not increase the password failure streak", async () => {
+        await seedRecordWithSystemVerify();
+        systemVerify.checkSystemVerifyAvailability.mockResolvedValue("available");
+        systemVerify.verifyWithSystem.mockResolvedValueOnce({ status: "cancelled" });
+        const { getByTestId } = render(PrivacyUnlockDialog, { props: { onDone: vi.fn() } });
+
+        const button = await waitFor(() => getByTestId("privacy-unlock-biometric"));
+        notePrivacyFailure();
+        expect(get(privacySession).failures).toBe(1);
+        await fireEvent.click(button);
+        await waitFor(() => expect(getByTestId("privacy-unlock-error")).toBeTruthy());
+        expect(get(privacySession).failures).toBe(1);
     });
 });
 

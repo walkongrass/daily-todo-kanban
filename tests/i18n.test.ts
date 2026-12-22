@@ -263,6 +263,47 @@ describe("conclusion rich-text messages", () => {
     });
 });
 
+describe("privacy 1.7.0 messages (spec §23.8)", () => {
+    it("defines the system-verification notes in both locales", () => {
+        const zh = loadLocale("zh_CN.json");
+        const en = loadLocale("en_US.json");
+        expect(zh.privacySysVerifyUnavailable).toBe(
+            "当前设备不支持系统验证解锁（需系统已设置 Windows Hello / Touch ID）"
+        );
+        expect(en.privacySysVerifyUnavailable).toBe(
+            "System verification is not available on this device (set up Windows Hello or Touch ID in your system settings)"
+        );
+        expect(zh.privacySysVerifyStaleEnable).toBe(
+            "本机原有的系统验证绑定已失效（可能换了设备或系统账户），请重新启用"
+        );
+        expect(en.privacySysVerifyStaleEnable).toBe(
+            "The existing system-verification binding on this device is no longer valid (the device or system account may have changed) — enable it again"
+        );
+    });
+
+    it("rewords settingsPrivacyDesc with the security-boundary sentence", () => {
+        const zh = loadLocale("zh_CN.json");
+        const en = loadLocale("en_US.json");
+        expect(zh.settingsPrivacyDesc).toBe(
+            "开启后可在任务详情里把任务设为隐私任务：锁定态只显示锁、打码后的标题与日期，需密码（或系统验证）解锁才能查看内容。隐私任务只是界面层遮挡、不是加密：原文仍明文保存在日记里（打开日记正文 / 全局搜索等仍可见）。"
+        );
+        expect(en.settingsPrivacyDesc).toBe(
+            "When on, you can mark a task as private from its details: while locked only a lock, the masked title and date are shown, and the content needs the password (or system verification) to view. Private tasks are only an overlay in the plugin UI, not encryption — the original text stays in plain text in the diary (still visible in the diary document, global search, etc.)."
+        );
+    });
+
+    it("rewords privacyBiometricStale for the system-native channel", () => {
+        const zh = loadLocale("zh_CN.json");
+        const en = loadLocale("en_US.json");
+        expect(zh.privacyBiometricStale).toBe(
+            "系统验证不可用（可能本机已移除系统验证或换了设备），请用密码解锁"
+        );
+        expect(en.privacyBiometricStale).toBe(
+            "System verification is unavailable (Windows Hello / Touch ID may have been removed, or this is a different device) — use your password"
+        );
+    });
+});
+
 describe("task description and progress rich-text messages", () => {
     it("defines the shared save/leave messages in both locales", () => {
         const zh = loadLocale("zh_CN.json");

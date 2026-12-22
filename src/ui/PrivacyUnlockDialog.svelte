@@ -6,17 +6,18 @@
     import {
         notePrivacyFailure,
         privacyCooldownRemaining,
+        readSystemVerifyBindingState,
         resetPrivacyAndDisable,
         unlockPrivacySession,
-        verifyPrivacyPassword,
-        type PrivacyWebAuthnCredential
+        verifyPrivacyPassword
     } from "@/model/privacy";
     import { taskState } from "@/stores/taskStore";
     import {
-        biometricLabelKey,
-        platformAuthenticatorAvailable,
-        verifyWithPlatformCredential
-    } from "@/ui/webauthn";
+        checkSystemVerifyAvailability,
+        systemVerifyLabelKey,
+        systemVerifyUiState,
+        verifyWithSystem
+    } from "@/ui/systemVerify";
 
     let {
         onDone
@@ -30,7 +31,10 @@
     let busy = $state(false);
     let now = $state(Date.now());
     let view = $state<"unlock" | "reset">("unlock");
-    let biometric: PrivacyWebAuthnCredential | null = $state(null);
+    /** System verification: button visible (active binding + verifier available). */
+    let bioAvailable = $state(false);
+    /** System verification: show the stale hint (binding broken / verifier unavailable). */
+    let bioStale = $state(false);
     let biometricBusy = $state(false);
     let finished = false;
 
@@ -39,8 +43,10 @@
 
     const cooldownSeconds = $derived(Math.ceil(privacyCooldownRemaining(now) / 1000));
     const inCooldown = $derived(cooldownSeconds > 0);
+    // Password submit is blocked while cooling down; system verification is not (spec §23.7.5).
     const submitDisabled = $derived(busy || biometricBusy || inCooldown);
-    const biometricLabel = $derived(t(biometricLabelKey()));
+    const bioDisabled = $derived(busy || biometricBusy);
+    const biometricLabel = $derived(t(systemVerifyLabelKey()));
 
     function finish(ok: boolean): void {
         if (finished) {
@@ -67,15 +73,16 @@
         void tick().then(() => inputEl?.focus());
         void (async () => {
             try {
-                if (!(await platformAuthenticatorAvailable())) {
+                const availability = await checkSystemVerifyAvailability();
+                const binding = await readSystemVerifyBindingState();
+                if (finished) {
                     return;
                 }
-                const record = await readWebAuthnCredential();
-                if (record !== null && !finished) {
-                    biometric = record;
-                }
+                const ui = systemVerifyUiState(availability, binding);
+                bioAvailable = ui.unlockButton;
+                bioStale = ui.staleHint;
             } catch {
-                // No biometric option when the credential cannot be read.
+                // Any check failure leaves the password as the only way to unlock.
             }
         })();
     });
@@ -87,21 +94,6 @@
             ticker = null;
         }
     });
-
-    async function readWebAuthnCredential(): Promise<PrivacyWebAuthnCredential | null> {
-        // Read through the credential module lazily so tests can stub the store.
-        const { readPrivacyRecord } = await import("@/model/privacy");
-        const record = await readPrivacyRecord();
-        if (record === null || record.webauthn === undefined) {
-            return null;
-        }
-        const credential = record.webauthn;
-        if (credential.rpId !== location.hostname) {
-            // A credential registered for another origin / host cannot verify here.
-            return null;
-        }
-        return credential;
-    }
 
     async function submit(event: SubmitEvent): Promise<void> {
         event.preventDefault();
@@ -136,25 +128,27 @@
     }
 
     async function runBiometric(): Promise<void> {
-        const credential = biometric;
-        if (credential === null || busy || biometricBusy || inCooldown) {
+        if (!bioAvailable || busy || biometricBusy || finished) {
             return;
         }
         error = "";
         biometricBusy = true;
         try {
-            const result = await verifyWithPlatformCredential(credential);
+            // Cancelled / unavailable / error never count as a password failure (spec §23.7.5).
+            const result = await verifyWithSystem(t("privacyUnlockTitle"));
             if (result.status === "ok") {
                 unlockPrivacySession();
                 finished = true;
                 onDone(true);
                 return;
             }
-            if (result.status === "stale") {
-                biometric = null;
-                error = t("privacyBiometricStale");
-            } else {
+            if (result.status === "cancelled") {
                 error = t("privacyBiometricCancelled");
+            } else if (result.status === "unavailable") {
+                bioAvailable = false;
+                bioStale = true;
+            } else {
+                error = result.message !== "" ? result.message : t("privacyBiometricCancelled");
             }
             void tick().then(() => inputEl?.focus());
         } finally {
@@ -270,12 +264,12 @@
                     disabled={submitDisabled}>{t("privacyUnlock")}</button
                 >
             </div>
-            {#if biometric !== null}
+            {#if bioAvailable}
                 <button
                     type="button"
                     class="privacy-btn privacy-biometric"
                     data-testid="privacy-unlock-biometric"
-                    disabled={submitDisabled}
+                    disabled={bioDisabled}
                     onclick={() => void runBiometric()}
                 >
                     <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
@@ -289,6 +283,9 @@
                     </svg>
                     {biometricLabel}
                 </button>
+            {/if}
+            {#if bioStale}
+                <p class="privacy-dialog-hint" data-testid="privacy-unlock-stale">{t("privacyBiometricStale")}</p>
             {/if}
             </form>
         </div>
@@ -404,6 +401,13 @@
         margin: 0;
         color: #c0392b;
         font-size: 12px;
+    }
+
+    .privacy-dialog-hint {
+        margin: 0;
+        color: var(--b3-theme-on-surface, #6b7280);
+        font-size: 12px;
+        line-height: 1.6;
     }
 
     .privacy-dialog-actions {

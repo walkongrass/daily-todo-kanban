@@ -46,9 +46,11 @@ import {
     lockPrivacySession,
     locked,
     readPrivacyRecord,
-    removePrivacyWebAuthn,
-    savePrivacyWebAuthn,
-    type PrivacyCredentialRecord
+    readSystemVerifyBindingState,
+    removePrivacySystemVerify,
+    savePrivacySystemVerify,
+    type PrivacyCredentialRecord,
+    type SystemVerifyBindingState
 } from "@/model/privacy";
 import { reminderMessage } from "@/model/reminderMessages";
 import { parseTaskTitle } from "@/model/tasks";
@@ -98,7 +100,12 @@ import {
     requestSetPrivacyPassword,
     requestUnlock
 } from "@/ui/privacyDialogs";
-import { createPlatformCredential, platformAuthenticatorAvailable } from "@/ui/webauthn";
+import {
+    checkSystemVerifyAvailability,
+    systemVerifyUiState,
+    verifyWithSystem,
+    type SystemVerifyAvailability
+} from "@/ui/systemVerify";
 import { mobileExportSetting, systemNotificationAvailable } from "@/ui/mobileSettings";
 import {
     buildCalendarAccountsPanel,
@@ -968,16 +975,17 @@ export default class DailyTodoPlugin extends Plugin {
         // password change and the system-verification buttons are custom action rows that persist
         // immediately (saveSettings + settingsStore.set + draft sync) — never through the draft's
         // whole-object write-back, which would otherwise revert the switch on 「确认」.
-        let privacyRecord: PrivacyCredentialRecord | null = null;
-        let biometricAvailable = false;
+        // 1.7.0 §23.7.3: the system-verification row is always shown while the switch is on.
+        let systemVerifyAvailability: SystemVerifyAvailability = "unsupported";
+        let systemVerifyBinding: SystemVerifyBindingState = "none";
         let renderPrivacyActions: (() => void) | null = null;
 
         const reloadPrivacyState = async (): Promise<void> => {
             try {
-                privacyRecord = await readPrivacyRecord();
+                systemVerifyBinding = await readSystemVerifyBindingState();
             } catch (error) {
-                console.error("[daily-todo] failed to read privacy credential", error);
-                privacyRecord = null;
+                console.error("[daily-todo] failed to read system verification binding", error);
+                systemVerifyBinding = "none";
             }
             renderPrivacyActions?.();
         };
@@ -987,6 +995,41 @@ export default class DailyTodoPlugin extends Plugin {
             await saveSettings(this, updated);
             settingsStore.set(updated);
             draft.privacyEnabled = next;
+        };
+
+        /**
+         * Spec §23.7.4: run the OS verification first and store the encrypted local binding marker
+         * only when it passed. Cancelled / unavailable / error → nothing is written and the
+         * password keeps working; a stale marker is overwritten on success.
+         */
+        const enableSystemVerify = async (): Promise<void> => {
+            let result;
+            try {
+                result = await verifyWithSystem(t("privacyEnableBiometric"));
+            } catch (error) {
+                showMessage(String(error), 5000, "error");
+                return;
+            }
+            if (result.status !== "ok") {
+                if (result.status === "unavailable") {
+                    // The verifier disappeared between the availability check and the prompt
+                    // (e.g. Windows Hello was removed): refresh the row so it shows 不可用.
+                    systemVerifyAvailability = await checkSystemVerifyAvailability();
+                    await reloadPrivacyState();
+                }
+                return;
+            }
+            try {
+                if (await savePrivacySystemVerify()) {
+                    showMessage(t("privacyBiometricEnabled"), 3000);
+                } else {
+                    // safeStorage unavailable / encryption failed: keep the password-only flow.
+                    showMessage(t("settingsSaveFailed"), 5000, "error");
+                }
+            } catch (error) {
+                showMessage(`${t("settingsSaveFailed")}: ${String(error)}`, 5000, "error");
+            }
+            await reloadPrivacyState();
         };
 
         const buildPrivacyActions = (): HTMLElement => {
@@ -1023,14 +1066,10 @@ export default class DailyTodoPlugin extends Plugin {
                     }
                     showMessage(t("privacyEnabledToast"), 3000);
                     await reloadPrivacyState();
-                    if (firstTime && biometricAvailable) {
+                    if (firstTime && systemVerifyAvailability === "available") {
                         const enable = await confirmBiometricPrompt();
                         if (enable) {
-                            const credential = await createPlatformCredential();
-                            if (credential !== null && (await savePrivacyWebAuthn(credential))) {
-                                showMessage(t("privacyBiometricEnabled"), 3000);
-                            }
-                            await reloadPrivacyState();
+                            await enableSystemVerify();
                         }
                     }
                     return;
@@ -1084,42 +1123,57 @@ export default class DailyTodoPlugin extends Plugin {
                     })();
                 });
                 container.appendChild(change);
-                if (biometricAvailable) {
-                    const hasCredential = privacyRecord?.webauthn !== undefined;
-                    const bio = document.createElement("button");
-                    bio.type = "button";
-                    bio.className = "b3-button b3-button--outline";
-                    bio.textContent = hasCredential
-                        ? t("privacyDisableBiometric")
-                        : t("privacyEnableBiometric");
-                    bio.addEventListener("click", () => {
-                        void (async () => {
-                            if (hasCredential) {
-                                try {
-                                    await removePrivacyWebAuthn();
-                                    showMessage(t("privacyBiometricOff"), 3000);
-                                } catch (error) {
-                                    showMessage(String(error), 5000, "error");
-                                }
-                                await reloadPrivacyState();
-                                return;
-                            }
-                            const credential = await createPlatformCredential();
-                            if (credential === null) {
-                                return;
-                            }
+                // System-verification row, always shown while the switch is on (spec §23.4.3 / §23.7.3).
+                const ui = systemVerifyUiState(systemVerifyAvailability, systemVerifyBinding);
+                const bio = document.createElement("button");
+                bio.type = "button";
+                bio.className = "b3-button b3-button--outline";
+                bio.dataset.testid = "privacy-sysverify-button";
+                bio.textContent =
+                    ui.settings === "enable" ||
+                    ui.settings === "enable-stale" ||
+                    systemVerifyBinding === "none"
+                        ? t("privacyEnableBiometric")
+                        : t("privacyDisableBiometric");
+                bio.disabled = ui.settings === "disabled";
+                bio.addEventListener("click", () => {
+                    void (async () => {
+                        if (ui.settings === "disable") {
                             try {
-                                if (await savePrivacyWebAuthn(credential)) {
-                                    showMessage(t("privacyBiometricEnabled"), 3000);
-                                }
+                                await removePrivacySystemVerify();
+                                showMessage(t("privacyBiometricOff"), 3000);
                             } catch (error) {
                                 showMessage(String(error), 5000, "error");
                             }
                             await reloadPrivacyState();
-                        })();
-                    });
+                            return;
+                        }
+                        if (ui.settings === "enable" || ui.settings === "enable-stale") {
+                            await enableSystemVerify();
+                        }
+                    })();
+                });
+                const hintText =
+                    ui.settings === "disabled"
+                        ? t("privacySysVerifyUnavailable")
+                        : ui.settings === "enable-stale"
+                          ? t("privacySysVerifyStaleEnable")
+                          : "";
+                if (hintText === "") {
                     container.appendChild(bio);
+                    return;
                 }
+                const row = document.createElement("span");
+                row.style.cssText = "display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;";
+                row.appendChild(bio);
+                const hint = document.createElement("span");
+                hint.className = "privacy-sysverify-hint";
+                hint.dataset.testid =
+                    ui.settings === "disabled" ? "privacy-sysverify-hint" : "privacy-sysverify-stale-hint";
+                hint.textContent = hintText;
+                hint.style.cssText = "font-size:12px;opacity:0.75;";
+                row.appendChild(hint);
+                container.appendChild(row);
             };
 
             renderPrivacyActions = render;
@@ -1127,10 +1181,15 @@ export default class DailyTodoPlugin extends Plugin {
             return container;
         };
 
-        void platformAuthenticatorAvailable().then((available) => {
-            biometricAvailable = available;
-            renderPrivacyActions?.();
-        });
+        void checkSystemVerifyAvailability()
+            .then((availability) => {
+                systemVerifyAvailability = availability;
+                renderPrivacyActions?.();
+            })
+            .catch(() => {
+                systemVerifyAvailability = "unsupported";
+                renderPrivacyActions?.();
+            });
         void reloadPrivacyState();
 
         const setting = new Setting({
