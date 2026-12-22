@@ -490,8 +490,6 @@
   "privacyWrongCurrent": "当前密码不对",
   "privacyPasswordChanged": "已修改隐私密码",
   "privacyMark": "设为隐私任务",
-  "privacyMarkTitle": "设为隐私任务",
-  "privacyMarkConfirm": "设为隐私任务后，标题会中间打码（前后保留部分内容），其余内容都会锁住，需解锁才能查看。",
   "privacyMarked": "已设为隐私任务",
   "privacyUnmark": "取消隐私任务",
   "privacyUnmarkTitle": "取消隐私任务",

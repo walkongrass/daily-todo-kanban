@@ -262,9 +262,6 @@ setMessages({
     privacyLockNow: "已解锁 · 上锁",
     privacyLockedToast: "已上锁",
     privacyMark: "设为隐私任务",
-    privacyMarkTitle: "设为隐私任务",
-    privacyMarkConfirm:
-        "设为隐私任务后，标题会中间打码（前后保留部分内容），其余内容都会锁住，需解锁才能查看。",
     privacyMarked: "已设为隐私任务",
     privacyUnmark: "取消隐私任务",
     privacyUnmarkTitle: "取消隐私任务",
@@ -2217,6 +2214,7 @@ describe("KanbanTab privacy tasks", () => {
         plugin = new FakePrivacyPlugin();
         configurePrivacyStore(plugin);
         resetPrivacySession();
+        vi.mocked(confirm).mockReset();
     });
 
     afterEach(() => {
@@ -2336,13 +2334,10 @@ describe("KanbanTab privacy tasks", () => {
         expect(queryByTestId("privacy-lock-now")).toBeNull();
     });
 
-    it("marks a task private from its detail and closes the drawer while the session is locked", async () => {
+    it("marks a task private from its detail without any confirm dialog and closes the drawer while the session is locked", async () => {
         enablePrivacy(true);
         const base = task({ title: "去医院复查报告", description: "秘密描述" });
         vi.mocked(loadTasks).mockResolvedValue([base]);
-        vi.mocked(confirm).mockImplementation((_title, _text, ok) => {
-            ok?.({} as never);
-        });
         vi.mocked(setTaskPrivate).mockImplementation(async (target, isPrivate) =>
             isPrivate ? { ...target, private: true } : (() => {
                 const { private: _dropped, ...rest } = target;
@@ -2361,13 +2356,15 @@ describe("KanbanTab privacy tasks", () => {
         await waitFor(() =>
             expect(setTaskPrivate).toHaveBeenCalledWith(expect.objectContaining({ id: "t1" }), true)
         );
+        // 1.7.0 §23.5.1 / AC-36: no confirmation dialog — the mark applies directly.
+        expect(confirm).not.toHaveBeenCalled();
         // Locked session: the mark takes effect at once — the drawer closes and the card locks.
         await waitFor(() => expect(queryByTestId("detail-title-input")).toBeNull());
         expect(showMessage).toHaveBeenCalledWith("已设为隐私任务", 3000);
         await waitFor(() => expect(getByTestId("card-lock-t1")).toBeTruthy());
     });
 
-    it("keeps the drawer open when marking a task private while unlocked, then allows unmarking", async () => {
+    it("keeps the drawer open when marking a task private while unlocked, then allows unmarking (confirm kept, AC-37)", async () => {
         enablePrivacy(true);
         unlockPrivacySession();
         const base = task({ title: "去医院复查报告", description: "秘密描述" });
@@ -2389,11 +2386,17 @@ describe("KanbanTab privacy tasks", () => {
 
         await fireEvent.click(getByTestId("privacy-mark"));
         await waitFor(() => expect(getByTestId("privacy-unmark")).toBeTruthy());
+        expect(confirm).not.toHaveBeenCalled();
         // Unlocked: the task stays open and shows the unlocked badge on the card.
         expect(getByTestId("detail-title-input")).toBeTruthy();
         await waitFor(() => expect(getByTestId("card-unlocked-t1")).toBeTruthy());
 
         await fireEvent.click(getByTestId("privacy-unmark"));
+        expect(confirm).toHaveBeenCalledWith(
+            "取消隐私任务",
+            "取消后该任务恢复正常显示，不再锁定。",
+            expect.any(Function)
+        );
         await waitFor(() =>
             expect(setTaskPrivate).toHaveBeenLastCalledWith(
                 expect.objectContaining({ id: "t1", private: true }),
@@ -2404,6 +2407,32 @@ describe("KanbanTab privacy tasks", () => {
         await waitFor(() => expect(queryByTestId("card-unlocked-t1")).toBeNull());
         expect(getByTestId("detail-title-input")).toBeTruthy();
         expect(getByTestId("privacy-mark")).toBeTruthy();
+    });
+
+    it("keeps the task private when the unmark confirmation is declined", async () => {
+        enablePrivacy(true);
+        unlockPrivacySession();
+        const base = task({ title: "去医院复查报告", private: true, description: "秘密描述" });
+        vi.mocked(loadTasks).mockResolvedValue([base]);
+        // The confirm mock declines by never invoking its callback.
+        vi.mocked(confirm).mockImplementation(() => undefined);
+
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
+        await fireEvent.click(getByTestId("task-t1"));
+        await waitFor(() => expect(getByTestId("detail-title-input")).toBeTruthy());
+
+        await fireEvent.click(getByTestId("privacy-unmark"));
+        expect(confirm).toHaveBeenCalledWith(
+            "取消隐私任务",
+            "取消后该任务恢复正常显示，不再锁定。",
+            expect.any(Function)
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(setTaskPrivate).not.toHaveBeenCalled();
+        expect(showMessage).not.toHaveBeenCalledWith("已取消隐私任务", 3000);
+        expect(getByTestId("privacy-unmark")).toBeTruthy();
+        expect(queryByTestId("privacy-mark")).toBeNull();
     });
 
     it("hides the privacy buttons while the master switch is off", async () => {

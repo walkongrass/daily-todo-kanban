@@ -876,30 +876,32 @@
         }
     }
 
-    /** 「🔒 设为隐私任务」 (spec §5): confirm → write custom-todo-private=1 → apply + toast. */
+    /**
+     * 「🔒 设为隐私任务」 (spec 1.7.0 §23.5.1 / AC-36): applies directly with no confirm dialog —
+     * write custom-todo-private=1 → apply + toast; the security-boundary note lives in the
+     * settings description / reset help / README instead of a per-action prompt.
+     */
     function handleSetPrivate(): void {
         const task = selectedTask;
         const notebook = settings.dailyNoteNotebook;
         if (!task || task.private === true || !notebook) {
             return;
         }
-        confirm(t("privacyMarkTitle"), t("privacyMarkConfirm"), () => {
-            void (async () => {
-                try {
-                    const updated = await setTaskPrivate(task, true);
-                    applyTask(updated, notebook);
-                    scheduleRefresh(notebook, 3500);
-                    showMessage(t("privacyMarked"), 3000);
-                    // Locked session: the mark takes effect immediately — close the drawer so
-                    // the card turns into its locked skeleton.
-                    if (!get(privacySession).unlocked) {
-                        closeDetail();
-                    }
-                } catch (err) {
-                    showMessage(String(err), 5000, "error");
+        void (async () => {
+            try {
+                const updated = await setTaskPrivate(task, true);
+                applyTask(updated, notebook);
+                scheduleRefresh(notebook, 3500);
+                showMessage(t("privacyMarked"), 3000);
+                // Locked session: the mark takes effect immediately — close the drawer so
+                // the card turns into its locked skeleton.
+                if (!get(privacySession).unlocked) {
+                    closeDetail();
                 }
-            })();
-        });
+            } catch (err) {
+                showMessage(String(err), 5000, "error");
+            }
+        })();
     }
 
     /** 「取消隐私任务」 (spec §5): only offered while the private task is open (unlocked). */

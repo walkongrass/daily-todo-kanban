@@ -302,6 +302,14 @@ describe("privacy 1.7.0 messages (spec §23.8)", () => {
             "System verification is unavailable (Windows Hello / Touch ID may have been removed, or this is a different device) — use your password"
         );
     });
+
+    it("removes the old privacy-mark confirmation keys (AC-39)", () => {
+        for (const name of ["zh_CN.json", "en_US.json"]) {
+            const locale = loadLocale(name);
+            expect(locale.privacyMarkTitle, `${name} privacyMarkTitle`).toBeUndefined();
+            expect(locale.privacyMarkConfirm, `${name} privacyMarkConfirm`).toBeUndefined();
+        }
+    });
 });
 
 describe("task description and progress rich-text messages", () => {

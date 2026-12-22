@@ -490,8 +490,6 @@
   "privacyWrongCurrent": "Current password is incorrect",
   "privacyPasswordChanged": "Privacy password changed",
   "privacyMark": "Make private",
-  "privacyMarkTitle": "Make task private",
-  "privacyMarkConfirm": "After making it private, the title is masked in the middle (the start and end stay visible); everything else stays locked until unlocked.",
   "privacyMarked": "Marked as private",
   "privacyUnmark": "Remove private mark",
   "privacyUnmarkTitle": "Remove private mark",
