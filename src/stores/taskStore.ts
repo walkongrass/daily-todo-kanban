@@ -63,7 +63,14 @@ export async function refreshTasks(notebook: string): Promise<void> {
     if (notebookChanged) {
         taskState.set({ tasks: [], loading: true, error: "" });
     } else {
-        taskState.update((s) => ({ ...s, loading: true, error: "" }));
+        // v1.7.2 (#67): a same-notebook reconcile runs SILENT — flashing the
+        // loading banner over the existing cards on every background refresh
+        // (file write / window focus) was the reported flicker. Keep the current
+        // cards on screen until the fresh list arrives; only a board with
+        // nothing to show yet (first open) shows the loading state.
+        if (get(taskState).tasks.length === 0) {
+            taskState.update((s) => ({ ...s, loading: true, error: "" }));
+        }
     }
     try {
         const tasks = await loadTasks(notebook);

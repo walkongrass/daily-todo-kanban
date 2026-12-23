@@ -81,6 +81,29 @@ describe("refreshTasks", () => {
         expect(get(taskState)).toEqual({ tasks: [task("t1")], loading: false, error: "" });
     });
 
+    it("refreshes an existing board silently (no loading flash, #67)", async () => {
+        // v1.7.2: a same-notebook reconcile with cards on screen must not raise
+        // the loading banner — that flash was the reported flicker.
+        loadTasksMock.mockResolvedValueOnce([task("t1")]);
+        await refreshTasks("nb");
+        expect(get(taskState).loading).toBe(false);
+
+        loadTasksMock.mockResolvedValueOnce([task("t1"), task("t2")]);
+        const promise = refreshTasks("nb");
+        // mid-flight: the board keeps the current cards and stays NOT loading
+        expect(get(taskState)).toEqual({ tasks: [task("t1")], loading: false, error: "" });
+        await promise;
+        expect(get(taskState)).toEqual({ tasks: [task("t1"), task("t2")], loading: false, error: "" });
+    });
+
+    it("still shows the loading state on the first open of an empty board (#67)", async () => {
+        loadTasksMock.mockResolvedValueOnce([]);
+        const promise = refreshTasks("nb");
+        expect(get(taskState)).toEqual({ tasks: [], loading: true, error: "" });
+        await promise;
+        expect(get(taskState).loading).toBe(false);
+    });
+
     it("keeps old tasks and reports the error when the same notebook fails", async () => {
         // Establish "nb" as the active notebook first: a failure on the same
         // notebook preserves the board, unlike a switch.
