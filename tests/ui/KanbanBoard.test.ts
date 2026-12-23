@@ -17,7 +17,7 @@ vi.mock("@/stores/nowStore", () => ({
     nowStore: writable(new Date(2026, 11, 11, 12, 0, 0))
 }));
 
-setMessages({
+const zhMessages: Record<string, string> = {
     topBarTitle: "任务看板",
     kanbanTitle: "日记任务看板",
     filterAll: "全部",
@@ -34,6 +34,7 @@ setMessages({
     columnDone: "已完成",
     columnCancelled: "已取消",
     noTasks: "暂无任务",
+    todoDoubleClickHint: "双击空白处，快速添加任务",
     loading: "加载中…",
     loadFailed: "加载失败",
     retry: "重试",
@@ -95,7 +96,8 @@ setMessages({
     privacyLockNow: "已解锁 · 上锁",
     privacyUnlockNow: "解锁",
     privacyUnlockNowAria: "解锁隐私任务"
-}, "zh-CN");
+};
+setMessages(zhMessages, "zh-CN");
 
 interface BoardProps {
     tasks: Task[];
@@ -487,6 +489,66 @@ describe("KanbanBoard", () => {
         expect(onCreate).not.toHaveBeenCalled();
     });
 
+
+    it("shows the double-click hint permanently at the bottom of the todo column only", () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "todo", "写周报"), task("t2", "doing", "评审")]),
+                onCreate: vi.fn()
+            }
+        });
+        const todoHint = getByTestId("todo-add-hint");
+        expect(todoHint.textContent).toContain("双击空白处，快速添加任务");
+        // permanent hint sits at the bottom of a NON-empty column (not the empty state)
+        expect(todoHint.classList.contains("kanban-column-empty")).toBe(false);
+        expect(getByTestId("column-todo").textContent).not.toContain("暂无任务");
+        // other columns carry no hint
+        expect(getByTestId("column-doing").querySelector('[data-testid="todo-add-hint"]')).toBeNull();
+        expect(getByTestId("column-done").querySelector('[data-testid="todo-add-hint"]')).toBeNull();
+    });
+
+    it("replaces the empty text with the hint in an empty todo column", () => {
+        const { getByTestId } = render(KanbanBoard, {
+            props: baseProps([])
+        });
+        const todoHint = getByTestId("todo-add-hint");
+        expect(todoHint.classList.contains("kanban-column-empty")).toBe(true);
+        expect(getByTestId("column-todo").textContent).not.toContain("暂无任务");
+        // other columns keep the plain empty text
+        expect(getByTestId("column-doing").textContent).toContain("暂无任务");
+        expect(getByTestId("column-doing").querySelector('[data-testid="todo-add-hint"]')).toBeNull();
+    });
+
+    it("creates a task when the hint itself is double-clicked (pointer-events none)", async () => {
+        const onCreate = vi.fn();
+        const { getByTestId } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "todo", "写周报")]),
+                onCreate
+            }
+        });
+        await fireEvent.dblClick(getByTestId("todo-add-hint"));
+        expect(onCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it("localizes the hint in English", () => {
+        setMessages({
+            ...zhMessages,
+            todoDoubleClickHint: "Double-click the blank area to add a task quickly"
+        });
+        const { getByTestId, unmount } = render(KanbanBoard, {
+            props: {
+                ...baseProps([task("t1", "todo", "写周报")]),
+                onCreate: vi.fn()
+            }
+        });
+        expect(getByTestId("todo-add-hint").textContent).toContain(
+            "Double-click the blank area to add a task quickly"
+        );
+        unmount();
+        setMessages(zhMessages);
+    });
+
     it("keeps a single pending timer when both clicks arrive", async () => {
         const onOpenDetail = vi.fn();
         const { getByTestId } = render(KanbanBoard, {
@@ -581,10 +643,12 @@ describe("KanbanBoard", () => {
     });
 
     it("shows the empty state in every rendered empty column", () => {
-        const { getAllByText, queryByTestId } = render(KanbanBoard, {
+        const { getAllByText, getByTestId, queryByTestId } = render(KanbanBoard, {
             props: baseProps([])
         });
-        expect(getAllByText("暂无任务")).toHaveLength(3);
+        // the todo column carries the double-click hint instead of the plain empty text
+        expect(getAllByText("暂无任务")).toHaveLength(2);
+        expect(getByTestId("todo-add-hint")).toBeTruthy();
         expect(queryByTestId("column-cancelled")).toBeNull();
         expect(queryByTestId("cancelled-bin")).toBeNull();
     });

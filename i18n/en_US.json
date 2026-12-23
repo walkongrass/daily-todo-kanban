@@ -24,6 +24,7 @@
   "moveNotice": "Moved \"{title}\" to \"{column} · {month}\"",
   "undo": "Undo",
   "monthCurrent": "This month",
+  "todoDoubleClickHint": "Double-click the blank area to add a task quickly",
   "noTasks": "No tasks",
   "notebookNotConfigured": "Please select and configure a daily note notebook first",
   "openSettings": "Open settings",

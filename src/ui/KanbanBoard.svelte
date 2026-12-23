@@ -1270,6 +1270,20 @@
                 </button>
             {/if}
         {/snippet}
+        <!-- Discoverability hint (#siyuan-plugin:#66, Prd AC): the todo column is the only one
+             that creates a task on blank-space double-click, so only it carries the hint. It
+             sits inside the column body (so a double-click on the hint itself still hits the
+             body check and creates), is pointer-events:none (never blocks a gesture), and
+             replaces the "no tasks" line when the column is empty (Prd AC 1). -->
+        {#snippet todoAddHint(taskCount: number)}
+            {#if taskCount === 0}
+                <div class="kanban-column-empty todo-add-hint" data-testid="todo-add-hint">
+                    {t("todoDoubleClickHint")}
+                </div>
+            {:else}
+                <div class="todo-add-hint" data-testid="todo-add-hint">{t("todoDoubleClickHint")}</div>
+            {/if}
+        {/snippet}
         {#snippet columnSection(column: ColumnView)}
             <!-- Card interactions are delegated per column: clicks open the
                  detail, drags start on a card and drops know their target. -->
@@ -1411,7 +1425,9 @@
                                 </div>
                             </section>
                         {/each}
-                        {#if column.groups.length === 0}
+                        {#if column.status === "todo"}
+                            {@render todoAddHint(column.tasks.length)}
+                        {:else if column.groups.length === 0}
                             <div class="kanban-column-empty">{t("noTasks")}</div>
                         {/if}
                     </div>
@@ -1450,7 +1466,9 @@
                                 {/each}
                             </section>
                         {/each}
-                        {#if column.viewGroups.length === 0}
+                        {#if column.status === "todo"}
+                            {@render todoAddHint(column.tasks.length)}
+                        {:else if column.viewGroups.length === 0}
                             <div class="kanban-column-empty">{t("noTasks")}</div>
                         {/if}
                     </div>
@@ -1459,7 +1477,9 @@
                         {#each column.tasks as task (task.id)}
                             <TaskCard {task} />
                         {/each}
-                        {#if column.tasks.length === 0}
+                        {#if column.status === "todo"}
+                            {@render todoAddHint(column.tasks.length)}
+                        {:else if column.tasks.length === 0}
                             <div class="kanban-column-empty">{t("noTasks")}</div>
                         {/if}
                     </div>

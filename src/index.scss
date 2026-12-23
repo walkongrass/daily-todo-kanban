@@ -240,6 +240,19 @@
     text-align: center;
 }
 
+/* Todo column bottom hint (#siyuan-plugin:#66): discoverability copy for the
+   blank-space double-click create. Permanent, visually muted, and never
+   intercepts a gesture — a double-click on the hint itself must still reach
+   the column body handler and create a task. */
+.todo-add-hint {
+    padding: 10px 8px 4px;
+    color: var(--b3-theme-on-surface, #8a8f98);
+    font-size: 12px;
+    text-align: center;
+    pointer-events: none;
+    user-select: none;
+}
+
 /* Folded cancelled column: a narrow bin between the done column and the
    board edge. Expanding swaps it for the full column. */
 .cancelled-bin {
