@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { tick } from "svelte";
+    import { tick, untrack } from "svelte";
     import { formatPriorityLabel, t } from "@/i18n";
     import { compareDates, isDateStr } from "@/model/dates";
     import { settingsStore } from "@/model/settings";
@@ -32,19 +32,24 @@
     let error = $state("");
     let remind = $state("");
     let customRemindMode = $state(false);
+    let isPrivate = $state(false);
 
-    // Reset the form on every (re)open. Only props are read here, so editing a
-    // field never retriggers the reset.
+    // Reset the form on every (re)open. Only `open` is tracked: the initial values are
+    // read untracked, so a parent re-render (e.g. the settings store emitting a new object,
+    // which the v1.7.3 privacy checkbox follows live) never wipes a draft that is being typed.
     $effect(() => {
         if (open) {
-            title = "";
-            description = "";
-            start = today;
-            end = "";
-            priority = defaultPriority;
-            error = "";
-            remind = "";
-            customRemindMode = false;
+            untrack(() => {
+                title = "";
+                description = "";
+                start = today;
+                end = "";
+                priority = defaultPriority;
+                error = "";
+                remind = "";
+                customRemindMode = false;
+                isPrivate = false;
+            });
             // The dialog is created with this update; focus once the title
             // input exists so the user can type immediately.
             void tick().then(() => titleInput?.focus());
@@ -76,9 +81,14 @@
             end,
             priority,
             description,
-            ...(remind !== "" ? { remind } : {})
+            ...(remind !== "" ? { remind } : {}),
+            ...(privacyEnabled && isPrivate ? { private: true } : {})
         });
     }
+
+    // v1.7.3 (#68): the private-task checkbox follows the privacy master switch — shown and
+    // default unchecked only while the switch is on (same rule as the detail's privacy button).
+    const privacyEnabled = $derived($settingsStore.privacyEnabled);
 
     // --- 提醒（新建时可直接设置；一次性绝对时间，不依赖结束日期） -----
     const startFloor = $derived(`${start} 00:00`);
@@ -254,6 +264,20 @@
                 </select>
             </label>
 
+            {#if privacyEnabled}
+                <label class="task-dialog-field task-dialog-private">
+                    <span class="task-dialog-private-row">
+                        <input
+                            data-testid="create-private"
+                            type="checkbox"
+                            bind:checked={isPrivate}
+                        />
+                        <span>{t("createPrivateLabel", "隐私任务")}</span>
+                    </span>
+                    <span class="task-dialog-private-hint">{t("createPrivateHint")}</span>
+                </label>
+            {/if}
+
             {#if error}
                 <div class="task-dialog-error" data-testid="form-error" role="alert">
                     {error}
@@ -340,6 +364,31 @@
         background: var(--b3-theme-background, #fff);
         color: inherit;
         font-size: 13px;
+    }
+
+    .task-dialog-private {
+        gap: 2px;
+    }
+
+    .task-dialog-private-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+    }
+
+    .task-dialog-private-row input[type="checkbox"] {
+        width: 14px;
+        height: 14px;
+        margin: 0;
+        padding: 0;
+    }
+
+    .task-dialog-private-hint {
+        padding-left: 20px;
+        color: var(--b3-theme-on-surface, #6b7280);
+        font-size: 11.5px;
+        line-height: 1.55;
     }
 
     .task-dialog-error {

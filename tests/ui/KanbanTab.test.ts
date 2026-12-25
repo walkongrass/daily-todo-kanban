@@ -5,6 +5,7 @@ import { tick } from "svelte";
 import { todayStr } from "@/model/dates";
 import type { LogEntry } from "@/model/logs";
 import type { Task } from "@/model/tasks";
+import type { CreateTaskInput } from "@/model/taskActions";
 import { confirm, openMobileFileById, openTab, showMessage } from "siyuan";
 import type { App } from "siyuan";
 import { getBlockRootId } from "@/api";
@@ -88,6 +89,13 @@ vi.mock("@/model/taskActions", () => ({
     createTask: vi.fn(),
     deleteTask: vi.fn(),
     detachTask: vi.fn(),
+    resolveCreatePrivate: vi.fn((input: CreateTaskInput, privacyEnabled: boolean) => {
+        if (privacyEnabled && input.private === true) {
+            return input;
+        }
+        const { private: _dropped, ...rest } = input;
+        return rest;
+    }),
     saveTaskDescription: vi.fn(),
     setTaskDates: vi.fn(),
     setTaskPriority: vi.fn(),
@@ -171,6 +179,7 @@ import {
 import { settingsStore, DEFAULT_SETTINGS } from "@/model/settings";
 import {
     createTask,
+    resolveCreatePrivate,
     saveTaskDescription,
     setTaskPrivate,
     setTaskProgress,
@@ -417,6 +426,15 @@ let autoSeq = 0;
 beforeEach(() => {
     vi.resetAllMocks();
     autoSeq = 0;
+    vi.mocked(resolveCreatePrivate).mockImplementation(
+        (input, privacyEnabled) =>
+            privacyEnabled && (input as { private?: unknown }).private === true
+                ? { ...input, private: true }
+                : (() => {
+                      const { private: _dropped, ...rest } = input as CreateTaskInput & { private?: unknown };
+                      return rest;
+                  })()
+    );
     settingsStore.set({ ...DEFAULT_SETTINGS, dailyNoteNotebook: "nb" });
     taskState.set({ tasks: [], loading: false, error: "" });
     calendarStore.set({ ...EMPTY_CALENDAR_VIEW });
@@ -2365,6 +2383,141 @@ describe("KanbanTab privacy tasks", () => {
         const { getByTestId, queryByTestId } = renderTab();
         await waitFor(() => expect(getByTestId("task-t1")).toBeTruthy());
         expect(queryByTestId("privacy-lock-now")).toBeNull();
+    });
+
+    it("creates a task private from the new-task dialog and shows the locked card at once, without confirm or drawer", async () => {
+        enablePrivacy(true);
+        const created = task({ id: "created", title: "去医院复查报告", private: true });
+        vi.mocked(createTask).mockResolvedValue(created);
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(get(taskState).loading).toBe(false));
+
+        await fireEvent.click(getByTestId("create-button"));
+        await fireEvent.input(getByTestId("title-input"), { target: { value: "去医院复查报告" } });
+        await fireEvent.click(getByTestId("create-private"));
+        expect((getByTestId("create-private") as HTMLInputElement).checked).toBe(true);
+        await fireEvent.click(getByTestId("submit-button"));
+
+        await waitFor(() =>
+            expect(createTask).toHaveBeenCalledWith(
+                "nb",
+                expect.objectContaining({ title: "去医院复查报告", private: true })
+            )
+        );
+        // 1.7.0 semantics: marking private applies directly — no confirm dialog.
+        expect(confirm).not.toHaveBeenCalled();
+        // No second write through setTaskPrivate; the drawer does not open on its own.
+        expect(setTaskPrivate).not.toHaveBeenCalled();
+        expect(queryByTestId("detail-title-input")).toBeNull();
+        await waitFor(() => expect(getByTestId("card-lock-created")).toBeTruthy());
+        expect(getByTestId("task-created").textContent).toContain("去医＊＊＊报告");
+    });
+
+    it("creates a task private when the session is unlocked and shows the unlocked badge", async () => {
+        enablePrivacy(true);
+        unlockPrivacySession();
+        const created = task({ id: "created", title: "去医院复查报告", private: true });
+        vi.mocked(createTask).mockResolvedValue(created);
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(get(taskState).loading).toBe(false));
+
+        await fireEvent.click(getByTestId("create-button"));
+        await fireEvent.input(getByTestId("title-input"), { target: { value: "去医院复查报告" } });
+        await fireEvent.click(getByTestId("create-private"));
+        await fireEvent.click(getByTestId("submit-button"));
+
+        await waitFor(() => expect(createTask).toHaveBeenCalledWith("nb", expect.objectContaining({ private: true })));
+        await waitFor(() => expect(getByTestId("card-unlocked-created")).toBeTruthy());
+        expect(queryByTestId("card-lock-created")).toBeNull();
+        expect(queryByTestId("detail-title-input")).toBeNull();
+    });
+
+    it("does not mark the created task private when the master switch is off (no checkbox, private stripped)", async () => {
+        enablePrivacy(false);
+        const created = task({ id: "created", title: "写周报" });
+        vi.mocked(createTask).mockResolvedValue(created);
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(get(taskState).loading).toBe(false));
+
+        await fireEvent.click(getByTestId("create-button"));
+        expect(queryByTestId("create-private")).toBeNull();
+        await fireEvent.input(getByTestId("title-input"), { target: { value: "写周报" } });
+        await fireEvent.click(getByTestId("submit-button"));
+
+        await waitFor(() => expect(createTask).toHaveBeenCalledWith("nb", {
+            title: "写周报",
+            start: todayStr(),
+            end: "",
+            priority: "2",
+            description: ""
+        }));
+        expect("private" in vi.mocked(createTask).mock.calls.at(-1)![1]).toBe(false);
+        expect(queryByTestId("card-lock-created")).toBeNull();
+        expect(getByTestId("task-created")).toBeTruthy();
+    });
+
+    it("double-click quick-add in the todo column opens the same dialog with the private checkbox", async () => {
+        enablePrivacy(true);
+        const created = task({ id: "created", title: "快速添加隐私任务", private: true });
+        vi.mocked(createTask).mockResolvedValue(created);
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(get(taskState).loading).toBe(false));
+
+        const columnBody = getByTestId("column-todo").querySelector(".kanban-column-body");
+        expect(columnBody).not.toBeNull();
+        await fireEvent.dblClick(columnBody!);
+        await waitFor(() => expect(getByTestId("create-task-form")).toBeTruthy());
+        await fireEvent.input(getByTestId("title-input"), { target: { value: "快速添加隐私任务" } });
+        await fireEvent.click(getByTestId("create-private"));
+        await fireEvent.click(getByTestId("submit-button"));
+
+        await waitFor(() =>
+            expect(createTask).toHaveBeenCalledWith(
+                "nb",
+                expect.objectContaining({ title: "快速添加隐私任务", private: true })
+            )
+        );
+        expect(confirm).not.toHaveBeenCalled();
+        expect(queryByTestId("detail-title-input")).toBeNull();
+        await waitFor(() => expect(getByTestId("card-lock-created")).toBeTruthy());
+    });
+
+    it("strips an already-private input when the master switch turns off before submit", async () => {
+        enablePrivacy(true);
+        const created = task({ id: "created", title: "写周报" });
+        vi.mocked(createTask).mockResolvedValue(created);
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(get(taskState).loading).toBe(false));
+        await fireEvent.click(getByTestId("create-button"));
+        await fireEvent.input(getByTestId("title-input"), { target: { value: "写周报" } });
+        await fireEvent.click(getByTestId("create-private"));
+
+        // The master switch goes off while the dialog is open (another window / settings panel).
+        enablePrivacy(false);
+        await waitFor(() => expect(queryByTestId("create-private")).toBeNull());
+        // The draft survives the settings update; the hidden checkbox no longer marks the task.
+        expect((getByTestId("title-input") as HTMLInputElement).value).toBe("写周报");
+        await fireEvent.click(getByTestId("submit-button"));
+
+        await waitFor(() => expect(createTask).toHaveBeenCalledWith("nb", expect.objectContaining({ title: "写周报" })));
+        expect("private" in vi.mocked(createTask).mock.calls.at(-1)![1]).toBe(false);
+    });
+
+    it("creates a task normally when the master switch is on but the box is left unchecked", async () => {
+        enablePrivacy(true);
+        const created = task({ id: "created", title: "写周报" });
+        vi.mocked(createTask).mockResolvedValue(created);
+        const { getByTestId, queryByTestId } = renderTab();
+        await waitFor(() => expect(get(taskState).loading).toBe(false));
+
+        await fireEvent.click(getByTestId("create-button"));
+        expect((getByTestId("create-private") as HTMLInputElement).checked).toBe(false);
+        await fireEvent.input(getByTestId("title-input"), { target: { value: "写周报" } });
+        await fireEvent.click(getByTestId("submit-button"));
+
+        await waitFor(() => expect(createTask).toHaveBeenCalledWith("nb", expect.objectContaining({ title: "写周报" })));
+        expect("private" in vi.mocked(createTask).mock.calls.at(-1)![1]).toBe(false);
+        expect(queryByTestId("card-lock-created")).toBeNull();
     });
 
     it("marks a task private from its detail without any confirm dialog and closes the drawer while the session is locked", async () => {

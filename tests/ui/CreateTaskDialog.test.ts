@@ -1,9 +1,14 @@
+import { readFileSync } from "node:fs";
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setMessages } from "@/i18n";
 import type { CreateTaskInput } from "@/model/taskActions";
 import { DEFAULT_SETTINGS, settingsStore } from "@/model/settings";
 import type { Priority } from "@/model/tasks";
 import CreateTaskDialog from "@/ui/CreateTaskDialog.svelte";
+
+const ZH = JSON.parse(readFileSync("i18n/zh_CN.json", "utf8")) as Record<string, string>;
+const EN = JSON.parse(readFileSync("i18n/en_US.json", "utf8")) as Record<string, string>;
 
 interface DialogProps {
     open: boolean;
@@ -26,11 +31,20 @@ function baseProps(overrides: Partial<DialogProps> = {}): DialogProps {
 }
 
 beforeEach(() => {
+    setMessages(ZH, "zh-CN");
     settingsStore.set({
         ...DEFAULT_SETTINGS,
         priorityLabels: { ...DEFAULT_SETTINGS.priorityLabels }
     });
 });
+
+function enablePrivacy(on: boolean): void {
+    settingsStore.set({
+        ...DEFAULT_SETTINGS,
+        priorityLabels: { ...DEFAULT_SETTINGS.priorityLabels },
+        privacyEnabled: on
+    });
+}
 
 describe("CreateTaskDialog", () => {
     it("renders the form with today's date and the default priority", () => {
@@ -246,5 +260,76 @@ describe("CreateTaskDialog mobile layout", () => {
                 .querySelector(".task-dialog-backdrop")
                 ?.classList.contains("is-mobile")
         ).toBe(true);
+    });
+});
+
+// v1.7.3 (#68): the first-create dialog can mark the new task private.
+describe("CreateTaskDialog private task (v1.7.3)", () => {
+    it("hides the private checkbox while the master switch is off", () => {
+        enablePrivacy(false);
+        const { queryByTestId } = render(CreateTaskDialog, { props: baseProps() });
+        expect(queryByTestId("create-private")).toBeNull();
+    });
+
+    it("shows the private checkbox and hint, unchecked by default, when the master switch is on", () => {
+        enablePrivacy(true);
+        const { getByTestId } = render(CreateTaskDialog, { props: baseProps() });
+        const box = getByTestId("create-private") as HTMLInputElement;
+        expect(box.type).toBe("checkbox");
+        expect(box.checked).toBe(false);
+        expect(box.closest("label")?.textContent).toContain(ZH.createPrivateLabel);
+        expect(box.closest("label")?.textContent).toContain(ZH.createPrivateHint);
+    });
+
+    it("submits private: true when checked and omits the field when unchecked", async () => {
+        enablePrivacy(true);
+        const onSubmit = vi.fn();
+        const first = render(CreateTaskDialog, { props: baseProps({ onSubmit }) });
+        await fireEvent.input(first.getByTestId("title-input"), { target: { value: "写周报" } });
+        await fireEvent.click(first.getByTestId("submit-button"));
+        expect(onSubmit).toHaveBeenLastCalledWith({
+            title: "写周报",
+            start: "2026-12-07",
+            end: "",
+            priority: "2",
+            description: ""
+        });
+        expect("private" in (onSubmit.mock.calls.at(-1)![0] as object)).toBe(false);
+        first.unmount();
+
+        const second = render(CreateTaskDialog, { props: baseProps({ onSubmit }) });
+        await fireEvent.input(second.getByTestId("title-input"), { target: { value: "写周报" } });
+        await fireEvent.click(second.getByTestId("create-private"));
+        await fireEvent.click(second.getByTestId("submit-button"));
+        expect(onSubmit).toHaveBeenLastCalledWith({
+            title: "写周报",
+            start: "2026-12-07",
+            end: "",
+            priority: "2",
+            description: "",
+            private: true
+        });
+    });
+
+    it("resets the checkbox to unchecked when the dialog is reopened", async () => {
+        enablePrivacy(true);
+        const { getByTestId, rerender } = render(CreateTaskDialog, { props: baseProps() });
+        await fireEvent.click(getByTestId("create-private"));
+        expect((getByTestId("create-private") as HTMLInputElement).checked).toBe(true);
+
+        await rerender({ ...baseProps(), open: false });
+        await rerender({ ...baseProps(), open: true });
+
+        expect((getByTestId("create-private") as HTMLInputElement).checked).toBe(false);
+    });
+
+    it("renders English labels when the locale is en", () => {
+        enablePrivacy(true);
+        setMessages(EN, "en-US");
+        const { getByTestId } = render(CreateTaskDialog, { props: baseProps() });
+        const box = getByTestId("create-private") as HTMLInputElement;
+        expect(box.closest("label")?.textContent).toContain(EN.createPrivateLabel);
+        expect(box.closest("label")?.textContent).toContain(EN.createPrivateHint);
+        expect(EN.createPrivateLabel).toBe("Private task");
     });
 });

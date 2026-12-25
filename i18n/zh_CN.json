@@ -524,5 +524,7 @@
   "privacyReset": "重置隐私密码",
   "privacyResetDone": "已重置隐私密码",
   "privacyLockNow": "已解锁 · 上锁",
-  "privacyLockedToast": "已上锁"
+  "privacyLockedToast": "已上锁",
+  "createPrivateLabel": "隐私任务",
+  "createPrivateHint": "创建后立即以锁定态显示（标题打码），解锁需隐私密码"
 }

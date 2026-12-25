@@ -34,6 +34,29 @@ export interface CreateTaskInput {
     description?: string;
     /** Optional one-shot reminder stamp `YYYY-MM-DD HH:mm`. */
     remind?: string;
+    /**
+     * Mark the new task private (`custom-todo-private=1`) in the same attribute write
+     * (v1.7.3 / #68). The caller decides whether the master switch allows it — see
+     * {@link resolveCreatePrivate}; `createTask` itself stays free of settings reads.
+     */
+    private?: boolean;
+}
+
+/**
+ * Applies the privacy master switch to a create-task input at the UI entry (v1.7.3 / #68):
+ * the private mark is kept only when the dialog box was checked (`private === true`) and
+ * the switch is on; otherwise the `private` field is dropped entirely so the creation stays
+ * byte-for-byte identical to a normal one and no `custom-todo-private` value is written.
+ */
+export function resolveCreatePrivate(
+    input: CreateTaskInput,
+    privacyEnabled: boolean
+): CreateTaskInput {
+    if (privacyEnabled && input.private === true) {
+        return input;
+    }
+    const { private: _dropped, ...rest } = input;
+    return rest;
 }
 
 export interface AdoptTaskInput {
@@ -138,6 +161,12 @@ export async function createTask(
     if (input.remind && input.remind !== "") {
         attrs["custom-todo-remind"] = input.remind;
     }
+    // v1.7.3 (#68): the private mark is written in the same attribute call as the rest —
+    // never in a follow-up setTaskPrivate call, so the task is never visible unmarked.
+    const isPrivate = input.private === true;
+    if (isPrivate) {
+        attrs["custom-todo-private"] = "1";
+    }
     await setBlockAttrs(item.id, attrs);
 
     if (description !== "") {
@@ -164,6 +193,9 @@ export async function createTask(
     };
     if (input.remind && input.remind !== "") {
         task.remind = input.remind;
+    }
+    if (isPrivate) {
+        task.private = true;
     }
     return task;
 }

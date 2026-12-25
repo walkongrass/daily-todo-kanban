@@ -19,6 +19,7 @@ import {
     markTaskRemindSent,
     setTaskStatus,
     updateTaskTitle,
+    resolveCreatePrivate,
     type CreateTaskInput
 } from "@/model/taskActions";
 
@@ -419,6 +420,81 @@ describe("createTask", () => {
         }
     );
 
+    // v1.7.3 (#68): creating a task with `private` writes `custom-todo-private=1` in the
+    // same setBlockAttrs call as the other custom-todo-* attributes — no second write, and
+    // no window where the task exists unmarked.
+    it("writes custom-todo-private=1 in the same setBlockAttrs call when created private", async () => {
+        const attrsBodies: any[] = [];
+        fakeKernel(
+            createTaskRoutes({
+                onTaskAttrs: (body) => {
+                    attrsBodies.push(body);
+                    return ok(null);
+                }
+            })
+        );
+
+        const task = await createTask("nb", { ...BASE_INPUT, private: true }, NOW);
+
+        expect(attrsBodies).toEqual([
+            {
+                id: "t1",
+                attrs: {
+                    "custom-todo": "1",
+                    "custom-todo-start": TODAY,
+                    "custom-todo-end": null,
+                    "custom-todo-status": "todo",
+                    "custom-todo-priority": "1",
+                    "custom-todo-created": NOW_STAMP,
+                    "custom-todo-progress": "0",
+                    "custom-todo-private": "1"
+                }
+            }
+        ]);
+        expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body.id)).toEqual([
+            "d1",
+            "t1"
+        ]);
+        expect(task.private).toBe(true);
+        expect(task).toEqual({
+            id: "t1",
+            title: "Write report",
+            start: TODAY,
+            end: "",
+            status: "todo",
+            priority: "1",
+            created: "20261207143000-abc",
+            docId: "d1",
+            docDate: TODAY,
+            logCount: 0,
+            marker: " ",
+            progress: 0,
+            description: "",
+            private: true
+        });
+    });
+
+    it("omits custom-todo-private when created non-private or private is false", async () => {
+        const attrsBodies: any[] = [];
+        fakeKernel(
+            createTaskRoutes({
+                onTaskAttrs: (body) => {
+                    attrsBodies.push(body);
+                    return ok(null);
+                }
+            })
+        );
+
+        const plain = await createTask("nb", BASE_INPUT, NOW);
+        const explicitFalse = await createTask("nb", { ...BASE_INPUT, private: false }, NOW);
+
+        for (const body of attrsBodies) {
+            expect("custom-todo-private" in body.attrs).toBe(false);
+        }
+        expect("private" in plain).toBe(false);
+        expect("private" in explicitFalse).toBe(false);
+    });
+
     it("throws when the appended list has no list item", async () => {
         fakeKernel(createTaskRoutes({ children: [] }));
 
@@ -427,6 +503,35 @@ describe("createTask", () => {
         );
         // Only the daily note's own attribute was written.
         expect(callsTo("/api/attr/setBlockAttrs").map((call) => call.body.id)).toEqual(["d1"]);
+    });
+});
+
+describe("resolveCreatePrivate (v1.7.3 master-switch defense at the create entry)", () => {
+    it("keeps private: true only when the box is checked and the master switch is on", () => {
+        expect(resolveCreatePrivate({ ...BASE_INPUT, private: true }, true)).toEqual({
+            ...BASE_INPUT,
+            private: true
+        });
+    });
+
+    it.each([false, undefined as unknown as boolean])(
+        "strips the private flag when the master switch is off (input.private=%j)",
+        (privacyEnabled) => {
+            const resolved = resolveCreatePrivate({ ...BASE_INPUT, private: true }, privacyEnabled);
+            expect("private" in resolved).toBe(false);
+            expect(resolved).toEqual(BASE_INPUT);
+        }
+    );
+
+    it("leaves an unchecked input untouched on and off", () => {
+        expect(resolveCreatePrivate(BASE_INPUT, true)).toEqual(BASE_INPUT);
+        expect("private" in resolveCreatePrivate(BASE_INPUT, true)).toBe(false);
+        expect(resolveCreatePrivate(BASE_INPUT, false)).toEqual(BASE_INPUT);
+    });
+
+    it("odd explicit private values never mark a task private", () => {
+        expect(resolveCreatePrivate({ ...BASE_INPUT, private: "yes" as any }, true)).toEqual(BASE_INPUT);
+        expect(resolveCreatePrivate({ ...BASE_INPUT, private: 1 as any }, true)).toEqual(BASE_INPUT);
     });
 });
 

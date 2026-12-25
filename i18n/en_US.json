@@ -524,5 +524,7 @@
   "privacyReset": "Reset privacy password",
   "privacyResetDone": "Privacy password reset",
   "privacyLockNow": "Unlocked · Lock now",
-  "privacyLockedToast": "Locked"
+  "privacyLockedToast": "Locked",
+  "createPrivateLabel": "Private task",
+  "createPrivateHint": "Shown locked right away (title masked); unlocking needs the privacy password"
 }

@@ -41,6 +41,7 @@
         createTask,
         deleteTask,
         detachTask,
+        resolveCreatePrivate,
         saveTaskDescription,
         setTaskDates,
         setTaskPriority,
@@ -602,7 +603,12 @@
         }
         submitting = true;
         try {
-            const created = await createTask(notebook, input);
+            // v1.7.3 (#68): the privacy master switch is enforced at the create entry — a
+            // private mark is only written while the switch is on, never by the model itself.
+            const created = await createTask(
+                notebook,
+                resolveCreatePrivate(input, settings.privacyEnabled)
+            );
             applyTask(created, notebook);
             // SQL lags writes by 1.5-3s; reconcile after the index catches up.
             scheduleRefresh(notebook, 3500);
