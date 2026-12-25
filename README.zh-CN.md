@@ -1,6 +1,6 @@
 # 日记任务看板
 
-**V1.7.2** · 需要思源 3.8.3 或更高版本（桌面端 / 浏览器桌面 / 手机 App）
+**V1.7.3** · 需要思源 3.8.3 或更高版本（桌面端 / 浏览器桌面 / 手机 App）
 
 把散落在各天日记里的原生任务汇总成一个看板。任务仍是日记中的 `- [ ]` 列表项，
 描述和进展是任务下的普通子段落；停用插件后文档依然可读。
@@ -20,9 +20,9 @@
 - **月分组与列展示**：已完成 / 已取消按开始月份分组，默认折叠；未开始 / 进行中列可切换「全部展示 / 按优先级 / 按开始日期 / 按到期日期」，每列独立记忆。
 - **时间线视图**：任务与会议按开始日期排在蛇形时间线上，同一天的任务聚合展开；右侧年份索引；支持全部 / 今天 / 本周 / 逾期筛选和「今天」跳转。
 - **原生存储**：任务存放在开始日期对应的日记里，可搜索、可导出，不依赖私有数据库。
-- **快速新建**：新建任务弹窗打开即聚焦标题，可设置描述、起止日期、提醒与优先级。
+- **快速新建**：新建任务弹窗打开即聚焦标题，可设置描述、起止日期、提醒与优先级；隐私任务总开关开启时，弹窗里还有「隐私任务」复选框（默认不勾选），勾选后创建的任务立即以锁定态显示（标题打码，解锁需隐私密码）。
 - **到期提醒**：看板卡片、跨日任务条与时间线卡片显示到期提醒铃铛，打开任务即消失；桌面端支持系统通知。
-- **隐私任务（界面层隐私锁）**：设置里提供「隐私任务」总开关（默认关）。开启后可在任务详情把任务「设为隐私任务」——点一下直接生效、不再每次弹确认框（「取消隐私任务」仍会确认）：锁定态下卡片 / 时间线 / 顶栏任务条 / 手机移动面板只显示 🔒、打码标题（中间打码、前后保留部分内容）与日期等骨架，描述、进展、图片与进度不渲染、不加载；点锁定任务先弹出解锁。只要有隐私任务，面板工具栏（设置齿轮旁，手机顶栏同位置）常驻解锁按钮：锁定态「🔒 解锁」，已解锁态「已解锁 · 上锁」；解锁一次本次面板会话内全部解锁，可随时重新上锁；导出与到期提醒通知对隐私任务始终脱敏。
+- **隐私任务（界面层隐私锁）**：设置里提供「隐私任务」总开关（默认关）。开启后可在新建任务弹窗勾选「隐私任务」创建即锁定，也可在任务详情把任务「设为隐私任务」——点一下直接生效、不再每次弹确认框（「取消隐私任务」仍会确认）：锁定态下卡片 / 时间线 / 顶栏任务条 / 手机移动面板只显示 🔒、打码标题（中间打码、前后保留部分内容）与日期等骨架，描述、进展、图片与进度不渲染、不加载；点锁定任务先弹出解锁。只要有隐私任务，面板工具栏（设置齿轮旁，手机顶栏同位置）常驻解锁按钮：锁定态「🔒 解锁」，已解锁态「已解锁 · 上锁」；解锁一次本次面板会话内全部解锁，可随时重新上锁；导出与到期提醒通知对隐私任务始终脱敏。
 - **系统验证解锁（Windows Hello / Touch ID）**：设置页的系统验证项始终显示——本机支持时「启用系统验证解锁」会先弹出系统弹窗、通过后才生效，已启用可随时「关闭系统验证」；本机不支持（未配置 Windows Hello / 无 Touch ID / 手机端）时置灰并说明原因。点工具栏「🔒 解锁」时，已启用且可用会直接唤起系统弹窗，通过即解锁（不弹密码框）；取消或不可用则落到解锁对话框，密码始终兜底。连续输错密码 5 次的 30 秒冷却期间仍可用系统验证解锁，系统验证取消 / 失败不计入密码错误次数。验证由操作系统完成：插件不接触、不保存指纹 / 人脸模板或公钥，只在本机 `privacy.json` 保存一条经系统加密（DPAPI / Keychain）的「已启用」标记——不随同步 / 导出，换设备、换系统账户或移除系统验证后视为失效，设置页可直接重新启用。手机端暂不支持系统验证，仍用密码。
 - **一键导出**：全部任务或指定年月范围导出为自包含 zip（Markdown + 可直接双击的 HTML 分享页 + `assets/` 下的附件）；可设置进展顺序与是否包含自动记录。
 - **跨日任务条与月份汇总**：日记正文上方列出覆盖当天的任务，勾选即写回源日记；命令「打开本月笔记」把当月日记嵌入上一层父文档。
@@ -43,35 +43,35 @@
 
 看板与会议列：会议列展示今日与未来会议、今日待补 / 历史待补与「历史会议」入口；已完成列顶部是近 7 天「最近完成」置顶区。
 
-![看板与会议列](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.2/images/kanban-board.png)
+![看板与会议列](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/kanban-board.png)
 
 历史会议：按日期倒序浏览全部过去会议，标题搜索、状态徽标与加载更多。
 
-![历史会议](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.2/images/meeting-history.png)
+![历史会议](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/meeting-history.png)
 
 任务详情：Markdown 富文本描述与进展——工具栏、图片嵌入与编辑｜预览切换。
 
-![任务详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.2/images/task-detail.png)
+![任务详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/task-detail.png)
 
 会议详情：会议结论采用同款 Markdown 富文本编辑器，行动项可转为任务。
 
-![会议详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.2/images/meeting-conclusion.png)
+![会议详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/meeting-conclusion.png)
 
 时间线视图：任务与会议按日期排列，同一天多任务聚合，右侧年份索引。
 
-![时间线视图](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.2/images/timeline-view.png)
+![时间线视图](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/timeline-view.png)
 
 一键导出：全部或指定年月范围，打包 Markdown、HTML 分享页与附件。
 
-![导出弹窗](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.2/images/export-dialog.png)
+![导出弹窗](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/export-dialog.png)
 
 新建任务：打开即聚焦标题，可设置描述、起止日期、提醒与优先级。
 
-![新建任务](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.2/images/create-task.png)
+![新建任务](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/create-task.png)
 
 日记中的原生任务、跨日任务条与会议记录。
 
-![跨日任务条](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.2/images/daily-note-strip.png)
+![跨日任务条](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/daily-note-strip.png)
 
 ## 版本更新
 
@@ -81,7 +81,7 @@
 
 如果这个插件对你有帮助，欢迎扫码赞赏支持。
 
-![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.2/images/wechat-reward.png)
+![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/wechat-reward.png)
 
 ## License
 
