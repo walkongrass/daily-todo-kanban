@@ -8,6 +8,7 @@
     import type { LogEntry, LogSnapshot } from "@/model/logs";
     import { settingsStore } from "@/model/settings";
     import type { Priority, Task, TaskStatus } from "@/model/tasks";
+    import DateField from "@/ui/DateField.svelte";
     import ImageLightbox from "@/ui/ImageLightbox.svelte";
     import MarkdownEditor from "@/ui/MarkdownEditor.svelte";
 
@@ -407,13 +408,10 @@
         onChangeRemind?.(stamp);
     }
 
-    function handleCustomRemindChange(event: Event): void {
-        const value = (event.currentTarget as HTMLInputElement).value;
-        customDraft = value;
-        if (value === "") {
-            return;
-        }
-        const stamp = value.replace("T", " ").slice(0, 16);
+    // v1.7.4 (#69): the custom reminder is a calendar date field + a native time field.
+    function commitCustomRemind(date: string, time: string): void {
+        customDraft = `${date}T${time}`;
+        const stamp = `${date} ${time}`;
         if (stamp < startFloor) {
             remindError = t("reminderBeforeStart", "提醒时间不能早于开始日期");
             return;
@@ -421,6 +419,22 @@
         remindError = "";
         remind = stamp;
         onChangeRemind?.(stamp);
+    }
+
+    function handleCustomRemindDateChange(event: Event): void {
+        const value = (event.currentTarget as HTMLInputElement).value;
+        if (value === "") {
+            return;
+        }
+        commitCustomRemind(value, customRemindTime());
+    }
+
+    function handleCustomRemindTimeChange(event: Event): void {
+        const value = (event.currentTarget as HTMLInputElement).value;
+        if (value === "") {
+            return;
+        }
+        commitCustomRemind(customRemindDate(), value);
     }
 
     function customRemindValue(): string {
@@ -431,6 +445,14 @@
             return remind.replace(" ", "T").slice(0, 16);
         }
         return defaultCustomStamp().replace(" ", "T");
+    }
+
+    function customRemindDate(): string {
+        return customRemindValue().slice(0, 10);
+    }
+
+    function customRemindTime(): string {
+        return customRemindValue().slice(11, 16) || "09:00";
     }
     const statuses: ReadonlyArray<{ value: TaskStatus; labelKey: string }> = [
         { value: "todo", labelKey: "columnTodo" },
@@ -766,26 +788,14 @@
     </div>
 
     <div class="task-detail-row">
-        <label class="task-detail-field">
+        <div class="task-detail-field">
             <span>{t("startDate")}</span>
-            <input
-                class="task-detail-input"
-                data-testid="detail-start"
-                type="date"
-                value={start}
-                onchange={handleStartChange}
-            />
-        </label>
-        <label class="task-detail-field">
+            <DateField testid="detail-start" value={start} onchange={handleStartChange} />
+        </div>
+        <div class="task-detail-field">
             <span>{t("endDate")}</span>
-            <input
-                class="task-detail-input"
-                data-testid="detail-end"
-                type="date"
-                value={end}
-                onchange={handleEndChange}
-            />
-        </label>
+            <DateField testid="detail-end" value={end} clearable onchange={handleEndChange} />
+        </div>
     </div>
 
     <div class="task-detail-row">
@@ -842,17 +852,24 @@
             </select>
         </label>
         {#if remindOption === "custom" && !remindDisabled}
-            <label class="task-detail-field">
+            <div class="task-detail-field">
                 <span>{t("reminderCustom")}</span>
-                <input
-                    class="task-detail-input"
-                    data-testid="detail-remind-custom"
-                    type="datetime-local"
-                    min={`${start}T00:00`}
-                    value={customRemindValue()}
-                    onchange={handleCustomRemindChange}
-                />
-            </label>
+                <div class="task-detail-remind-custom">
+                    <DateField
+                        testid="detail-remind-date"
+                        value={customRemindDate()}
+                        min={start}
+                        onchange={handleCustomRemindDateChange}
+                    />
+                    <input
+                        class="task-detail-input task-detail-time"
+                        data-testid="detail-remind-time"
+                        type="time"
+                        value={customRemindTime()}
+                        onchange={handleCustomRemindTimeChange}
+                    />
+                </div>
+            </div>
         {/if}
     </div>
     {#if finished}
@@ -1236,6 +1253,22 @@
         background: var(--b3-theme-background, #fff);
         color: inherit;
         font-size: 13px;
+    }
+
+    .task-detail-remind-custom {
+        display: flex;
+        gap: 6px;
+        align-items: stretch;
+    }
+
+    .task-detail-remind-custom :global(.cal-field) {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    .task-detail-time {
+        flex: 0 0 auto;
+        width: 96px;
     }
 
     .task-detail-logs {

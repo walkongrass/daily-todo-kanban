@@ -5,6 +5,7 @@
     import { settingsStore } from "@/model/settings";
     import type { CreateTaskInput } from "@/model/taskActions";
     import type { Priority } from "@/model/tasks";
+    import DateField from "@/ui/DateField.svelte";
 
     let {
         open,
@@ -152,10 +153,25 @@
         remind = value === "none" ? "" : value === "due" ? dueStamp : dayBeforeStamp;
     }
 
-    function handleCustomRemindChange(event: Event): void {
+    // v1.7.4 (#69): the custom reminder is a calendar date field + a native time field.
+    function handleCustomRemindDateChange(event: Event): void {
         const value = (event.currentTarget as HTMLInputElement).value;
-        customDraft = value;
-        remind = value === "" ? "" : value.replace("T", " ").slice(0, 16);
+        if (value === "") {
+            return;
+        }
+        const time = customRemindTime();
+        customDraft = `${value}T${time}`;
+        remind = `${value} ${time}`;
+    }
+
+    function handleCustomRemindTimeChange(event: Event): void {
+        const value = (event.currentTarget as HTMLInputElement).value;
+        if (value === "") {
+            return;
+        }
+        const date = customRemindDate();
+        customDraft = `${date}T${value}`;
+        remind = `${date} ${value}`;
     }
 
     function customRemindValue(): string {
@@ -166,6 +182,14 @@
             return remind.replace(" ", "T").slice(0, 16);
         }
         return defaultCustomStamp().replace(" ", "T");
+    }
+
+    function customRemindDate(): string {
+        return customRemindValue().slice(0, 10);
+    }
+
+    function customRemindTime(): string {
+        return customRemindValue().slice(11, 16) || "09:00";
     }
 
     function handlePriorityChange(event: Event): void {
@@ -198,20 +222,28 @@
                 ></textarea>
             </label>
 
-            <label class="task-dialog-field">
+            <div class="task-dialog-field">
                 <span>{t("startDate")}</span>
-                <input data-testid="start-input" type="date" bind:value={start} />
-            </label>
+                <DateField
+                    testid="start-input"
+                    value={start}
+                    today={today}
+                    onchange={(event) => {
+                        start = (event.currentTarget as HTMLInputElement).value;
+                    }}
+                />
+            </div>
 
-            <label class="task-dialog-field">
+            <div class="task-dialog-field">
                 <span>{t("endDate")}</span>
-                <input
-                    data-testid="end-input"
-                    type="date"
+                <DateField
+                    testid="end-input"
                     value={end}
+                    clearable
+                    today={today}
                     onchange={handleEndChange}
                 />
-            </label>
+            </div>
 
             <label class="task-dialog-field">
                 <span>{t("reminderLabel", "提醒")}</span>
@@ -233,16 +265,25 @@
                 </select>
             </label>
             {#if remindOption === "custom"}
-                <label class="task-dialog-field">
+                <div class="task-dialog-field">
                     <span>{t("reminderCustom")}</span>
-                    <input
-                        data-testid="create-remind-custom"
-                        type="datetime-local"
-                        min={`${start}T00:00`}
-                        value={customRemindValue()}
-                        onchange={handleCustomRemindChange}
-                    />
-                </label>
+                    <div class="task-dialog-remind-custom">
+                        <DateField
+                            testid="create-remind-date"
+                            value={customRemindDate()}
+                            min={start}
+                            today={today}
+                            onchange={handleCustomRemindDateChange}
+                        />
+                        <input
+                            class="task-dialog-time"
+                            data-testid="create-remind-time"
+                            type="time"
+                            value={customRemindTime()}
+                            onchange={handleCustomRemindTimeChange}
+                        />
+                    </div>
+                </div>
             {/if}
 
             <label class="task-dialog-field">
@@ -358,6 +399,28 @@
 
     .task-dialog-field input,
     .task-dialog-field select {
+        padding: 4px 8px;
+        border: 1px solid var(--b3-border-color, #d0d0d0);
+        border-radius: 4px;
+        background: var(--b3-theme-background, #fff);
+        color: inherit;
+        font-size: 13px;
+    }
+
+    .task-dialog-remind-custom {
+        display: flex;
+        gap: 6px;
+        align-items: stretch;
+    }
+
+    .task-dialog-remind-custom :global(.cal-field) {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    .task-dialog-time {
+        flex: 0 0 auto;
+        width: 96px;
         padding: 4px 8px;
         border: 1px solid var(--b3-border-color, #d0d0d0);
         border-radius: 4px;

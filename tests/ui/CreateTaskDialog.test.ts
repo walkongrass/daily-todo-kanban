@@ -197,11 +197,10 @@ describe("CreateTaskDialog reminder", () => {
         await fireEvent.change(getByTestId("create-remind"), {
             target: { value: "custom" }
         });
-        await fireEvent.change(getByTestId("create-remind-custom"), {
-            target: { value: "2026-12-06T09:00" }
+        await fireEvent.change(getByTestId("create-remind-date"), {
+            target: { value: "2026-12-06" }
         });
-        // Native `min` blocks the submit event in the browser; submit the form
-        // directly to exercise our own validation as a second guard.
+        // Submit the form directly to exercise our own validation as a second guard.
         await fireEvent.submit(getByTestId("create-task-form"));
 
         expect(getByTestId("form-error").textContent).toContain(
@@ -239,8 +238,73 @@ describe("CreateTaskDialog any-time reminder", () => {
             target: { value: "custom" }
         });
         expect(
-            (getByTestId("create-remind-custom") as HTMLInputElement).value
-        ).toBe("2026-12-07T09:00");
+            (getByTestId("create-remind-date") as HTMLInputElement).value
+        ).toBe("2026-12-07");
+        expect(
+            (getByTestId("create-remind-time") as HTMLInputElement).value
+        ).toBe("09:00");
+    });
+});
+
+describe("CreateTaskDialog calendar fields (v1.7.4)", () => {
+    it("uses no native date or datetime-local inputs (AC-69-1)", async () => {
+        const { container, getByTestId } = render(CreateTaskDialog, { props: baseProps() });
+        await fireEvent.change(getByTestId("create-remind"), { target: { value: "custom" } });
+        expect(container.querySelector('input[type="date"]')).toBeNull();
+        expect(container.querySelector('input[type="datetime-local"]')).toBeNull();
+        expect(getByTestId("create-remind-time").getAttribute("type")).toBe("time");
+    });
+
+    it("picks the end date from the calendar popover and submits it (AC-69-18)", async () => {
+        const onSubmit = vi.fn();
+        const { getByTestId, queryByTestId } = render(CreateTaskDialog, {
+            props: baseProps({ onSubmit })
+        });
+        await fireEvent.input(getByTestId("title-input"), { target: { value: "写周报" } });
+        await fireEvent.click(getByTestId("end-input"));
+        expect(getByTestId("cal-popover")).toBeTruthy();
+        expect(getByTestId("cal-day-2026-12-05").getAttribute("data-kind")).toBe("weekend");
+        await fireEvent.click(getByTestId("cal-day-2026-12-09"));
+        expect(queryByTestId("cal-popover")).toBeNull();
+        expect((getByTestId("end-input") as HTMLInputElement).value).toBe("2026-12-09");
+        await fireEvent.click(getByTestId("submit-button"));
+        expect(onSubmit).toHaveBeenCalledWith({
+            title: "写周报",
+            start: "2026-12-07",
+            end: "2026-12-09",
+            priority: "2",
+            description: ""
+        });
+    });
+
+    it("clears the end date from the popover", async () => {
+        const { getByTestId } = render(CreateTaskDialog, { props: baseProps() });
+        await fireEvent.change(getByTestId("end-input"), { target: { value: "2026-12-09" } });
+        await fireEvent.click(getByTestId("end-input"));
+        await fireEvent.click(getByTestId("cal-clear"));
+        expect((getByTestId("end-input") as HTMLInputElement).value).toBe("");
+    });
+
+    it("combines the custom reminder date and time and blocks a date before the start", async () => {
+        const onSubmit = vi.fn();
+        const { getByTestId } = render(CreateTaskDialog, { props: baseProps({ onSubmit }) });
+        await fireEvent.input(getByTestId("title-input"), { target: { value: "写周报" } });
+        await fireEvent.change(getByTestId("create-remind"), { target: { value: "custom" } });
+        await fireEvent.change(getByTestId("create-remind-date"), {
+            target: { value: "2026-12-08" }
+        });
+        await fireEvent.change(getByTestId("create-remind-time"), {
+            target: { value: "08:30" }
+        });
+        await fireEvent.click(getByTestId("submit-button"));
+        expect(onSubmit).toHaveBeenCalledWith({
+            title: "写周报",
+            start: "2026-12-07",
+            end: "",
+            priority: "2",
+            description: "",
+            remind: "2026-12-08 08:30"
+        });
     });
 });
 

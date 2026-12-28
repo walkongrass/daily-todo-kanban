@@ -88,10 +88,10 @@ describe("MobileMoveSheet", () => {
         });
 
         await fireEvent.click(getByTestId("move-edit-dates"));
-        await fireEvent.input(getByTestId("move-start-date"), {
+        await fireEvent.change(getByTestId("move-start-date"), {
             target: { value: "2026-12-10" }
         });
-        await fireEvent.input(getByTestId("move-end-date"), {
+        await fireEvent.change(getByTestId("move-end-date"), {
             target: { value: "2026-12-08" }
         });
         expect(getByTestId("move-save-dates").hasAttribute("disabled")).toBe(true);
@@ -99,7 +99,7 @@ describe("MobileMoveSheet", () => {
             "结束日期不能早于开始日期"
         );
 
-        await fireEvent.input(getByTestId("move-end-date"), {
+        await fireEvent.change(getByTestId("move-end-date"), {
             target: { value: "2026-12-12" }
         });
         expect(getByTestId("move-save-dates").hasAttribute("disabled")).toBe(false);
@@ -112,6 +112,30 @@ describe("MobileMoveSheet", () => {
         const { getByTestId } = render(MobileMoveSheet, {
             props: {
                 open: true,
+                task: task({ start: "" }),
+                onSelectStatus: vi.fn(),
+                onChangeDates,
+                onCancel: vi.fn()
+            }
+        });
+
+        await fireEvent.click(getByTestId("move-edit-dates"));
+        expect((getByTestId("move-start-date") as HTMLInputElement).value).toBe("");
+        expect(getByTestId("move-save-dates").hasAttribute("disabled")).toBe(true);
+        expect(getByTestId("move-date-error").textContent).toContain(
+            "请选择有效的开始日期"
+        );
+        // A required start date cannot be cleared through the field contract.
+        await fireEvent.change(getByTestId("move-start-date"), { target: { value: "" } });
+        expect((getByTestId("move-start-date") as HTMLInputElement).value).toBe("");
+        expect(onChangeDates).not.toHaveBeenCalled();
+    });
+
+    it("uses the calendar popover for the mobile date fields (v1.7.4)", async () => {
+        const onChangeDates = vi.fn();
+        const { getByTestId, queryByTestId, container } = render(MobileMoveSheet, {
+            props: {
+                open: true,
                 task: task(),
                 onSelectStatus: vi.fn(),
                 onChangeDates,
@@ -120,14 +144,15 @@ describe("MobileMoveSheet", () => {
         });
 
         await fireEvent.click(getByTestId("move-edit-dates"));
-        await fireEvent.input(getByTestId("move-start-date"), {
-            target: { value: "" }
-        });
-        expect(getByTestId("move-save-dates").hasAttribute("disabled")).toBe(true);
-        expect(getByTestId("move-date-error").textContent).toContain(
-            "请选择有效的开始日期"
-        );
-        expect(onChangeDates).not.toHaveBeenCalled();
+        expect(container.querySelector('input[type="date"]')).toBeNull();
+        await fireEvent.click(getByTestId("move-end-date"));
+        expect(getByTestId("cal-popover")).toBeTruthy();
+        expect(getByTestId("cal-day-2026-12-12")).toBeTruthy();
+        await fireEvent.click(getByTestId("cal-day-2026-12-12"));
+        expect(queryByTestId("cal-popover")).toBeNull();
+        expect((getByTestId("move-end-date") as HTMLInputElement).value).toBe("2026-12-12");
+        await fireEvent.click(getByTestId("move-save-dates"));
+        expect(onChangeDates).toHaveBeenCalledWith("t1", "2026-12-07", "2026-12-12");
     });
 
     it("closes through cancel without changing anything", async () => {

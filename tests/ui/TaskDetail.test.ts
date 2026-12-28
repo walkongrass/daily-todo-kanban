@@ -980,7 +980,7 @@ describe("TaskDetail reminder editing", () => {
         expect(onChangeRemind).toHaveBeenCalledWith("2026-12-07 09:00");
     });
 
-    it("edits a custom reminder time through the datetime input", async () => {
+    it("edits a custom reminder time through the date and time fields", async () => {
         const onChangeRemind = vi.fn();
         const { getByTestId } = render(TaskDetail, {
             props: baseProps({
@@ -990,9 +990,11 @@ describe("TaskDetail reminder editing", () => {
         });
         const select = getByTestId("detail-remind") as HTMLSelectElement;
         expect(select.value).toBe("custom");
-        const input = getByTestId("detail-remind-custom") as HTMLInputElement;
-        expect(input.value).toBe("2026-12-08T10:30");
-        await fireEvent.change(input, { target: { value: "2026-12-08T11:45" } });
+        expect((getByTestId("detail-remind-date") as HTMLInputElement).value).toBe("2026-12-08");
+        expect((getByTestId("detail-remind-time") as HTMLInputElement).value).toBe("10:30");
+        await fireEvent.change(getByTestId("detail-remind-time"), {
+            target: { value: "11:45" }
+        });
         expect(onChangeRemind).toHaveBeenCalledWith("2026-12-08 11:45");
     });
 });
@@ -1009,16 +1011,19 @@ describe("TaskDetail any-time reminders", () => {
         await fireEvent.change(getByTestId("detail-remind"), {
             target: { value: "custom" }
         });
-        const input = getByTestId("detail-remind-custom") as HTMLInputElement;
-        expect(input.value).toBe("2026-12-05T09:00");
+        const dateInput = getByTestId("detail-remind-date") as HTMLInputElement;
+        const timeInput = getByTestId("detail-remind-time") as HTMLInputElement;
+        expect(dateInput.value).toBe("2026-12-05");
+        expect(timeInput.value).toBe("09:00");
 
-        await fireEvent.change(input, { target: { value: "2026-12-04T09:00" } });
+        await fireEvent.change(dateInput, { target: { value: "2026-12-04" } });
         expect(onChangeRemind).not.toHaveBeenCalled();
         expect(getByTestId("detail-remind-error").textContent).toContain(
             "提醒时间不能早于开始日期"
         );
 
-        await fireEvent.change(input, { target: { value: "2026-12-06T08:30" } });
+        await fireEvent.change(dateInput, { target: { value: "2026-12-06" } });
+        await fireEvent.change(timeInput, { target: { value: "08:30" } });
         expect(onChangeRemind).toHaveBeenCalledWith("2026-12-06 08:30");
     });
 
@@ -1064,6 +1069,46 @@ describe("TaskDetail any-time reminders", () => {
             target: { value: "2026-12-11" }
         });
         expect(onChangeRemind).toHaveBeenCalledWith("2026-12-11 09:00");
+    });
+});
+
+describe("TaskDetail calendar fields (v1.7.4)", () => {
+    it("uses no native date or datetime-local inputs (AC-69-1)", async () => {
+        const { container, getByTestId } = render(TaskDetail, { props: baseProps() });
+        expect(container.querySelector('input[type="date"]')).toBeNull();
+        expect(container.querySelector('input[type="datetime-local"]')).toBeNull();
+        await fireEvent.change(getByTestId("detail-remind"), { target: { value: "custom" } });
+        expect(container.querySelector('input[type="date"]')).toBeNull();
+        expect(container.querySelector('input[type="datetime-local"]')).toBeNull();
+        expect(getByTestId("detail-remind-time").getAttribute("type")).toBe("time");
+    });
+
+    it("picks a start date from the calendar popover and reports the new dates (AC-69-18)", async () => {
+        const onChangeDates = vi.fn();
+        const { getByTestId, queryByTestId } = render(TaskDetail, {
+            props: baseProps({ onChangeDates })
+        });
+        await fireEvent.click(getByTestId("detail-start"));
+        expect(getByTestId("cal-popover")).toBeTruthy();
+        expect(getByTestId("cal-day-2026-12-05").getAttribute("data-kind")).toBe("weekend");
+        await fireEvent.click(getByTestId("cal-day-2026-12-04"));
+        expect(queryByTestId("cal-popover")).toBeNull();
+        expect((getByTestId("detail-start") as HTMLInputElement).value).toBe("2026-12-04");
+        expect(onChangeDates).toHaveBeenCalledWith("2026-12-04", "2026-12-08");
+    });
+
+    it("disables custom reminder dates before the start date", async () => {
+        const onChangeRemind = vi.fn();
+        const { getByTestId } = render(TaskDetail, {
+            props: baseProps({
+                task: task({ start: "2026-12-05", end: "2026-12-08" }),
+                onChangeRemind
+            })
+        });
+        await fireEvent.change(getByTestId("detail-remind"), { target: { value: "custom" } });
+        await fireEvent.click(getByTestId("detail-remind-date"));
+        expect((getByTestId("cal-day-2026-12-04") as HTMLButtonElement).disabled).toBe(true);
+        expect((getByTestId("cal-day-2026-12-05") as HTMLButtonElement).disabled).toBe(false);
     });
 });
 

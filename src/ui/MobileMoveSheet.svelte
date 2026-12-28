@@ -3,6 +3,7 @@
     import { isTaskLocked, maskTitle, privacySession } from "@/model/privacy";
     import { settingsStore } from "@/model/settings";
     import type { Task, TaskStatus } from "@/model/tasks";
+    import DateField from "@/ui/DateField.svelte";
 
     let {
         open,
@@ -120,28 +121,29 @@
                 </button>
             {:else}
                 <div class="mobile-sheet-dates">
-                    <label class="mobile-sheet-field">
+                    <div class="mobile-sheet-field">
                         <span>{t("startDate")}</span>
-                        <input
-                            type="date"
-                            data-testid="move-start-date"
+                        <DateField
+                            testid="move-start-date"
                             value={start}
-                            oninput={(event) => {
-                                start = event.currentTarget.value;
+                            touch
+                            onchange={(event) => {
+                                start = (event.currentTarget as HTMLInputElement).value;
                             }}
                         />
-                    </label>
-                    <label class="mobile-sheet-field">
+                    </div>
+                    <div class="mobile-sheet-field">
                         <span>{t("endDate")}</span>
-                        <input
-                            type="date"
-                            data-testid="move-end-date"
+                        <DateField
+                            testid="move-end-date"
                             value={end}
-                            oninput={(event) => {
-                                end = event.currentTarget.value;
+                            clearable
+                            touch
+                            onchange={(event) => {
+                                end = (event.currentTarget as HTMLInputElement).value;
                             }}
                         />
-                    </label>
+                    </div>
                     {#if dateError !== ""}
                         <div class="mobile-sheet-error" data-testid="move-date-error">
                             {dateError}
@@ -291,16 +293,6 @@
         flex-direction: column;
         gap: 4px;
         font-size: 13px;
-    }
-
-    .mobile-sheet-field input {
-        min-height: 40px;
-        padding: 0 10px;
-        border: 1px solid var(--b3-border-color, #d7dae0);
-        border-radius: 8px;
-        background: var(--b3-theme-background, #fff);
-        color: inherit;
-        font: inherit;
     }
 
     .mobile-sheet-error {
