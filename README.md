@@ -1,6 +1,6 @@
 # Daily Todo Kanban
 
-**Version 1.7.3** · Requires SiYuan 3.8.3 or later (desktop / browser desktop / mobile app)
+**Version 1.7.4** · Requires SiYuan 3.8.3 or later (desktop / browser desktop / mobile app)
 
 Gathers the native task checkboxes scattered across your daily notes into one
 kanban board. Tasks stay `- [ ]` list items in their daily notes; descriptions
@@ -22,6 +22,7 @@ without the plugin.
 - **Month groups and column display**: Done and Cancelled are grouped by start month and collapsed by default; To do and In progress switch between flat, priority, start-date and due-date grouping, remembered per column.
 - **Timeline view**: tasks and meetings plotted by start date on a serpentine timeline, with same-day tasks grouped; a year index on the right; all / today / this week / overdue filters and a Today button.
 - **Document-native storage**: tasks live in the daily note of their start date; searchable, exportable, no private database.
+- **Calendar date picker**: date and time pickers in the new-task dialog, task details and the mobile date editor use an in-plugin calendar popover — Monday-first week header, bold Saturdays and red Sundays, Chinese statutory holidays marked with an "Off" badge and the short festival name, make-up workdays marked "Work" (built-in 2025–2027 State Council schedule, works offline; other years mark weekends only); Today / Clear, arrow keys and PageUp/PageDown, and a start-date floor on the custom reminder date.
 - **Quick create**: the new-task dialog focuses the title; set description, start/end dates, reminder and priority. While the private-tasks master switch is on, the dialog also has a "Private task" checkbox (unchecked by default): a task created with it checked is shown locked right away (title masked; unlocking needs the privacy password).
 - **Due reminders**: a reminder bell on kanban cards, the cross-day strip and timeline cards until the task is opened; system notifications on desktop.
 - **Private tasks (an interface-level privacy lock)**: a "Private tasks" master switch in the plugin settings (off by default). When on, check "Private task" in the new-task dialog to create a task already locked, or mark an existing task private from its details — one click applies it right away, with no confirmation prompt every time (removing the mark still asks). While locked, cards / the timeline / the cross-day strip / the mobile move sheet show only a 🔒, the masked title (the middle is masked; the start and end stay visible) and dates — description, progress, images and logs are neither rendered nor loaded; clicking a locked task asks to unlock first. Whenever private tasks exist, the toolbar (next to the settings gear; same slot in the mobile header) keeps an unlock button: "🔒 Unlock" while locked and "Unlocked · Lock now" while unlocked. One unlock covers every private task in this panel session, and "Lock now" re-locks everything at once; exports and due-reminder notifications always use the masked title.
@@ -47,35 +48,35 @@ The screenshots show the English UI; a Chinese interface is also available.
 
 Four-column board and meeting column: today's and upcoming meetings, pending notes, the Meeting history entry, and the Recently completed area in the Done column.
 
-![Board and meeting column](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/en/kanban-board.png)
+![Board and meeting column](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/en/kanban-board.png)
 
 Meeting history: browse past meetings newest first with title search, status badges and load more.
 
-![Meeting history](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/en/meeting-history.png)
+![Meeting history](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/en/meeting-history.png)
 
 Task details: Markdown-rich description and progress with a toolbar, embedded images and Edit / Preview.
 
-![Task details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/en/task-detail.png)
+![Task details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/en/task-detail.png)
 
 Meeting details: conclusions use the same Markdown editor; action items can be converted to tasks.
 
-![Meeting details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/en/meeting-conclusion.png)
+![Meeting details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/en/meeting-conclusion.png)
 
 Timeline view: tasks and meetings by date, same-day tasks grouped, year index on the right.
 
-![Timeline view](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/en/timeline-view.png)
+![Timeline view](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/en/timeline-view.png)
 
 One-click export: all tasks or a year-month range as Markdown, an HTML share page and attachments.
 
-![Export dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/en/export-dialog.png)
+![Export dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/en/export-dialog.png)
 
 New task dialog: the title is focused on open; set description, dates, reminder and priority.
 
-![New task dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/en/create-task.png)
+![New task dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/en/create-task.png)
 
 Native tasks in a daily note, the cross-day strip and a meeting record.
 
-![Cross-day task strip](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/en/daily-note-strip.png)
+![Cross-day task strip](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/en/daily-note-strip.png)
 
 ## Releases
 
@@ -85,7 +86,7 @@ See [Releases](https://github.com/walkongrass/daily-todo-kanban/releases) for th
 
 If this plugin helps you, you can scan the QR code to support the author.
 
-![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.3/images/wechat-reward.png)
+![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/wechat-reward.png)
 
 ## License
 
