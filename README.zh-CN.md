@@ -1,6 +1,6 @@
 # 日记任务看板
 
-**V1.7.4** · 需要思源 3.8.3 或更高版本（桌面端 / 浏览器桌面 / 手机 App）
+**V1.7.5** · 需要思源 3.8.3 或更高版本（桌面端 / 浏览器桌面 / 手机 App）
 
 把散落在各天日记里的原生任务汇总成一个看板：任务仍是日记里的 `- [ ]` 列表项，停用插件后文档依然可读。
 
@@ -24,21 +24,21 @@
 
 ## 截图
 
-![看板与会议列](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/kanban-board.png)
+![看板与会议列](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/kanban-board.png)
 
-![历史会议](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/meeting-history.png)
+![历史会议](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/meeting-history.png)
 
-![任务详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/task-detail.png)
+![任务详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/task-detail.png)
 
-![会议详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/meeting-conclusion.png)
+![会议详情](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/meeting-conclusion.png)
 
-![时间线视图](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/timeline-view.png)
+![时间线视图](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/timeline-view.png)
 
-![导出弹窗](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/export-dialog.png)
+![导出弹窗](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/export-dialog.png)
 
-![新建任务](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/create-task.png)
+![新建任务](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/create-task.png)
 
-![跨日任务条](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/daily-note-strip.png)
+![跨日任务条](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/daily-note-strip.png)
 
 ## 版本更新
 
@@ -48,7 +48,7 @@
 
 如果这个插件对你有帮助，欢迎扫码赞赏支持。
 
-![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/wechat-reward.png)
+![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/wechat-reward.png)
 
 ## License
 

@@ -1,6 +1,6 @@
 # Daily Todo Kanban
 
-**Version 1.7.4** · Requires SiYuan 3.8.3 or later (desktop / browser desktop / mobile app)
+**Version 1.7.5** · Requires SiYuan 3.8.3 or later (desktop / browser desktop / mobile app)
 
 Gathers the native task checkboxes scattered across your daily notes into one kanban board: tasks stay `- [ ]` list items in their daily notes, so the documents remain readable without the plugin.
 
@@ -24,21 +24,21 @@ Gathers the native task checkboxes scattered across your daily notes into one ka
 
 ## Screenshots
 
-![Board and meeting column](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/en/kanban-board.png)
+![Board and meeting column](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/en/kanban-board.png)
 
-![Meeting history](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/en/meeting-history.png)
+![Meeting history](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/en/meeting-history.png)
 
-![Task details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/en/task-detail.png)
+![Task details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/en/task-detail.png)
 
-![Meeting details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/en/meeting-conclusion.png)
+![Meeting details](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/en/meeting-conclusion.png)
 
-![Timeline view](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/en/timeline-view.png)
+![Timeline view](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/en/timeline-view.png)
 
-![Export dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/en/export-dialog.png)
+![Export dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/en/export-dialog.png)
 
-![New task dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/en/create-task.png)
+![New task dialog](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/en/create-task.png)
 
-![Cross-day task strip](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/en/daily-note-strip.png)
+![Cross-day task strip](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/en/daily-note-strip.png)
 
 ## Releases
 
@@ -48,7 +48,7 @@ See [Releases](https://github.com/walkongrass/daily-todo-kanban/releases).
 
 If this plugin helps you, you can scan the QR code to support the author.
 
-![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.4/images/wechat-reward.png)
+![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/daily-todo-kanban@1.7.5/images/wechat-reward.png)
 
 ## License
 
